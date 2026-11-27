@@ -16,9 +16,9 @@ Each milestone is one PR with its own checks. Dependencies below are merge gates
 
 ### M1 · Freeze the MVP contracts and verify provider prerequisites
 
-- Stage `architecture` · Dependencies none · Risk high. Provider terms, quota, or Google OAuth access can block live release. · Effort high because lifecycle, provenance, and free-tier sizing drive all subsequent interfaces.
+- Stage `architecture` · Dependencies none · Risk high. Provider terms, quota, or OTP delivery can block live release. · Effort high because lifecycle, provenance, and free-tier sizing drive all subsequent interfaces.
 - [ ] Publish architecture with idea/report schemas, run states and errors, auth and ownership rules, expiry, citation binding, independent mock path, and the confidence range calculation and wording.
-- [ ] Record actual account limits and a five-run request/token budget, check fixture/live quote attribution, reuse, transfer to Groq and Cloudflare, and retention of vectors in Qdrant, check Vercel Hobby eligibility and ₹0 safeguards, and verify Google OAuth setup with an external test user or flag a blocker. Assign judging preflight ownership.
+- [ ] Record actual account limits and a five-run request/token budget, check fixture/live quote attribution, reuse, transfer to Groq and Cloudflare, and retention of vectors in Qdrant, check Vercel Hobby eligibility and ₹0 safeguards, and verify email OTP delivery with an external test inbox or flag a blocker. Assign judging preflight ownership.
 
 ### M2 · Bootstrap the FastAPI service
 
@@ -46,11 +46,11 @@ Each milestone is one PR with its own checks. Dependencies below are merge gates
 - [ ] Bundle approved, redacted fixtures with video links for tiffin/home food delivery, fitness app subscriptions, and online courses. Infer missing categories and label any example-category fallback.
 - [ ] Render a complete, labeled demo report with the simulation disclaimer and deterministic content for repeated valid inputs. Verify no keys, login, history write, or Render dependency.
 
-### M6 · Add Google sign-in and API session verification
+### M6 · Add email OTP sign-in and API session verification
 
-- Stage `implementation` · Dependencies M1, M2, M3, M4 · Risk high. OAuth redirect and account restrictions may block judges. · Effort high because both browser sessions and API token verification must agree.
-- [ ] Exercise sign-in and sign-out with an external Google account on the preview. Prompt anonymous users who choose live mode. Keep demo public.
-- [ ] Verify protected API routes reject missing, invalid, and expired credentials and derive ownership from the verified session.
+- Stage `implementation` · Dependencies M1, M2, M3, M4 · Risk high. SMTP delays, sending caps, or captcha configuration may block judges. · Effort high because both browser sessions and API token verification must agree.
+- [ ] Require Turnstile on the live email form. Verify six-digit sign-in and sign-out with an external inbox on the preview. Configure Gmail app-password SMTP and test Brevo fallback. Reject wrong and expired codes. Verify repeated sign-in with the same email restores the same account and private history. Keep demo public.
+- [ ] Block new disposable-domain accounts in the Supabase Before User Created hook using the shared list and show a clear message. Verify protected API routes reject missing, invalid, and expired credentials, return 403 `DISPOSABLE_EMAIL` for a verified account on a blocked domain, and derive ownership from the verified session.
 
 ### M7 · Add private run storage and retention
 

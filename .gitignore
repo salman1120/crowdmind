@@ -28,3 +28,6 @@ dist/
 # Local environment files
 .env*
 !.env.example
+
+# Local API logs
+/logs/

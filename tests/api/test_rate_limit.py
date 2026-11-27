@@ -1,0 +1,48 @@
+import json
+from io import BytesIO
+from urllib.request import Request
+from uuid import uuid4
+
+import pytest
+
+from src.api import rate_limit
+
+
+def test_upstash_uses_committed_window_and_retry_after(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("UPSTASH_REDIS_REST_URL", "https://redis.example.com")
+    monkeypatch.setenv("UPSTASH_REDIS_REST_TOKEN", "test-token")
+    user_id = uuid4()
+    admissions = [(uuid4(), timestamp) for timestamp in (1000, 2000, 3000)]
+
+    def redis(request: Request, timeout: int) -> BytesIO:
+        command = json.loads(request.data or b"")
+        assert command[:3] == ["EVAL", rate_limit.CHECK_WINDOW, 1]
+        assert str(user_id) not in command[3]
+        assert command[4] == 4000
+        assert command[5:] == [value for run_id, ts in admissions for value in (str(run_id), ts)]
+        return BytesIO(b'{"result":3597}')
+
+    monkeypatch.setattr(rate_limit, "urlopen", redis)
+    with pytest.raises(rate_limit.UserRateLimited) as error:
+        rate_limit.UpstashRateLimiter().check(user_id, 4000, admissions)
+    assert error.value.retry_after == 3597
+
+
+def test_redis_outage_rejects_new_runs(
+    monkeypatch: pytest.MonkeyPatch, mock_identity: None,
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from src.api.main import app
+    from tests.api.test_simulate import IDEA
+
+    monkeypatch.setenv("AI_MODE", "mock")
+    monkeypatch.delenv("UPSTASH_REDIS_REST_URL", raising=False)
+    monkeypatch.setitem(app.dependency_overrides, rate_limit.get_rate_limiter, rate_limit.UpstashRateLimiter)
+    with TestClient(app) as client:
+        response = client.post("/simulate", json=IDEA)
+        assert response.status_code == 503
+        assert response.json()["error"]["code"] == "RATE_LIMIT_UNAVAILABLE"
+        assert client.get("/runs").json() == {"items": []}

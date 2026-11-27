@@ -31,9 +31,10 @@ Run commands from the repository root. See [README.md](README.md#run-locally) fo
 | Create the Python environment | `python3.12 -m venv .venv` and `. .venv/bin/activate` |
 | Install API and test dependencies | `python -m pip install -r src/api/requirements-dev.txt` |
 | Install web dependencies | `(cd src/web && npm ci)` |
-| Run the API locally | `FRONTEND_ORIGIN=http://localhost:3000 python -m uvicorn src.api.main:app --reload` |
+| Run the API locally | `FRONTEND_ORIGIN=http://localhost:3000 python -m uvicorn src.api.main:app --reload --no-access-log` |
 | Run the web app locally | `(cd src/web && NEXT_PUBLIC_API_URL=http://localhost:8000 npm run dev)` |
-| Run the API test | `python -m pytest tests/api/test_health.py` |
+| Run the keyless mock locally | See the loopback-only launcher in [README.md](README.md#local-keyless-mock). |
+| Run the API test | `python -m pytest tests/api` |
 | Build the web app and check TypeScript | `(cd src/web && npm run build)` |
 | Standalone linting, web tests, and deploy | Pending their implementation milestones. |
 

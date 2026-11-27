@@ -1,0 +1,19 @@
+| 5 | 2026-11-27 | Implementation | I2 mock simulation API | Not available | Not available | Targeted API validation and deterministic test coverage | Not available | Yes | No |
+| 6 | 2026-11-27 | Implementation | I3 idea form and simulation results | Not available | Not available | Build and browser verification against the existing API | Not available | Yes | No |
+| 7 | 2026-11-27 | Implementation | I4 graph, retry, and Wilson confidence range | Not available | Not available | Focused graph and API tests | Not available | Yes | No |
+| 8 | 2026-11-27 | Implementation | Smoke-test live Groq simulation | Not available | Not available | One live request with response checks | Not available | Yes | No |
+| 9 | 2026-11-27 | Architecture | Switch launch login to email OTP | Not available | Not available | Cross-document auth design update and issue verification | Not available | Yes | No |
+| 10 | 2026-11-27 | Implementation | Email OTP, JWT verification, and private run history | Not available | Not available | Cross-stack authentication and database isolation verification | Not available | Yes | No |
+| 11 | 2026-11-27 | Implementation | Apply Postgres migrations on API startup | Not available | Not available | Transaction rollback and startup verification on local and hosted databases | Not available | Yes | No |
+| 12 | 2026-11-27 | Implementation | Make Turnstile optional in the email form | Not available | Not available | Small auth UI change and build verification | Not available | Yes | No |
+| 13 | 2026-11-27 | Implementation | Background simulation, polling and Upstash admission | Not available | Not available | Verify asynchronous lifecycle, database persistence, and rate limiting | Not available | Yes | No |
+| 14 | 2026-11-27 | Implementation | Add research and per-persona citation validation | Not available | Not available | Provider contracts, offline graph, and citation boundary tests | Not available | Yes | No |
+| 15 | 2026-11-27 | Implementation | Share category batches and verify real research providers | Not available | Not available | Cross-provider cache, database concurrency, and real smoke checks | Not available | Yes | No |
+| 16 | 2026-11-27 | Verification | Add isolated YouTube fetch and synthetic index smoke commands | Not available | Not available | Verify provider paths independently while M1 remains open | Not available | Yes | No |
+| 17 | 2026-11-27 | Verification | Run the approved live research smoke and fix Groq failure handling | Not available | Not available | Diagnose and retest the actual provider path and add a regression check | Not available | Yes | No |
+| 18 | 2026-11-27 | Implementation | Add frontend and API telemetry and document watch mode | Not available | Not available | Cross-stack logging and log privacy regression verification | Not available | Yes | No |
+| 19 | 2026-11-27 | Implementation | Fix loopback CORS and expected submission logging | Not available | Not available | Local preflight diagnosis and production isolation tests | Not available | Yes | No |
+| 20 | 2026-11-27 | Implementation | Tighten comment grounding and terminal progress | Not available | Not available | Check category inference, score filtering, and abstention | Not available | Yes | No |
+| 21 | 2026-11-27 | Implementation | Improve evidence yield and retrieval diagnostics | Not available | Not available | Focused filtering, debug log, and evidence reference tests | Not available | Yes | No |
+| 22 | 2026-11-27 | Implementation | Write API telemetry to a rotating log file | Not available | Not available | Focused logging configuration and file-output verification | Not available | Yes | No |
+| 23 | 2026-11-27 | Implementation | Anchor citations to reason evidence and retry abstention | Not available | Not available | Focused retrieval and citation regression tests | Not available | Yes | No |

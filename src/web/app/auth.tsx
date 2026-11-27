@@ -1,0 +1,144 @@
+"use client";
+
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import Script from "next/script";
+import { type FormEvent, useEffect, useRef, useState } from "react";
+import { log } from "./telemetry";
+
+const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? "")
+  .trim().replace(/\/+$/, "").replace(/\/rest\/v1$/, "");
+const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+const siteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim();
+
+export const localDemo =
+  process.env.NODE_ENV === "development" && !supabaseUrl && !supabaseKey;
+export const supabase = supabaseUrl && supabaseKey ? createClient(supabaseUrl, supabaseKey) : null;
+
+type Turnstile = {
+  render: (container: HTMLElement, options: {
+    sitekey: string;
+    callback: (token: string) => void;
+    "expired-callback": () => void;
+    "error-callback": () => void;
+  }) => string;
+  remove: (id: string) => void;
+  reset: (id: string) => void;
+};
+type TurnstileWindow = Window & { turnstile?: Turnstile };
+
+export function EmailLogin({ client }: { client: SupabaseClient }) {
+  const [email, setEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [step, setStep] = useState<"email" | "code">("email");
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [scriptReady, setScriptReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const widget = useRef<HTMLDivElement>(null);
+  const widgetId = useRef<string | null>(null);
+
+  useEffect(() => {
+    const turnstile = (window as TurnstileWindow).turnstile;
+    if (!siteKey || !scriptReady || step !== "email" || !widget.current || !turnstile) return;
+    const id = turnstile.render(widget.current, {
+      sitekey: siteKey,
+      callback: setCaptchaToken,
+      "expired-callback": () => setCaptchaToken(""),
+      "error-callback": () => {
+        setCaptchaToken("");
+        log("warn", "web.auth.challenge", "failed", { code: "CAPTCHA_FAILED" });
+        setError("Could not verify the challenge. Reload the page to try again.");
+      },
+    });
+    widgetId.current = id;
+    return () => {
+      turnstile.remove(id);
+      widgetId.current = null;
+    };
+  }, [scriptReady, step]);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    const started = performance.now();
+    const action = step === "email" ? "web.auth.send_otp" : "web.auth.verify_otp";
+    log("info", action, "started");
+    setBusy(true);
+    setError("");
+    try {
+      if (step === "email") {
+        const normalizedEmail = email.trim().toLowerCase();
+        const { error: authError } = await client.auth.signInWithOtp({
+          email: normalizedEmail,
+          options: { captchaToken: captchaToken || undefined },
+        });
+        setCaptchaToken("");
+        if (authError) {
+          log("warn", action, "failed", { started, code: "OTP_SEND_REJECTED" });
+          const turnstile = (window as TurnstileWindow).turnstile;
+          if (widgetId.current !== null) turnstile?.reset(widgetId.current);
+          setError(
+            authError.status === 403 && /disposable/i.test(authError.message)
+              ? "Use a non-disposable email address to continue."
+              : "Could not send a code. Check your email address or try again shortly.",
+          );
+          return;
+        }
+        setEmail(normalizedEmail);
+        setStep("code");
+        log("info", action, "succeeded", { started });
+      } else {
+        const { error: authError } = await client.auth.verifyOtp({
+          email,
+          token: code,
+          type: "email",
+        });
+        log(authError ? "warn" : "info", action, authError ? "failed" : "succeeded", {
+          started, code: authError ? "OTP_VERIFY_REJECTED" : undefined,
+        });
+        if (authError) setError("That code is invalid or expired. Try again or request a new code.");
+      }
+    } catch {
+      log("error", action, "failed", { started, code: "AUTH_REQUEST_FAILED" });
+      setError("Could not contact the sign-in service. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="panel" onSubmit={submit} aria-busy={busy}>
+      {siteKey && <Script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
+        onReady={() => setScriptReady(true)}
+        onError={() => setError("Could not load the sign-in challenge. Reload to try again.")} />}
+      <fieldset disabled={busy}>
+        <legend>Sign in</legend>
+        {step === "email" ? (
+          <>
+            <label>Email address
+              <input type="email" autoComplete="email" required value={email}
+                onChange={(event) => setEmail(event.target.value)} />
+            </label>
+            {siteKey && <div ref={widget} />}
+            <button disabled={Boolean(siteKey && !captchaToken)}>Send code</button>
+          </>
+        ) : (
+          <>
+            <p>Enter the six-digit code sent to {email}.</p>
+            <label>Verification code
+              <input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}"
+                maxLength={6} required value={code} onChange={(event) => setCode(event.target.value)} />
+            </label>
+            <button>Verify code</button>
+            <button type="button" onClick={() => {
+              setCode("");
+              setError("");
+              setStep("email");
+            }}>Change email or request a new code</button>
+          </>
+        )}
+        {error && <p role="alert">{error}</p>}
+      </fieldset>
+    </form>
+  );
+}

@@ -1,0 +1,75 @@
+import os
+from functools import lru_cache
+from typing import Annotated
+from urllib.parse import urlsplit
+from uuid import UUID
+
+import jwt
+from fastapi import Depends, Response
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from jwt import PyJWKClient
+from jwt.exceptions import PyJWKClientConnectionError, PyJWTError
+
+from .runs import RunStore, get_store
+from .telemetry import timed_step
+
+bearer = HTTPBearer(auto_error=False)
+ALGORITHMS = ("ES256", "RS256")
+
+
+class AuthFailure(Exception):
+    def __init__(self, status: int, code: str, message: str) -> None:
+        self.status = status
+        self.code = code
+        self.message = message
+
+
+@lru_cache(maxsize=4)
+def jwks_client(issuer: str) -> PyJWKClient:
+    return PyJWKClient(f"{issuer}/.well-known/jwks.json", timeout=5)
+
+
+def supabase_issuer() -> str:
+    base = os.environ.get("SUPABASE_URL", "").strip().rstrip("/").removesuffix("/rest/v1")
+    try:
+        parsed = urlsplit(base)
+    except ValueError:
+        raise AuthFailure(503, "NOT_READY", "Supabase authentication is not configured.") from None
+    if parsed.scheme != "https" or not parsed.hostname or parsed.path or parsed.query or parsed.fragment:
+        raise AuthFailure(503, "NOT_READY", "Supabase authentication is not configured.")
+    return f"{base}/auth/v1"
+
+
+@timed_step("auth.verify")
+def require_user(
+    response: Response,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    store: Annotated[RunStore, Depends(get_store)],
+) -> UUID:
+    if credentials is None:
+        raise AuthFailure(401, "AUTH_REQUIRED", "Sign in to continue.")
+
+    token = credentials.credentials
+    issuer = supabase_issuer()
+    try:
+        if jwt.get_unverified_header(token).get("alg") not in ALGORITHMS:
+            raise jwt.InvalidAlgorithmError()
+        key = jwks_client(issuer).get_signing_key_from_jwt(token)
+        claims = jwt.decode(
+            token, key=key.key, algorithms=[key.algorithm_name],
+            audience="authenticated", issuer=issuer,
+            options={"require": ["exp", "sub", "email", "role"]},
+        )
+        user_id = UUID(claims["sub"])
+        email = claims["email"]
+        if claims["role"] != "authenticated" or claims.get("is_anonymous") or not isinstance(email, str) or "@" not in email:
+            raise jwt.InvalidTokenError()
+    except PyJWKClientConnectionError:
+        raise AuthFailure(503, "NOT_READY", "Authentication is temporarily unavailable.") from None
+    except (PyJWTError, ValueError, TypeError):
+        raise AuthFailure(401, "INVALID_SESSION", "Sign in again to continue.") from None
+
+    if store.is_disposable(user_id, email):
+        raise AuthFailure(403, "DISPOSABLE_EMAIL", "Use a non-disposable email address to continue.")
+    response.headers["Cache-Control"] = "no-store"
+    return user_id

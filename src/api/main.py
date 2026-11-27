@@ -1,17 +1,301 @@
+import asyncio
+import logging
 import os
-from typing import Literal
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from pathlib import Path
+from time import monotonic
+from typing import Annotated, Literal
+from uuid import UUID
 
-from fastapi import FastAPI
+from dotenv import load_dotenv
+from fastapi import Depends, FastAPI, Query, Request, Response
+from fastapi.concurrency import run_in_threadpool
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from groq import GroqError
 
-app = FastAPI(title="Crowd Mind")
+from .auth import AuthFailure, require_user
+from .migrate import migrate
+from .rate_limit import RateLimitUnavailable, UpstashRateLimiter, UserRateLimited, get_rate_limiter
+from .runs import AcceptedRun, RunDetail, RunStore, RunStoreUnavailable, RunSummary, get_store
+from .research import InsufficientEvidence, ResearchUnavailable
+from .research_providers import LiveResearch
+from .simulation import IdeaInput, PersonaPanel, SearchPhrase
+from .simulation_graph import (
+    InvalidCitationOutput, InvalidPanelOutput, live_model, live_structured, mock_chat, run_simulation,
+)
+
+from .telemetry import configure_logging, event, run_context
+
+is_local_dev = os.environ.get("APP_ENV", "development") == "development" and not os.environ.get("RENDER")
+if is_local_dev:
+    load_dotenv(Path(__file__).with_name(".env"), override=False)
+
+
+configure_logging()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    started = monotonic()
+    event(logging.INFO, "api.startup", "started")
+    try:
+        await run_in_threadpool(migrate)
+    except Exception:
+        event(logging.ERROR, "api.startup", "failed", started=started, code="STARTUP_FAILED")
+        raise
+    event(logging.INFO, "api.startup", "ready", started=started)
+    tasks: set[asyncio.Task[None]] = set()
+    app.state.simulations = tasks
+    try:
+        yield
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        event(logging.INFO, "api.shutdown", "complete")
+
+
+def frontend_origins(origin: str, *, local_dev: bool) -> list[str]:
+    loopback = ["http://localhost:3000", "http://127.0.0.1:3000"]
+    return loopback if local_dev and origin in loopback else [origin]
+
+
+app = FastAPI(title="Crowd Mind", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[os.environ.get("FRONTEND_ORIGIN") or "http://localhost:3000"],
-    allow_methods=["GET"],
+    allow_origins=frontend_origins(
+        os.environ.get("FRONTEND_ORIGIN") or "http://localhost:3000",
+        local_dev=is_local_dev,
+    ),
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
 )
+
+
+@app.middleware("http")
+async def log_request(
+    request: Request, call_next: Callable[[Request], Awaitable[Response]],
+) -> Response:
+    started = monotonic()
+    path = request.url.path
+    run_id = None
+    if path.startswith("/runs/"):
+        try:
+            run_id = UUID(path.removeprefix("/runs/"))
+        except ValueError:
+            pass
+    token = run_context.set(run_id)
+    try:
+        response = await call_next(request)
+        route = request.scope.get("route")
+        step = f"api.{route.name}" if route is not None else "api.request"
+        level = logging.WARNING if response.status_code >= 400 else (
+            logging.DEBUG if step in {"api.health", "api.get_run"} else logging.INFO
+        )
+        event(level, step, response.status_code, started=started)
+        return response
+    except Exception:
+        event(logging.ERROR, "api.request", 500, started=started, code="INTERNAL_ERROR")
+        return error_response(500, "INTERNAL_ERROR", "The request could not complete.")
+    finally:
+        run_context.reset(token)
 
 
 @app.get("/health")
 def health() -> dict[str, Literal["ok"]]:
     return {"status": "ok"}
+
+
+def error_response(
+    status: int, code: str, message: str, fields: dict[str, str] | None = None,
+    *, retry_after: int | None = None, retryable: bool = False,
+) -> JSONResponse:
+    event(logging.WARNING if status < 500 else logging.ERROR, "api.response", status, code=code)
+    headers = {"Cache-Control": "no-store"}
+    if retry_after is not None:
+        headers["Retry-After"] = str(retry_after)
+    return JSONResponse(
+        status_code=status,
+        headers=headers,
+        content={"error": {
+            "code": code,
+            "message": message,
+            "retryable": retryable or retry_after is not None,
+            "retry_after_seconds": retry_after,
+            "fields": fields or {},
+            "run_id": None,
+        }},
+    )
+
+
+@app.exception_handler(AuthFailure)
+async def auth_error(_request: Request, exc: AuthFailure) -> JSONResponse:
+    response = error_response(exc.status, exc.code, exc.message)
+    if exc.status == 401:
+        response.headers["WWW-Authenticate"] = "Bearer"
+    return response
+
+
+@app.exception_handler(RunStoreUnavailable)
+async def storage_error(_request: Request, _exc: RunStoreUnavailable) -> JSONResponse:
+    return error_response(503, "NOT_READY", "Run storage is temporarily unavailable.")
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(
+    _request: Request, exc: RequestValidationError
+) -> JSONResponse:
+    fields: dict[str, str] = {}
+    for error in exc.errors():
+        location = error["loc"]
+        field = location[1] if len(location) > 1 and isinstance(location[1], str) else "body"
+        fields.setdefault(field, error["msg"])
+    return error_response(422, "INVALID_INPUT", "Check the submitted fields.", fields)
+
+
+class RunNoLongerActive(Exception):
+    pass
+
+
+async def complete_run(
+    store: RunStore, user_id: UUID, run_id: UUID, idea: IdeaInput, mode: str
+) -> None:
+    started = monotonic()
+    node_started = started
+    previous_node: str | None = None
+    event(logging.INFO, "simulation", "started")
+
+    def on_node(step: str, progress: int) -> None:
+        nonlocal node_started, previous_node
+        if previous_node:
+            event(logging.INFO, previous_node, "succeeded", started=node_started)
+        previous_node, node_started = step, monotonic()
+        event(logging.INFO, step, "started")
+        if not store.advance(user_id, run_id, step, progress):
+            raise RunNoLongerActive()
+
+    def execute() -> None:
+        if mode == "mock":
+            result = run_simulation(idea, mock_chat(idea), on_node)
+        else:
+            model = live_model()
+            result = run_simulation(
+                idea, live_structured(model, PersonaPanel), on_node,
+                research=LiveResearch(run_id),
+                grounded=True,
+                category_chat=live_structured(model, SearchPhrase),
+            )
+        if previous_node:
+            event(logging.INFO, previous_node, "succeeded", started=node_started)
+        if not store.finish(user_id, run_id, result):
+            raise RunNoLongerActive()
+
+    failure = ("RUN_INTERRUPTED", "The simulation was interrupted. Please try again.")
+    try:
+        await asyncio.wait_for(asyncio.to_thread(execute), timeout=85)
+        event(logging.INFO, "simulation", "succeeded", started=started)
+        return
+    except asyncio.CancelledError:
+        event(logging.WARNING, previous_node or "simulation", "interrupted", started=started, code=failure[0])
+        await persist_failure(store, user_id, run_id, *failure)
+        raise
+    except TimeoutError:
+        failure = ("RUN_TIMEOUT", "The simulation took too long. Please try again.")
+    except RunNoLongerActive:
+        pass
+    except InsufficientEvidence:
+        failure = ("INSUFFICIENT_EVIDENCE", "Not enough relevant comments. Try adding a category.")
+    except ResearchUnavailable:
+        failure = ("RETRIEVAL_UNAVAILABLE", "Comment research is temporarily unavailable.")
+    except InvalidCitationOutput:
+        failure = ("CITATION_INVALID", "A panel citation could not be verified.")
+    except InvalidPanelOutput:
+        failure = ("MODEL_OUTPUT_INVALID", "The model returned an invalid panel.")
+    except GroqError as exc:
+        provider_status = getattr(exc, "status_code", None)
+        provider_code = {
+            400: "GROQ_BAD_REQUEST", 401: "GROQ_AUTH_FAILED",
+            403: "GROQ_FORBIDDEN", 404: "GROQ_MODEL_NOT_FOUND",
+            429: "GROQ_RATE_LIMIT", 503: "GROQ_SERVICE_UNAVAILABLE",
+        }.get(provider_status, "GROQ_REQUEST_FAILED")
+        event(logging.ERROR, "provider.groq", "failed", code=provider_code)
+        failure = ("PROVIDER_UNAVAILABLE", "Could not reach the simulation model.")
+    except Exception:
+        failure = ("INTERNAL_ERROR", "The simulation could not complete. Please try again.")
+    event(logging.ERROR, previous_node or "simulation", "failed", started=started, code=failure[0])
+    await persist_failure(store, user_id, run_id, *failure)
+
+
+async def persist_failure(
+    store: RunStore, user_id: UUID, run_id: UUID, code: str, message: str
+) -> None:
+    try:
+        await asyncio.to_thread(store.fail, user_id, run_id, code, message)
+    except RunStoreUnavailable:
+        event(logging.ERROR, "finalize", "failed", code="STORAGE_UNAVAILABLE", run_id=run_id)
+
+
+@app.post("/simulate", response_model=AcceptedRun, status_code=202)
+async def simulate(
+    idea: IdeaInput,
+    request: Request,
+    response: Response,
+    user_id: Annotated[UUID, Depends(require_user)],
+    store: Annotated[RunStore, Depends(get_store)],
+    limiter: Annotated[UpstashRateLimiter, Depends(get_rate_limiter)],
+) -> AcceptedRun | JSONResponse:
+    mode = os.environ.get("AI_MODE", "mock")
+    if mode not in {"mock", "live"}:
+        return error_response(503, "LIVE_DISABLED", "This simulation mode is unavailable.")
+    if mode == "live" and not os.environ.get("GROQ_API_KEY"):
+        return error_response(503, "LIVE_DISABLED", "Live simulation is not configured.")
+
+    started = monotonic()
+    try:
+        run_id = await run_in_threadpool(store.enqueue, user_id, idea, limiter)
+    except UserRateLimited as exc:
+        return error_response(
+            429, "USER_RATE_LIMIT", "You have used three runs in the past hour.",
+            retry_after=exc.retry_after,
+        )
+    except RateLimitUnavailable:
+        return error_response(
+            503, "RATE_LIMIT_UNAVAILABLE", "Run admission is temporarily unavailable.",
+            retryable=True,
+        )
+
+    tasks = request.app.state.simulations
+    event(logging.INFO, "simulation.admission", "accepted", started=started, run_id=run_id)
+    token = run_context.set(run_id)
+    try:
+        task = asyncio.create_task(complete_run(store, user_id, run_id, idea, mode))
+    finally:
+        run_context.reset(token)
+    tasks.add(task)
+    task.add_done_callback(tasks.discard)
+    response.headers["Location"] = f"/runs/{run_id}"
+    return AcceptedRun(runId=run_id)
+
+
+@app.get("/runs")
+def list_runs(
+    user_id: Annotated[UUID, Depends(require_user)],
+    store: Annotated[RunStore, Depends(get_store)],
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+) -> dict[str, list[RunSummary]]:
+    return {"items": store.list_runs(user_id, limit)}
+
+
+@app.get("/runs/{run_id}", response_model=RunDetail)
+def get_run(
+    run_id: UUID,
+    user_id: Annotated[UUID, Depends(require_user)],
+    store: Annotated[RunStore, Depends(get_store)],
+) -> RunDetail | JSONResponse:
+    run = store.get(user_id, run_id)
+    if run is None:
+        return error_response(404, "RUN_NOT_FOUND", "Run not found.")
+    return run

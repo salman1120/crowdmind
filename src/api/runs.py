@@ -1,0 +1,203 @@
+import json
+import os
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import datetime
+from typing import Any
+from uuid import UUID, uuid4
+
+import psycopg
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+from pydantic import BaseModel
+
+from .rate_limit import UpstashRateLimiter
+from .simulation import IdeaInput, SimulationResult
+from .telemetry import timed_step
+
+
+class RunStoreUnavailable(Exception):
+    """Run storage is unavailable."""
+
+
+class AcceptedRun(BaseModel):
+    runId: UUID
+
+
+class RunSummary(BaseModel):
+    id: UUID
+    idea_name: str
+    status: str
+    created_at: datetime
+    expires_at: datetime
+
+
+class RunDetail(RunSummary):
+    idea: IdeaInput
+    result: SimulationResult | None = None
+    current_step: str | None = None
+    progress: int = 0
+    failure_code: str | None = None
+    failure_message: str | None = None
+
+
+def require_row(row: dict[str, Any] | None) -> dict[str, Any]:
+    if row is None:
+        raise RunStoreUnavailable()
+    return row
+
+
+class RunStore:
+    @contextmanager
+    def connection(self, user_id: UUID) -> Iterator[psycopg.Connection[dict[str, Any]]]:
+        dsn = os.environ.get("DATABASE_URL")
+        if not dsn:
+            raise RunStoreUnavailable()
+        try:
+            with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=5) as conn:
+                conn.execute("SET LOCAL ROLE authenticated")
+                conn.execute(
+                    "SELECT set_config('request.jwt.claims', %s, true)",
+                    (json.dumps({"sub": str(user_id), "role": "authenticated"}),),
+                )
+                yield conn
+        except psycopg.Error:
+            raise RunStoreUnavailable() from None
+
+    def is_disposable(self, user_id: UUID, email: str) -> bool:
+        with self.connection(user_id) as conn:
+            row = conn.execute(
+                "SELECT private.is_disposable_email(%s) AS blocked", (email,)
+            ).fetchone()
+            return bool(require_row(row)["blocked"])
+
+    @timed_step("storage.enqueue")
+    def enqueue(self, user_id: UUID, idea: IdeaInput, limiter: UpstashRateLimiter) -> UUID:
+        run_id = uuid4()
+        with self.connection(user_id) as conn:
+            conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 37))", (str(user_id),))
+            now_ms = require_row(conn.execute(
+                "SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS ms"
+            ).fetchone())["ms"]
+            conn.execute("""
+                DELETE FROM private.admissions
+                WHERE user_id = %s AND admitted_at <= to_timestamp(%s / 1000.0) - interval '1 hour'
+                """, (user_id, now_ms))
+            admissions = conn.execute("""
+                SELECT run_id, floor(extract(epoch FROM admitted_at) * 1000)::bigint AS ms
+                FROM private.admissions
+                WHERE user_id = %s AND admitted_at > to_timestamp(%s / 1000.0) - interval '1 hour'
+                ORDER BY admitted_at LIMIT 3
+                """, (user_id, now_ms)).fetchall()
+            limiter.check(user_id, now_ms, [(row["run_id"], row["ms"]) for row in admissions])
+            conn.execute("""
+                INSERT INTO private.runs
+                    (id, user_id, idea_name, description, target_customer, price_inr,
+                     category_input, deadline_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, clock_timestamp() + interval '85 seconds')
+                """, (run_id, user_id, idea.name, idea.description, idea.target_customer,
+                      idea.price_inr, idea.category or None))
+            conn.execute(
+                "INSERT INTO private.admissions (run_id, user_id) VALUES (%s, %s)",
+                (run_id, user_id),
+            )
+        return run_id
+
+    def advance(self, user_id: UUID, run_id: UUID, step: str, progress: int) -> bool:
+        with self.connection(user_id) as conn:
+            return conn.execute("""
+                UPDATE private.runs SET status = 'running', current_step = %s,
+                    progress = %s, started_at = coalesce(started_at, clock_timestamp())
+                WHERE id = %s AND user_id = %s AND status IN ('queued', 'running')
+                    AND deadline_at > clock_timestamp()
+                """, (step, progress, run_id, user_id)).rowcount == 1
+
+    @timed_step("storage.finalize")
+    def finish(self, user_id: UUID, run_id: UUID, result: SimulationResult) -> bool:
+        source_expiry = min(
+            (
+                customer.citation.source_expires_at
+                for customer in result.customers
+                if customer.citation and customer.citation.source_expires_at is not None
+            ),
+            default=None,
+        )
+        with self.connection(user_id) as conn:
+            updated = conn.execute("""
+                UPDATE private.runs SET status = 'succeeded', current_step = 'done', progress = 100,
+                    finished_at = clock_timestamp()
+                WHERE id = %s AND user_id = %s AND status = 'running'
+                    AND deadline_at > clock_timestamp()
+                """, (run_id, user_id)).rowcount
+            if updated:
+                conn.execute(
+                    """
+                    INSERT INTO private.reports (run_id, payload, content_expires_at)
+                    SELECT id, %s, least(expires_at, coalesce(%s::timestamptz, expires_at))
+                    FROM private.runs WHERE id = %s
+                    """,
+                    (Jsonb(result.model_dump(mode="json")), source_expiry, run_id),
+                )
+        return updated == 1
+
+    def fail(self, user_id: UUID, run_id: UUID, code: str, message: str) -> None:
+        with self.connection(user_id) as conn:
+            conn.execute("""
+                UPDATE private.runs SET status = 'failed', failure_code = %s,
+                    failure_message = %s, finished_at = clock_timestamp()
+                WHERE id = %s AND user_id = %s AND status IN ('queued', 'running')
+                """, (code, message, run_id, user_id))
+
+    def reconcile(self, conn: psycopg.Connection[dict[str, Any]], user_id: UUID) -> None:
+        conn.execute("""
+            UPDATE private.runs SET status = 'failed', failure_code = 'RUN_INTERRUPTED',
+                failure_message = 'The simulation was interrupted. Please try again.',
+                finished_at = clock_timestamp()
+            WHERE user_id = %s AND status IN ('queued', 'running')
+                AND deadline_at <= clock_timestamp()
+            """, (user_id,))
+
+    @timed_step("storage.list_runs")
+    def list_runs(self, user_id: UUID, limit: int) -> list[RunSummary]:
+        with self.connection(user_id) as conn:
+            self.reconcile(conn, user_id)
+            rows = conn.execute(
+                """
+                SELECT id, idea_name, status, created_at, expires_at
+                FROM private.runs WHERE user_id = %s
+                ORDER BY created_at DESC, id DESC LIMIT %s
+                """,
+                (user_id, limit),
+            ).fetchall()
+        return [RunSummary.model_validate(row) for row in rows]
+
+    @timed_step("storage.get_run")
+    def get(self, user_id: UUID, run_id: UUID) -> RunDetail | None:
+        with self.connection(user_id) as conn:
+            self.reconcile(conn, user_id)
+            row = conn.execute(
+                """
+                SELECT r.id, r.idea_name, r.status, r.created_at, r.expires_at,
+                       r.description, r.target_customer, r.price_inr, r.category_input,
+                       r.current_step, r.progress, r.failure_code, r.failure_message, p.payload
+                FROM private.runs AS r LEFT JOIN private.reports AS p ON p.run_id = r.id
+                WHERE r.id = %s AND r.user_id = %s
+                """,
+                (run_id, user_id),
+            ).fetchone()
+        if row is None:
+            return None
+        idea = IdeaInput(
+            name=row["idea_name"], description=row["description"],
+            target_customer=row["target_customer"], price_inr=str(row["price_inr"]),
+            category=row["category_input"],
+        )
+        return RunDetail(**RunSummary.model_validate(row).model_dump(),
+                         idea=idea,
+                         current_step=row["current_step"], progress=row["progress"],
+                         failure_code=row["failure_code"], failure_message=row["failure_message"],
+                         result=SimulationResult.model_validate(row["payload"]) if row["payload"] else None)
+
+
+def get_store() -> RunStore:
+    return RunStore()

@@ -1,0 +1,211 @@
+import hashlib
+import math
+import re
+import unicodedata
+from dataclasses import dataclass
+from datetime import datetime
+from html import unescape
+from html.parser import HTMLParser
+from typing import Protocol
+
+from .simulation import IdeaInput
+
+MAX_COMMENT_BYTES = 240
+TOP_K = 3
+CATEGORIES = {
+    "tiffin and home food delivery": ("tiffin", "lunchbox", "lunch subscription", "meal", "food"),
+    "fitness app subscription": ("fitness", "workout", "gym", "exercise"),
+    "online course": ("course", "learn", "tuition", "training", "education"),
+    "personal finance apps": ("finance", "budgeting", "investing"),
+    "productivity software": ("productivity", "task manager", "calendar"),
+}
+OFFER_SIGNALS = (
+    "price", "budget", "convenience", "quality", "flexibility", "reliability",
+    "taste", "delivery", "time", "support", "subscription", "trust",
+)
+EMAIL = re.compile(r"[\w.+%-]+@[\w.-]+\.[\w]{2,}", re.IGNORECASE)
+PHONE = re.compile(r"(?<!\w)(?:\+?\d[\s().-]*){7,15}\d?(?!\w)")
+URL = re.compile(r"(?:https?://|www\.)[^\s]+", re.IGNORECASE)
+
+
+class ResearchUnavailable(Exception):
+    pass
+
+
+class InsufficientEvidence(Exception):
+    pass
+
+
+class CommentHTML(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.parts: list[str] = []
+        self.ignored: str | None = None
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in {"script", "style"}:
+            self.ignored = tag
+        elif tag in {"br", "p", "div", "li"}:
+            self.parts.append(" ")
+
+    def handle_endtag(self, tag: str) -> None:
+        if self.ignored == tag:
+            self.ignored = None
+        elif tag in {"p", "div", "li"}:
+            self.parts.append(" ")
+
+    def handle_data(self, data: str) -> None:
+        if self.ignored is None:
+            self.parts.append(data)
+
+
+def clean_text(raw: str) -> str:
+    parser = CommentHTML()
+    parser.feed(unescape(raw))
+    parser.close()
+    text = unicodedata.normalize("NFKC", "".join(parser.parts))
+    text = "".join(char for char in text if unicodedata.category(char) != "Cf")
+    text = URL.sub("[link removed]", text)
+    text = EMAIL.sub("[email removed]", text)
+    text = PHONE.sub("[phone removed] ", text)
+    return " ".join(text.split())
+
+
+def clean_comment(raw: str) -> str:
+    text = clean_text(raw)
+    content = re.sub(r"\[(?:link|email|phone) removed\]", "", text)
+    words = re.findall(r"[^\W_]+", content)
+    symbols = sum(unicodedata.category(char) in {"So", "Sk"} for char in content)
+    if len(words) < 5 or symbols > len(words):
+        return ""
+    return text.encode()[:MAX_COMMENT_BYTES].decode(errors="ignore").rstrip()
+
+
+def resolve_category(idea: IdeaInput) -> str:
+    if idea.category:
+        explicit = re.sub(r"\[[^\]]*\]", "", clean_text(idea.category))
+        explicit = " ".join(re.findall(r"[\w-]+", explicit.casefold()))[:80].strip()
+        if explicit:
+            return explicit
+    text = f"{idea.name} {idea.description}".casefold()
+    return next((label for label, terms in CATEGORIES.items() if any(
+        re.search(rf"\b{re.escape(term)}\b", text) for term in terms
+    )), next(iter(FIXTURES)))
+
+
+def sanitize_search_phrase(raw: str) -> str:
+    text = re.sub(r"\[[^\]]*\]", "", clean_text(raw))
+    words = re.findall(r"[^\W_]+", text.casefold())
+    if not 2 <= len(words) <= 5 or any(len(word) > 24 for word in words):
+        raise InsufficientEvidence()
+    phrase = " ".join(words)
+    if phrase in {"consumer products and services", "consumer products", "general products"}:
+        raise InsufficientEvidence()
+    return phrase
+
+
+def sanitize_city(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    words = re.findall(r"[^\W\d_]+", re.sub(r"\[[^\]]*\]", "", clean_text(raw)))
+    if not 1 <= len(words) <= 3 or any(len(word) > 24 for word in words):
+        return None
+    return " ".join(words)
+
+
+def persona_query(category: str, reason: str) -> str:
+    terms = [signal for signal in OFFER_SIGNALS if re.search(
+        rf"\b{signal}\b", reason, flags=re.IGNORECASE
+    )]
+    return " ".join([category, *terms]).encode()[:120].decode(errors="ignore")
+
+
+def reason_query(reason: str) -> str:
+    return clean_text(reason).encode()[:120].decode(errors="ignore")
+
+
+@dataclass(frozen=True)
+class Comment:
+    ref: str
+    text: str
+    video_url: str
+    is_fixture: bool = False
+    source_expires_at: datetime | None = None
+    similarity: float | None = None
+
+
+class Research(Protocol):
+    def index(self, category: str) -> list[Comment]: ...
+    def retrieve(self, queries: list[str], *, limit: int = TOP_K) -> list[list[Comment]]: ...
+    def close(self) -> None: ...
+
+
+# Synthetic samples exercise the evidence pipeline without claiming real attribution.
+FIXTURES = {
+    "tiffin and home food delivery": (
+        "I compare the monthly lunch price with what I spend at the office canteen.",
+        "Reliable delivery at lunchtime matters more than the size of the menu.",
+        "I would like to pause my subscription when I work from home.",
+        "Consistent taste and portion quality would make me reorder.",
+        "A short trial would help me decide whether the price fits my budget.",
+    ),
+    "fitness app subscription": (
+        "The subscription price matters because I already pay for a gym.",
+        "I want quick workouts that fit the time I have before work.",
+        "Reliable progress tracking is more useful to me than extra videos.",
+        "I would pay for good quality coaching and clear exercise instructions.",
+        "I need flexibility to pause when I travel.",
+    ),
+    "online course": (
+        "I compare the course price against free tutorials before paying.",
+        "I value reliable feedback on real projects over more video lessons.",
+        "A flexible schedule helps when I have limited time after work.",
+        "I look at instructor support and the quality of the assignments.",
+        "I would try one lesson before committing my full budget.",
+    ),
+}
+
+
+def fake_embedding(text: str) -> list[float]:
+    vector = [0.0] * 384
+    for token in re.findall(r"\w+", text.casefold()):
+        index = int.from_bytes(hashlib.sha256(token.encode()).digest()[:2]) % len(vector)
+        vector[index] += 1
+    norm = math.sqrt(sum(value * value for value in vector)) or 1.0
+    return [value / norm for value in vector]
+
+
+class MockResearch:
+    def __init__(self) -> None:
+        self.comments: list[Comment] = []
+        self.vectors: list[list[float]] = []
+
+    def index(self, category: str) -> list[Comment]:
+        fixture_category = next(
+            (name for name in FIXTURES if name == category or category in name),
+            next(iter(FIXTURES)),
+        )
+        group = list(FIXTURES).index(fixture_category)
+        self.comments = [
+            Comment(f"c{i}", clean_comment(text),
+                    f"https://www.youtube.com/watch?v=Demo{group}{i:06d}", is_fixture=True)
+            for i, text in enumerate(FIXTURES[fixture_category], 1)
+        ]
+        self.vectors = [fake_embedding(f"{fixture_category} {c.text}") for c in self.comments]
+        return self.comments
+
+    def retrieve(self, queries: list[str], *, limit: int = TOP_K) -> list[list[Comment]]:
+        matches = []
+        for query in queries:
+            vector = fake_embedding(query)
+            ranked = sorted(
+                zip(self.comments, self.vectors, strict=True),
+                key=lambda pair: sum(x * y for x, y in zip(vector, pair[1], strict=True)),
+                reverse=True,
+            )
+            matches.append([comment for comment, _ in ranked[:limit]])
+        return matches
+
+    def close(self) -> None:
+        self.comments.clear()
+        self.vectors.clear()

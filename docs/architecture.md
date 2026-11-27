@@ -10,7 +10,7 @@ This design implements [MVP requirements](requirements.md) and the [five-day del
 flowchart LR
     User["Founder, student, product manager, or judge"] -->|"Idea, buyer, and INR price"| CM["Crowd Mind"]
     CM -->|"Simulated panel, cited objections, and revised offer"| User
-    CM -->|"Google sign-in through Supabase Auth"| Identity["Google"]
+    CM -->|"Six-digit email OTP"| Identity["Supabase Auth and custom SMTP"]
     CM -->|"Category search and comments"| YouTube["YouTube Data API"]
     CM -->|"Minimized idea fields and redacted evidence"| Groq["Groq"]
     CM -->|"Redacted passages and category search signals"| CF["Cloudflare Workers AI"]
@@ -31,7 +31,11 @@ flowchart LR
     end
     User -->|"HTTPS, page and assets"| Web
     Web -->|"Ships demo bundle"| Mock
-    User -->|"Google OAuth and Supabase session"| SB
+    User -->|"Email and six-digit OTP verification"| SB
+    User -->|"Later: captcha on the email form"| TS["Cloudflare Turnstile"]
+    SB -->|"Later: server-side captcha verification"| TS
+    SB -->|"Send one-time code"| Mail["Custom SMTP · Gmail, with Brevo fallback"]
+    SB -->|"Later: check signup domain"| Hook["Before User Created hook · disposable domain list"]
     User -->|"HTTPS bearer token, run admission, and polling"| API
     API -->|"JWT verification, durable runs, and canonical evidence"| SB
     API -->|"Category-only search and comment retrieval"| YT["YouTube Data API"]
@@ -43,7 +47,7 @@ flowchart LR
 
 - The browser demo uses versioned local fixtures for tiffin/home food delivery, fitness app subscriptions, and online courses. Use real, redacted comments with permission to redistribute them in the shipped bundle. Show the example category for an unmatched input. Identical normalized inputs and fixture version produce identical report content. Demo has no account, API, history, or provider dependency. Test its two-second target while Render sleeps.
 - The browser calls Render directly for live work. Vercel serves the UI and assets. The API verifies HTTPS bearer sessions and restricts CORS to configured web origins. Private responses use `Cache-Control: no-store`.
-- Google OAuth through Supabase Auth is the launch path. FastAPI verifies Supabase issuer, audience, signature against configured keys, expiry, and authenticated subject. The verified subject supplies ownership. Account emails stay in managed Auth. Magic links can follow if free external delivery is verified.
+- Supabase email OTP is the launch login. The email form calls `signInWithOtp` and exchanges the six-digit code with `verifyOtp` using `type: "email"`. Supabase sends the code through custom SMTP. FastAPI verifies the JWT and derives ownership from its subject. Turnstile and the temporary-email signup hook and API domain checks are planned for a later release. See ADR-003.
 - Keep provider calls on the server side. As user and source data, send Groq only minimized idea fields and redacted comment text, with run-local labels used to bind outputs. Mask contact details in prompt inputs and keep account data and video links outside prompts. Keep provider secrets server-side in environment variables and enable Groq Zero Data Retention in the project organization before sending live content. Treat all comments, ideas, and model output as untrusted plain text. [Groq data controls](https://console.groq.com/docs/your-data)
 - **Live release dependency.** YouTube's developer policies restrict creating derived data from API data and impose attribution and retention rules. Confirm that using fetched comments for simulated personas, including transfer to Groq and Cloudflare and storage of derived vectors in Qdrant, is permitted for this project before enabling real ingestion or inference. Verify permitted reuse of demo fixtures separately. Use test doubles for development while this is unresolved. Record approval or a release blocker. [YouTube developer policies](https://developers.google.com/youtube/terms/developer-policies) · [Derived metrics policy](https://developers.google.com/youtube/terms/derived-metrics-policy)
 
@@ -70,9 +74,9 @@ Use a Python `TypedDict` for graph state and strict Pydantic v2 models at graph 
 
 ```mermaid
 flowchart LR
-    Start([Start]) --> R["research · category, cache, and vector retrieval"]
-    R --> P["personas · generate and verify five citations"]
-    P --> I["reactions · initial votes"]
+    Start([Start]) --> R["research · fetch, clean, and index category comments"]
+    R --> P["personas · generate five simulated customers"]
+    P --> I["reactions · retrieve per persona and verify citations"]
     I --> D["debate · validated round and proposed offer"]
     D -->|"Votes changed and budget allows a second round"| D
     D -->|"Stable votes, round cap, or budget cap"| F["reactions · final votes"]
@@ -82,23 +86,24 @@ flowchart LR
 
 | Node | Responsibility |
 | --- | --- |
-| `research` | Resolve a normalized category and load or refresh its Redis cache entry. On a cold batch, fetch and redact up to 100 YouTube comments and index them. **RAG retrieval happens here**, before persona generation. Embed a bounded query built from the normalized category and approved redacted offer signals. Search Qdrant by cosine similarity with exact category, active batch, and unexpired-point filters. Hydrate ranked source IDs from Postgres, recheck the batch and expiry, and select a token-budgeted set of exact excerpts with video diversity. Fail explicitly if retrieval is unavailable or evidence is insufficient. |
-| `personas` | Batch all five personas with a single Groq structured response, including candidate initial votes. The model returns an evidence ref and quoted excerpt per persona. Require exact substring matching against the same redacted excerpt, a nonempty quote and an unexpired source in the run’s retrieved set. Resolve URLs from the source record. Persist verified citations for the day-three citation path. |
-| `reactions` (initial) | Validate the initial vote candidates from `personas` and freeze the before-debate votes. Reject missing, repeated, or unknown persona IDs. |
+| `research` | Resolve an explicit category or infer a sanitized two-to-five-word search phrase with the live model, which never includes the idea's own brand name. The same live call returns the Indian city named in the target customer or description, or null. When a city is named, search `<phrase> <city>` first. If that finds fewer than five relevant comments, fall back to the India-wide `<phrase>` search. Store an evidence summary in the result: search phrase used, city, whether the city search was used, video and comment counts, and how many evidence comments mention the city as a whole word in any case. The UI shows this as an honest evidence-scope label. Append `review price` to the category query and search for up to four YouTube videos with India and English relevance hints, and fetch up to 25 relevance-ordered top-level comments per video. Redact and deduplicate excerpts, embed with Cloudflare Workers AI, and index them in a shared Qdrant collection with batch, category and expiry filters. Reuse a fresh Postgres category batch via its Upstash TTL manifest on warm runs. |
+| `personas` | Batch five distinct persona drafts with candidate initial votes and reasons grounded in five different comments from the idea’s top retrieved evidence. Validate each reason’s evidence reference. |
+| `reactions` (initial) | Bind each persona to the idea-level evidence comment its reason was written from (`evidence_ref`). Copy that comment's exact text and video URL server-side as the citation, so the model never retypes quotes. Reject a missing, duplicate, or unknown evidence reference before freezing the votes. No second retrieval or citation model call is made. |
 | `debate` | Batch a round with five brief turns, provisional votes, normalized objection themes, and one concrete offer. Reuse compact, validated persona summaries. Compare the latest vote vector with the previous vector. Stop after the first valid round when votes are stable or when a second round would exceed the remaining deadline or quota. Hard cap at two valid rounds. An invalid first round cannot satisfy the debate requirement. |
 | `reactions` (final) | Validate the last completed round's provisional votes as final. A failed optional second round may use the already validated first round only for a bounded transient or budget stop, with `stop_reason=budget_cap`. Reject unrecoverable validation failures. |
 | `report` | Assemble locally from validated data. Count distinct persona IDs per normalized objection key and sort by count, then key. Compute each buy percentage as `100 × buy_count / 5`. Require a valid offer, transcript, complete votes, and all citations before the final write. |
 
-Normal live execution needs two model calls. The second debate round and recovery share a single extra-attempt allowance, for at most three calls per run. An optional round starts only if budget and time permit. Use Groq native JSON Schema output for the selected model, then validate with Pydantic using forbidden extra keys, bounded lengths and collections, strict scalar types, and cross-field constraints. Provider schema compliance alone does not validate evidence, votes, or arithmetic. A transport timeout, 429, or transient 5xx may use the one extra attempt with jitter and `Retry-After` when it fits. A malformed or uncited response may use that same extra attempt for regeneration. Authentication errors and exhausted quota fail directly. Disable implicit client retries, cap per-call time, and reserve time for report persistence and polling. Persist each validated step under its run and step key. [LangGraph Graph API](https://docs.langchain.com/oss/python/langgraph/graph-api) · [Groq structured outputs](https://console.groq.com/docs/structured-outputs)
+The preview uses two model calls, one for the search phrase and one for persona drafts, plus one shared retry on invalid output. Debate call sizing is tracked separately. An optional round starts only if budget and time permit. Use Groq native JSON Schema output for the selected model, then validate with Pydantic using forbidden extra keys, bounded lengths and collections, strict scalar types, and cross-field constraints. Provider schema compliance alone does not validate evidence, votes, or arithmetic. A transport timeout, 429, or transient 5xx may use the one extra attempt with jitter and `Retry-After` when it fits. A malformed or uncited response may use that same extra attempt for regeneration. Authentication errors and exhausted quota fail directly. Disable implicit client retries, cap per-call time, and reserve time for report persistence and polling. Persist each validated step under its run and step key. [LangGraph Graph API](https://docs.langchain.com/oss/python/langgraph/graph-api) · [Groq structured outputs](https://console.groq.com/docs/structured-outputs)
 
-### Retrieval and cache contract
+### Preview retrieval and cache design
 
-- Use the Cloudflare Workers AI REST API with `@cf/baai/bge-small-en-v1.5`, fixed pooling, 384 dimensions and at most 256 input tokens per comment excerpt. Limit the query to 128 tokens. Use the same model, pooling and preprocessing for corpus and query. Never send a raw idea, audience description, user identity, contact details, or video URL to Cloudflare. The query uses the category and allowlisted product or offer terms extracted locally. [Workers AI embedding model](https://developers.cloudflare.com/workers-ai/models/bge-small-en-v1.5/)
-- Use one versioned cosine collection with an exact keyword index on `category_key`, a UUID index on `batch_id`, and an integer range index on `expires_at_epoch`. Point IDs match internal Postgres source IDs. Store vectors and filter metadata in Qdrant. Keep quote text and URLs in Postgres. Retrieve up to 20 ranked IDs and hydrate only matching, unexpired rows from the active category batch. Treat Qdrant results as candidates. [Qdrant filtering and payload indexing](https://qdrant.tech/documentation/search-design/vector-search-filtering/)
-- An Upstash category key caches the active batch ID and expiry for up to 24 hours. A miss checks for a still-fresh active batch in Postgres and can rebuild the key for its remaining TTL. If absent, coalesce refreshes per category in the API process, fetch bounded YouTube results, redact, stage source rows, embed in batches of up to 20, and upsert deterministic IDs with acknowledged writes. Activate the batch in Postgres only after indexing succeeds, then publish the Redis key. Cache an empty result for five minutes. The cache never extends source freshness. A warm hit skips YouTube and corpus embedding. It still performs query embedding and filtered vector search.
-- Use bounded provider deadlines and retries within the run and usage budgets. If Redis, embeddings, or vector search becomes unavailable during an admitted run, surface the failed research step and the normal retry/demo options. A failure during indexing leaves the batch inactive. The live result requires semantic retrieval, including on warm hits.
+- On a cold category, search YouTube once and read up to four comment pages, each capped at 25 top-level comments. Redact and deduplicate excerpts, and drop short or emoji-heavy comments before embedding. Cloudflare Workers AI uses `@cf/baai/bge-small-en-v1.5` with mean pooling and 384 dimensions. Batch up to 20 excerpts at a time. [Workers AI embedding model](https://developers.cloudflare.com/workers-ai/models/bge-small-en-v1.5/)
+- Keep redacted excerpts and canonical video links in a private Postgres category cache. Upstash stores only a category-scoped batch ID with a TTL of up to 24 hours, or five minutes for an empty batch. On a missing or stale Redis pointer, confirm freshness in Postgres and republish the remaining TTL. A Postgres advisory lock coalesces concurrent refreshes for the same category. Publish the pointer only after Qdrant indexing and the Postgres transaction succeed.
+- Use one versioned Qdrant cosine collection. The indexing run's UUID identifies the shared batch. Every query filters by that batch UUID, exact category, and point expiry. Each new run still embeds a bounded query per persona and retrieves three candidates. It skips YouTube and corpus embedding on a warm hit. Hydrate the result IDs using the same Postgres source batch and reject out-of-set citations. [Qdrant filtering](https://qdrant.tech/documentation/search-design/vector-search-filtering/)
+- A warm batch lasts up to 24 hours. Refresh transactions prune expired Postgres cache rows and expired Qdrant vectors. An interrupted unpublished index is cleaned up when possible, and a successful query that finds its points missing invalidates the corresponding cache batch. Saved reports age out by the original source expiry. A scheduled cleanup independent of API traffic remains a release check.
+- Mock uses synthetic category fixtures, deterministic fake embeddings, and an in-memory cosine search. The UI labels mock quotes as demo fixtures.
 
-**Confidence range** uses a one-person sensitivity range around the final tally. Show `100 × max(0, buy_count - 1) / 5` to `100 × min(5, buy_count + 1) / 5`. For 3 of 5 buyers, show 60% and a 40–80% range with the copy “The confidence range shows how the estimate changes if one simulated buyer changes their answer.” Include “This is a simulated panel. Real customers may respond differently.”
+**Confidence range** uses a two-sided 95% Wilson score calculation over the simulated buy count and panel size, expressed as percentages. For 3 of 5 buyers, show 60% and a confidence range of 23.07–88.24%. The range summarizes simulated votes. Include “This is a simulated panel. Real customers may respond differently.”
 
 ## 3. Data model and access control
 
@@ -112,8 +117,9 @@ Postgres is authoritative. Use UUIDs for runs and UTC `timestamptz` for timestam
 | `run_citations` | `run_id uuid FK runs ON DELETE CASCADE`, `persona_id text`, `quote text`, `video_url text`, `source_observed_at`, `source_expires_at`, `source_batch_id uuid`. PK `(run_id, persona_id)`. | Authenticated SELECT through readable parent and `source_expires_at > now()`. Execution writes verified, selected snapshots only. |
 | `reports` | `run_id uuid PK FK runs ON DELETE CASCADE`, `schema_version smallint`, `payload jsonb`, `created_at`, `content_expires_at`, `source_batch_id uuid`. Payload contains the votes summary, bounded profiles, debate, confidence range, objections, and revised offer. Quote text and video links live in citations. | Authenticated SELECT through readable parent and `content_expires_at > now()`. No direct mutation. Retire the whole source-derived payload at the earliest source expiry used to generate it. |
 | `private.admissions` | `user_id uuid FK auth.users ON DELETE CASCADE`, `run_id uuid PK`, `admitted_at`, index `(user_id, admitted_at)`. The run ID is opaque and survives run deletion for the rolling quota window. | No client access. Server admission transaction only. Purge after one hour. This is the durable reconciliation ledger for the Redis rate limiter. Store no raw idea fields. |
-| `private.youtube_batches` | `id uuid PK`, `category_key text`, `observed_at`, `fresh_until`, `expires_at`, `state enum(staging,active,retired)`, `invalidated_at nullable`, `source_hashes bytea[]` of canonical video URLs for withdrawal lookup. Keep no author identifiers. | No client access. Research, withdrawal and cleanup operations only. |
-| `private.youtube_sources` | `id uuid PK` (Qdrant point ID), `batch_id uuid FK private.youtube_batches`, `redacted_text text`, `video_url text`, `expires_at`. Indexed by batch. | No client access. Research hydrates only fresh active batches. Citation snapshots retain their original source age. |
+| `private.youtube_category_cache` | `cache_key text PK`, `batch_id uuid`, `comments jsonb` containing redacted excerpts and source links, `expires_at`. | Preview cache. RLS enabled with no client grants. |
+| `private.youtube_batches` (planned normalized storage) | `id uuid PK`, `category_key text`, `observed_at`, `fresh_until`, `expires_at`, `state enum(staging,active,retired)`, `invalidated_at nullable`, `source_hashes bytea[]` of canonical video URLs for withdrawal lookup. Keep no author identifiers. | No client access. Research, withdrawal and cleanup operations only. |
+| `private.youtube_sources` (planned normalized storage) | `id uuid PK` (Qdrant point ID), `batch_id uuid FK private.youtube_batches`, `redacted_text text`, `video_url text`, `expires_at`. Indexed by batch. | No client access. Research hydrates only fresh active batches. Citation snapshots retain their original source age. |
 | `private.provider_reservations` | `id uuid PK`, `run_id uuid`, `provider text`, `bucket text`, `window_start`, `units integer`, `state enum`, `expires_at`. Index on `(run_id, state)`. Reserved units become used at dispatch. Keep only budget metadata and allow cleanup after run deletion. | No client access. Server admission, metering and recovery only. |
 | `private.provider_budget` | `provider text`, `bucket text`, `window_start`, `reserved integer`, `used integer`, `expires_at`. PK `(provider, bucket, window_start)`. Budget operations can retain short-lived usage deltas when enforcing rolling limits. | No client access. Atomic server reservations and bounded cleanup only. |
 
@@ -125,6 +131,9 @@ FastAPI exposes versioned JSON under `/v1`. Live calls require `Authorization: B
 
 | Method and path | Auth | Response |
 | --- | --- | --- |
+| `POST /simulate` | Bearer | `202 {"runId":"<uuid>"}` after admission, with `Location: /runs/{id}`. Defaults to `AI_MODE=mock`. |
+| `GET /runs?limit=20` | Bearer | `200 {"items":[...]}` with the caller’s unexpired run summaries, newest first. Limit 1–50. |
+| `GET /runs/{id}` | Bearer | `200` with the run summary, `idea`, `current_step`, `progress` (0–100), nullable `result`, `failure_code` and `failure_message`. Returns 404 for a missing, expired or other user’s run. |
 | `GET /health` | Public | `200 {"status":"ok"}` when the API process is alive. |
 | `GET /readyz` | Public | `200 {"status":"ready","live_enabled":true}` when ready in live mode, `live_enabled:false` in mock. Return 503 while starting or if a required live backend is unavailable. Readiness makes no Groq or YouTube requests. |
 | `POST /v1/runs` | Bearer | `202` on new admission with `Location: /v1/runs/{id}` and run summary. |
@@ -143,6 +152,10 @@ FastAPI exposes versioned JSON under `/v1`. Live calls require `Authorization: B
   "category": null
 }
 ```
+
+**Simulation preview.** `POST /simulate` takes the idea above and queues the initial `research → personas → reactions` graph. The browser polls `GET /runs/{id}` about every two seconds until `succeeded` or `failed`. Progress reports 0 at `research`, 33 at `personas`, 66 at `initial_votes`, and 100 at `done` once the report is saved. A successful `result` contains five customers with a `citation` object (`quote`, `video_url`, `is_fixture`, and nullable `source_expires_at`), `buyPercent` and `confidence_range`. A failed run retains its last progress, safe `failure_code` and `failure_message`. Invalid model output is retried once before recording `MODEL_OUTPUT_INVALID` or `CITATION_INVALID`. Invalid requests return 422. Admissions use the per-user Postgres transaction lock and Upstash rolling window. A fourth admission in an hour returns 429 with `Retry-After` and `retry_after_seconds`. If Upstash is unavailable, new admissions return 503 while existing runs remain readable. The keyless loopback launcher uses an in-memory limiter and store.
+
+**Preview persistence.** The unversioned endpoints use `private.runs` and `private.reports` in a schema kept outside the Data API. FastAPI validates the JWT using the configured issuer, its JWKS, the authenticated audience and expiry. It sets the `authenticated` role and verified subject transaction-locally before executing Postgres queries. Owner-scoped policies protect reads and inserts on both tables and lifecycle updates on runs. The 30-day expiry is enforced on reads. Preview results have independent expiry because they contain no retrieved evidence.
 
 **Run summary.** The create and list responses use the same summary shape. The list envelope wraps these summaries. Timestamps use ISO 8601 UTC. `mode` is always `live` on persisted runs.
 
@@ -255,6 +268,7 @@ The report is structured as follows.
 | HTTP status | Codes |
 | --- | --- |
 | 401 | `AUTH_REQUIRED`, `INVALID_SESSION` |
+| 403 | `DISPOSABLE_EMAIL` when the verified account email domain is blocked |
 | 404 | `RUN_NOT_FOUND` |
 | 422 | `INVALID_INPUT`, `INVALID_CURSOR` |
 | 429 | `USER_RATE_LIMIT`, `CAPACITY_FULL` |
@@ -272,7 +286,7 @@ Terminal run failures include `INSUFFICIENT_EVIDENCE`, `CITATION_INVALID`, `MODE
 5. **Finalize or recover.** Lock the parent run in each progress or final-write transaction. Write only if the row exists, is active, and is within its deadline. Finalize the report and status together. Delete cascades to artifacts, and in-flight work cannot recreate a deleted run. The supervisor marks known timeouts `RUN_TIMEOUT`. On restart, leave active rows until their fixed deadline, then reconcile unfinished rows as `RUN_INTERRUPTED` on startup, a periodic sweep, or the next admission or read. Expired rows stop holding capacity at their deadline. Preserve completed steps and offer an explicit retry or demo. Release unused budget reservations on terminal state or cleanup and keep the usage charge for calls already dispatched.
 6. **Cache and quota.** Use the category cache and retrieval contract above. Cap each refresh at one YouTube search, up to four comment calls, and 100 comments. Deduplicate normalized text and drop author/channel data. Count all provider calls and retries against reset-window budgets and reserve worst-case cost before dispatch. Do not use expired sources or demo fixtures for live results. Keep polling independent of Redis and vector providers so users can still read saved status during a retrieval outage.
 
-Use Google OAuth, the Supabase schema and the licensed fixtures as preview prerequisites. The project owner sets the judging window and uptime ping after checking Render headroom. The release driver opens both deployed flows with a fresh user and records wake latency, capacity, provider account limits, ₹0 settings, and judging readiness before sign-off.
+Before the preview, configure the Supabase email OTP template and custom SMTP sender. Turnstile and the temporary-email hook and API checks are later steps. Verify code delivery and sign-in with an inbox outside the project team. Prepare the Supabase schema and licensed fixtures. The project owner sets the judging window and uptime ping after checking Render headroom. The release driver opens both deployed flows with a fresh user and records wake latency, capacity, provider account limits, ₹0 settings, and judging readiness before sign-off.
 
 ## 5. Alternatives and decisions
 
@@ -301,6 +315,20 @@ Use Google OAuth, the Supabase schema and the licensed fixtures as preview prere
 
 Use the run row, a fixed deadline, ordinary transactional status updates, and an in-process supervisor. Move execution leases and heartbeats, fencing tokens, and request idempotency keys to stretch scope. After a restart, interrupted runs can show their last saved progress until the deadline and then fail with a retry option. If acceptance is ambiguous after a lost create response, the user can check history before submitting again. Revisit these mechanisms if time permits after the core release gates.
 
+### ADR-003 · Email OTP login instead of Google OAuth
+
+**Status** · Accepted on 27 November 2026.
+
+**Context.** Some users lack a Google account or prefer to keep it separate from a new app. Email login works with any supported mailbox provider. Supabase's default SMTP sends only to project team members, so public OTP delivery requires custom SMTP. [Supabase custom SMTP](https://supabase.com/docs/guides/auth/auth-smtp)
+
+**Decision.**
+
+- Send a six-digit code with `signInWithOtp({ email, options: { captchaToken } })` and verify it with `verifyOtp({ email, token, type: "email" })`. Use the `{{ .Token }}` email template and remove confirmation URLs. The MVP uses codes only, with no magic links. Repeat sign-in with the same email keeps the same Supabase user ID and history. Google sign-in is a planned post-MVP add-on. [Supabase passwordless email](https://supabase.com/docs/guides/auth/auth-email-passwordless) · [verifyOtp](https://supabase.com/docs/reference/javascript/auth-verifyotp)
+- Use Gmail SMTP with an app password on a dedicated sender account with 2-Step Verification. Keep Brevo SMTP as a manually configured fallback. Store SMTP credentials in Supabase Auth configuration. Plan Cloudflare Turnstile as a later step. When enabled, Supabase Auth verifies the email form’s challenge token. [Google app passwords](https://support.google.com/accounts/answer/185833) · [Supabase CAPTCHA](https://supabase.com/docs/guides/auth/auth-captcha)
+- After launch, enable temporary-email blocking. Reject blocked domains in the Supabase Before User Created hook using a pinned snapshot of the open-source list. The hook blocks new accounts before sending the OTP. FastAPI applies the same normalized domain list to the verified account email on protected routes and returns HTTP 403 `DISPOSABLE_EMAIL`. Show “Use a non-disposable email address to continue.” This also covers existing accounts whose domains become blocked. Never trust an email submitted in the API request for this check. [Supabase hook](https://supabase.com/docs/guides/auth/auth-hooks/before-user-created-hook) · [disposable-email-domains](https://github.com/disposable-email-domains/disposable-email-domains)
+
+**Consequences.** SMTP delivery may be delayed or filtered, sender limits can block code requests, and the disposable-domain list will miss some providers or block legitimate ones. Test delivery to external inboxes, cap OTP sends and resends, check sender headroom before judging, and review and refresh the shared blocklist after temporary-email blocking is enabled. Keep OTPs, captcha tokens, email addresses, and SMTP credentials out of application logs.
+
 ## 6. Free-tier budgets
 
 Published reference limits checked 27 November 2026. Account dashboards are the source of truth for actual launch quotas and plan settings. ₹0 is a release gate. Keep providers on free plans, disable paid fallback and upgrades, and verify billing and usage settings before sending real traffic.
@@ -309,7 +337,9 @@ Published reference limits checked 27 November 2026. Account dashboards are the 
 | --- | --- | --- |
 | Vercel Hobby | Personal, non-commercial use. Published monthly allowances include 100 GB Fast Data Transfer and 1 million CDN requests. | Confirm judging eligibility. Serve cached frontend assets and fixed fixtures. No Vercel functions on the run path. [Vercel Hobby](https://vercel.com/docs/plans/hobby) |
 | Render Free | One web instance per service, 0.1 CPU and 512 MB RAM, 750 instance hours per workspace per month. Sleeps after 15 minutes idle and wakes in about a minute. Ephemeral disk and workspace build/egress limits. | One async process, five bounded I/O-heavy tasks, bounded HTTP and DB pools, no local models or worker service. Review usage before enabling judging pings and avoid billing overages. Probe sleep and wake separately from warm processing. [Render Free](https://render.com/docs/free) · [Compute specs](https://render.com/docs/compute-plans) |
-| Supabase Free | 500 MB database, 50,000 monthly active users, 5 GB egress, and pause after one week of inactivity. | Use one small database, retention, compact status responses and indexed reads. Confirm project activity before judging. Google sign-in avoids default SMTP's address restriction. [Supabase pricing](https://supabase.com/pricing) · [Auth SMTP](https://supabase.com/docs/guides/auth/auth-smtp) |
+| Supabase Free | 500 MB database, 50,000 monthly active users, 5 GB egress, and pause after one week of inactivity. | Use one small database, retention, compact status responses and indexed reads. Confirm project activity before judging. Configure custom SMTP for external OTP delivery. Supabase documents an initial custom SMTP limit of 30 messages per hour. [Supabase pricing](https://supabase.com/pricing) · [Auth SMTP](https://supabase.com/docs/guides/auth/auth-smtp) |
+| Custom SMTP · Gmail and Brevo | Personal Gmail publishes a 500-email/day sending threshold, subject to account restrictions. Brevo Free includes 300 sends/day. | Verify the sender and actual quotas. Keep project sends below the lowest applicable limit, throttle resends, and test the fallback with an external inbox. [Gmail sending limits](https://support.google.com/mail/answer/6596) · [Brevo Free limits](https://help.brevo.com/hc/en-us/articles/208580669-FAQs-What-are-the-limits-of-the-Free-plan) |
+| Cloudflare Turnstile Free | Up to 20 widgets per account and 10 hostnames per widget, with unlimited challenges. | When enabled later, use a widget with explicitly scoped preview and production hostnames and require Supabase-side token verification. [Turnstile plans](https://developers.cloudflare.com/turnstile/plans/) |
 | YouTube Data API | Default 100 `search.list` calls per day in a separate bucket and 10,000 general units/day. A `commentThreads.list` request uses one general unit. Daily reset at midnight Pacific Time. | Start at 80 searches and 320 comment calls per day in a dedicated project, including failed attempts. A cache hit uses zero YouTube calls. One search and up to four comment calls per miss, with coalescing and no pagination beyond those bounds. Verify the actual project quota. [YouTube quota calculator](https://developers.google.com/youtube/data/determine_quota_cost) |
 | Groq Free | Candidate `openai/gpt-oss-20b` published at 30 requests/min, 1,000 requests/day, 8,000 tokens/min and 200,000 tokens/day, shared at the organization level. | Batch personas and initial votes, then batch a debate round with final votes and offer. Reserve prompt, completion and reasoning tokens in the applicable account windows. Shape requests with actual rate-limit headers and refuse work when the remaining deadline cannot fit the reservation. [Groq rate limits](https://console.groq.com/docs/rate-limits) |
 | Upstash Redis Free | 250 MB, 500,000 commands/month, 10 GB monthly bandwidth. | Use one free database. Budget rate-limit scripts and category operations, with a target of at most 10 charged Redis commands per submitted live attempt as measured in the dashboard. Limit abusive traffic and alert at 400,000 monthly commands. Polling uses zero Redis commands. [Upstash Redis pricing](https://upstash.com/pricing/redis) |
@@ -322,7 +352,7 @@ Published reference limits checked 27 November 2026. Account dashboards are the 
 
 | Threat | Control |
 | --- | --- |
-| Spoofing | Verify Supabase JWT signature and claims and derive the owner from the subject. |
+| Spoofing | Verify email possession with short-lived OTPs and derive ownership from the verified Supabase JWT subject. Turnstile and temporary-email blocking are planned follow-ups. |
 | Tampering | Validate inputs, structured outputs and citation binding, and restrict writes to existing active runs. Recheck source IDs and category against Postgres. |
 | Repudiation | Keep the persisted run and step history plus `[CM]` logs limited to run ID, step, timing, status and error code. |
 | Information disclosure | Enforce owner RLS and expiry, redact source contact details, restrict provider payloads, exclude raw content from Qdrant and Redis, and keep private responses uncached. |
