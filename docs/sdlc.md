@@ -11,21 +11,22 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 ## Stage 2 · Requirements
 
 - [x] Define the MVP founder workflow, inputs, outputs, and acceptance criteria in [MVP requirements](requirements.md).
-- [x] Define how to present simulated purchase intent and its uncertainty range.
+- [x] Define how to present simulated purchase intent and its confidence range.
 - [x] Record the discovery answers and architecture handoff in [the discovery log](../codex/01-discovery.md).
 - [x] Draft the [five-day delivery plan](../codex/02-planning.md).
-- [ ] Publish the milestone issues to GitHub. The public repository salman1120/crowdmind and repo-scoped CLI authentication are ready; milestone issue publication is still pending.
+- [x] Publish and verify all 20 [milestone issues](../codex/02-planning.md#github-issue-mapping) on GitHub.
 
 ## Stage 3 · Architecture
 
-- [ ] Write `docs/architecture.md` with the web/API contract, persona grounding, and the mock and live flows.
-- [ ] Identify what the five-day release needs and record any deferred integrations.
+- [x] Write [the architecture](architecture.md) with the web/API contract, persona grounding, and the mock and live flows.
+- [x] Record MVP dependencies, the semantic retrieval and Redis decision, and open provider checks in [the architecture record](../codex/03-architecture.md).
+- [ ] Verify provider account limits, Google sign-in with an external account, fixture reuse, and permitted use of YouTube API data before enabling live grounding.
 
 ## Stage 4 · Implementation
 
-- [ ] Initialize the web and API projects and document their commands.
+- [x] Initialize the web and API projects and document their commands. Verify the health endpoint and status page in [iteration I1](../04-implementation.md).
 - [ ] Build the deterministic keyless flow before adding live Groq calls.
-- [ ] Verify live persona citations by the end of day 3.
+- [ ] Verify Redis admission and category TTLs, Cloudflare embeddings, category-filtered Qdrant retrieval, and five live persona citations by the end of day 3.
 - [ ] Complete the live panel report by the end of day 4.
 
 ## Stage 5 · Verification
@@ -40,4 +41,4 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [ ] Smoke-test the deployed mock flow and document the deployment URLs and known limits.
 - [ ] Record post-release feedback and follow-up work.
 
-**Current status** · Stages 1 and 2 complete. Stage 3 architecture is next when requested. App tooling and tests are pending.
+**Current status** · Architecture is documented. Provider prerequisites remain open. I1 health test and web build passed. The mock simulation and live workflow are pending.

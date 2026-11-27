@@ -16,21 +16,26 @@ The first audience is early-stage founders, students, and product managers in In
 | `tests/web/` | Web tests |
 | `docs/` | Architecture, project decisions, and the SDLC checklist |
 
-Later integrations include Supabase (Postgres and Auth), Upstash Redis, Qdrant Cloud, and Cloudflare Workers AI embeddings.
+The MVP uses Supabase for Auth and authoritative Postgres run state, Upstash Redis for per-user rate limiting and category cache TTLs, Cloudflare Workers AI for embeddings, and Qdrant Cloud for category-filtered semantic comment retrieval.
 
 ## Architecture
 
-See `docs/architecture.md` – to be written in stage 3.
+See [docs/architecture.md](docs/architecture.md) for service boundaries, the LangGraph workflow, storage and API contracts, lifecycle, provider budgets, and the threat model. See [the stage 3 record](codex/03-architecture.md) for decisions and release prerequisites.
 
 ## Commands
 
+Run commands from the repository root. See [README.md](README.md#run-locally) for environment setup and [the API contract](docs/architecture.md#http-api) for health and future live endpoints.
+
 | Task | Command |
 | --- | --- |
-| Install dependencies | TBD when the web and API are initialized |
-| Run the web app or API locally | TBD when development entry points exist |
-| Run linting and type checks | TBD when tooling is configured |
-| Run web and API tests | TBD when test runners are configured |
-| Build and deploy | TBD when deployment configuration is added |
+| Create the Python environment | `python3.12 -m venv .venv` and `. .venv/bin/activate` |
+| Install API and test dependencies | `python -m pip install -r src/api/requirements-dev.txt` |
+| Install web dependencies | `(cd src/web && npm ci)` |
+| Run the API locally | `FRONTEND_ORIGIN=http://localhost:3000 python -m uvicorn src.api.main:app --reload` |
+| Run the web app locally | `(cd src/web && NEXT_PUBLIC_API_URL=http://localhost:8000 npm run dev)` |
+| Run the API test | `python -m pytest tests/api/test_health.py` |
+| Build the web app and check TypeScript | `(cd src/web && npm run build)` |
+| Standalone linting, web tests, and deploy | Pending their implementation milestones. |
 
 ## Coding standards
 
@@ -49,6 +54,7 @@ See `docs/architecture.md` – to be written in stage 3.
 - At the start of each project task, read [the Crowd Mind skill](docs/skills/crowd-mind/SKILL.md) and check [the SDLC checklist](docs/sdlc.md). Update the checklist as work progresses within the stage the human requests.
 - Make small, focused diffs and preserve working code. Explain why each new dependency is needed.
 - Run relevant tests before reporting completion. If test tooling is pending or a check is blocked, report what you verified and what remains.
+- For each task, record the model, effort, and available token usage in [the model-usage log](codex/model-usage.md).
 - Update docs affected by the change. Use Conventional Commits when creating commits.
 
 ## Definition of done

@@ -2,13 +2,13 @@
 
 [Requirements](../docs/requirements.md) · [Discovery](01-discovery.md) · [SDLC checklist](../docs/sdlc.md)
 
-Each milestone is one PR with its own checks. Dependencies below are merge gates. Parallel work can draft against M1 contracts and use stubs before upstream PRs merge. Run unit tests with fake providers in CI and reserve verified free-tier credentials for deployed smoke tests. Day numbers are relative to implementation kickoff. Keep Gemini and Langfuse off the release path.
+Each milestone is one PR with its own checks. Dependencies below are merge gates. Parallel work can draft against M1 contracts and use stubs before upstream PRs merge. Run unit tests with fake providers in CI and reserve verified free-tier credentials for deployed smoke tests. Day numbers are relative to implementation kickoff. Keep Gemini, Langfuse, execution leases, fencing tokens, and request idempotency keys off the release path.
 
 | Day | Gate | Parallel work |
 | --- | --- | --- |
 | 1 | Contracts and runnable foundations | After M1, M2 and M3 run in parallel. M4 can configure previews alongside them and merges after both. |
 | 2 | Keyless demo, login, and live foundations | M5, M6, and M7 can proceed together. M8 merges after M6 and M7. |
-| 3 | One authenticated browser run with five verified YouTube citations | M9 and M10 can proceed together. M11 integrates both. M12 can draft against the progress contract and merges after M11. |
+| 3 | One authenticated browser run with semantic retrieval and five verified YouTube citations | M9 and M10 can proceed together against the ranked-evidence contract. M11 integrates them with M8. M12 can draft against the progress contract and merges after M11. |
 | 4 | Complete live report | M13 and M15 can proceed together. M14 follows M13. M16 integrates report presentation after M14 and M15. |
 | 5 | Verified public release and judging readiness | M17 and M18 can proceed together. M19 closes review findings and collects load evidence. M20 signs off. |
 
@@ -17,8 +17,8 @@ Each milestone is one PR with its own checks. Dependencies below are merge gates
 ### M1 · Freeze the MVP contracts and verify provider prerequisites
 
 - Stage `architecture` · Dependencies none · Risk high. Provider terms, quota, or Google OAuth access can block live release. · Effort high because lifecycle, provenance, and free-tier sizing drive all subsequent interfaces.
-- [ ] Publish architecture with idea/report schemas, run states and errors, auth and ownership rules, expiry, citation binding, independent mock path, and the simulated uncertainty method and wording.
-- [ ] Record actual account limits and a five-run request/token budget, check fixture/live quote attribution, reuse, and transfer to Groq, check Vercel Hobby eligibility and ₹0 safeguards, and verify Google OAuth setup with an external test user or flag a blocker. Assign judging preflight ownership.
+- [ ] Publish architecture with idea/report schemas, run states and errors, auth and ownership rules, expiry, citation binding, independent mock path, and the confidence range calculation and wording.
+- [ ] Record actual account limits and a five-run request/token budget, check fixture/live quote attribution, reuse, transfer to Groq and Cloudflare, and retention of vectors in Qdrant, check Vercel Hobby eligibility and ₹0 safeguards, and verify Google OAuth setup with an external test user or flag a blocker. Assign judging preflight ownership.
 
 ### M2 · Bootstrap the FastAPI service
 
@@ -36,7 +36,7 @@ Each milestone is one PR with its own checks. Dependencies below are merge gates
 
 - Stage `release` · Dependencies M2, M3 · Risk high. Account access and quotas can stall integration. · Effort medium because the work spans deployment, redirects, and health configuration.
 - [ ] Configure Vercel and Render free-tier projects, preview URLs, environment-variable names, origins, and the Render readiness path. Verify both previews against M2 and M3 once those branches are available and capture URLs and limits.
-- [ ] Verify mock remains the default and no credentials enter source, client assets, or logs. Record provider configuration blockers early.
+- [ ] Verify mock remains the default and no credentials enter source, client assets, or logs. Provision Upstash, Cloudflare Workers AI and Qdrant on free tiers and record provider configuration blockers early.
 
 ## Day 2 · Demo, identity, and live run foundations
 
@@ -58,36 +58,36 @@ Each milestone is one PR with its own checks. Dependencies below are merge gates
 - [ ] Define Supabase migrations and server operations for run state, progress, report, and ownership. Verify direct and list access with two distinct users.
 - [ ] Test 30-day expiry and owner deletion, including concurrent deletion during a run. Purge expired records and enforce source age independently so saved quotes cannot extend source retention.
 
-### M8 · Enforce live admission and recover capacity
+### M8 · Enforce live admission with Upstash and Postgres
 
-- Stage `implementation` · Dependencies M6, M7 · Risk high. Races can admit too many jobs or strand capacity. · Effort high because idempotency, user quota, and global slots need atomic enforcement.
-- [ ] Admit at most three runs per rolling hour per user and five active live runs total. Reject a fourth user run with retry timing and a sixth concurrent run with a capacity message. Invalid or capacity-rejected attempts do not count.
-- [ ] Test simultaneous requests, duplicate submissions, completion/failure/timeout slot release, restart recovery, and retries as new admissions.
+- Stage `implementation` · Dependencies M6, M7 · Risk high. Redis eviction, ambiguous responses, or concurrent submissions can skew quota. · Effort high because Redis enforcement must reconcile with durable Postgres admissions and run deadlines.
+- [ ] Enforce three admitted runs per rolling hour with an atomic Upstash check, expiring per-user keys, and Redis reconstruction from committed Postgres admissions under a per-user lock. Return retry timing on the fourth run and a retryable 503 when Redis is unavailable.
+- [ ] Keep the five global slots and run state in Postgres using active statuses and fixed deadlines. Reject the sixth concurrent run without consuming user quota. Test simultaneous requests, Redis eviction/timeout, crash between gate and commit, slot release on completion/failure/deadline, restart recovery, and explicit retries.
 
 ## Day 3 · Live grounding and verified citations
 
-### M9 · Fetch and redact YouTube category evidence
+### M9 · Retrieve category evidence with Cloudflare, Qdrant, and Upstash
 
-- Stage `implementation` · Dependencies M1, M2, M7 · Risk high. Search quota and sparse results constrain coverage. · Effort high because cache freshness, provenance, and data minimization intersect.
-- [ ] Infer and normalize category as needed. Reuse fresh category cache hits, bound search and comment calls on misses, cap retrieved comments at 100, and send only category terms to YouTube.
-- [ ] Retain source text and video links with expiry metadata. Discard author and channel data and mask phone numbers and emails before persistence, display, or Groq calls. Test sparse data, expired entries, and quota failures.
+- Stage `implementation` · Dependencies M1, M2, M4, M7 · Risk high. Three provider integrations add credential, cold-cache latency and expiry failure modes. · Effort high because indexing, filtering, cache TTL and canonical source checks span services.
+- [ ] Normalize category and reuse the Upstash TTL cache. On a cold batch, fetch up to 100 YouTube comments using category terms only, discard author/channel data, mask contacts, and retain canonical redacted text and video links in Postgres. Batch Cloudflare embeddings, upsert Qdrant points, and publish the active batch after indexing succeeds.
+- [ ] Embed a bounded redacted category query and search Qdrant by category, active batch and expiry. Hydrate ranked IDs from Postgres. Test semantic matching across different wording, category isolation, cold/warm cache calls, sparse results, quota and outage handling, partial writes, and expiry/withdrawal across Redis, Qdrant and Postgres.
 
-### M10 · Generate five personas and validate their citations
+### M10 · Generate five personas from retrieved evidence and verify citations
 
-- Stage `implementation` · Dependencies M1, M2, M5 · Risk high. Groq can return invented quotes or malformed output. · Effort high because structured generation and verification must remain separate.
-- [ ] Generate exactly five personas through Groq with bounded calls and only approved user/source data. Use the M1 source contract with stub records until M9 merges.
-- [ ] Bind each exact redacted quote or excerpt to its fetched source record and attach its video link server-side. Reject invented, altered, or misattributed quotes. Verify malformed and instruction-like content stays within the output schema.
+- Stage `implementation` · Dependencies M1, M2, M5 · Risk high. Model output can quote the wrong hit, invent a quote or expose invalid source data. · Effort high because provenance must survive ranking and structured generation.
+- [ ] Generate exactly five personas through Groq from M9’s ranked evidence with bounded calls and only approved user/source data. Use a stubbed ranked-evidence contract to work in parallel with M9. Preserve the retrieval run’s evidence IDs and expiry.
+- [ ] Bind every exact redacted quote or excerpt to an unexpired retrieved record and attach its video link server-side. Reject fabricated, altered, stale, wrong-category, non-retrieved or misattributed citations. Test malformed and instruction-like model output and explicit insufficient-evidence failure.
 
 ### M11 · Run the live citation workflow end to end
 
 - Stage `implementation` · Dependencies M8, M9, M10 · Risk high. Provider limits and expiry can interrupt the workflow. · Effort high because admitted execution must persist results and finish reliably.
 - [ ] Wire an admitted run through grounding and persona validation, persist step outcomes, and surface safe terminal failure codes for insufficient sources, quota, timeout, and validation failures.
-- [ ] On the deployed preview, submit a signed-in run and use the minimal citation view to verify five visible exact quotes with working source links. Prove fabricated or misattributed quotes fail the negative test.
+- [ ] On the deployed preview, exercise a cold index and warm cache. Submit a signed-in run and use the minimal citation view to verify five visible exact quotes with working source links. Prove fabricated or misattributed quotes fail the negative test.
 
 ### M12 · Show wake-up, progress, and failure recovery
 
 - Stage `implementation` · Dependencies M5, M11 · Risk medium. Connection loss may make active runs look failed. · Effort medium because wake-up, running, and terminal states need distinct handling.
-- [ ] Show “Waking up server” while Render becomes ready, then show each reported step. Refresh or reconnect without duplicating admission. Test against the 60-second wake allowance.
+- [ ] Show “Waking up server” while Render becomes ready, then show each reported step. Refresh or reconnect to the existing run ID. If a create response is lost, offer history before a fresh submission and do not automatically resubmit. Test against the 60-second wake allowance.
 - [ ] On failure, keep completed progress and show a safe reason, an explicit retry where eligible, and a separately labeled demo option. Never present demo data as live output.
 
 ## Day 4 · Debate, validated report, and private history
@@ -101,7 +101,7 @@ Each milestone is one PR with its own checks. Dependencies below are merge gates
 ### M14 · Assemble and validate the live report
 
 - Stage `implementation` · Dependencies M13 · Risk medium. Incorrect counts or claims of market confidence undermine the result. · Effort medium because aggregation should be deterministic against the agreed method.
-- [ ] Derive before/after percentages and counts from recorded votes, rank objections by distinct personas, compute the agreed simulated uncertainty range, and validate one concrete INR price or revised plan.
+- [ ] Derive before/after percentages and counts from recorded votes, rank objections by distinct personas, compute the agreed confidence range, and validate one concrete INR price or revised plan.
 - [ ] Include the debate and five verified citations. Test arithmetic, deduplication, schema failures, and simulation disclaimer copy using five-person examples.
 
 ### M15 · Ship private history and deletion UI
@@ -113,7 +113,7 @@ Each milestone is one PR with its own checks. Dependencies below are merge gates
 ### M16 · Integrate and verify the complete live report UI
 
 - Stage `implementation` · Dependencies M12, M14, M15 · Risk medium. Presentation can obscure provenance or imply certainty. · Effort medium because report data already has a validated contract.
-- [ ] Render and safely escape buy percentages and counts, the labeled simulation range and disclaimer, objections, revised offer, debate, exact quotes, and source links.
+- [ ] Render and safely escape buy percentages and counts, the labeled confidence range and disclaimer, objections, revised offer, debate, exact quotes, and source links.
 - [ ] Demonstrate the complete live report on the preview and reopen it from history. Verify all live progress steps, including initial and final votes and report validation.
 
 ## Day 5 · Verification and release
@@ -144,4 +144,25 @@ Each milestone is one PR with its own checks. Dependencies below are merge gates
 
 ## GitHub issue mapping
 
-Create one issue per milestone with its day, dependencies, risk, acceptance checkboxes, and effort rationale. Apply one `stage:*` and one `effort:*` label. Use the milestone ID in the issue title.
+| Milestone | GitHub issue |
+| --- | --- |
+| M1 | [#1](https://github.com/salman1120/crowdmind/issues/1) |
+| M2 | [#2](https://github.com/salman1120/crowdmind/issues/2) |
+| M3 | [#3](https://github.com/salman1120/crowdmind/issues/3) |
+| M4 | [#4](https://github.com/salman1120/crowdmind/issues/4) |
+| M5 | [#5](https://github.com/salman1120/crowdmind/issues/5) |
+| M6 | [#6](https://github.com/salman1120/crowdmind/issues/6) |
+| M7 | [#7](https://github.com/salman1120/crowdmind/issues/7) |
+| M8 | [#8](https://github.com/salman1120/crowdmind/issues/8) |
+| M9 | [#9](https://github.com/salman1120/crowdmind/issues/9) |
+| M10 | [#10](https://github.com/salman1120/crowdmind/issues/10) |
+| M11 | [#11](https://github.com/salman1120/crowdmind/issues/11) |
+| M12 | [#12](https://github.com/salman1120/crowdmind/issues/12) |
+| M13 | [#13](https://github.com/salman1120/crowdmind/issues/13) |
+| M14 | [#14](https://github.com/salman1120/crowdmind/issues/14) |
+| M15 | [#15](https://github.com/salman1120/crowdmind/issues/15) |
+| M16 | [#16](https://github.com/salman1120/crowdmind/issues/16) |
+| M17 | [#17](https://github.com/salman1120/crowdmind/issues/17) |
+| M18 | [#18](https://github.com/salman1120/crowdmind/issues/18) |
+| M19 | [#19](https://github.com/salman1120/crowdmind/issues/19) |
+| M20 | [#20](https://github.com/salman1120/crowdmind/issues/20) |

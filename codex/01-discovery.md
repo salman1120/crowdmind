@@ -9,7 +9,7 @@
 | Audience | Early-stage founders in India decide whether to build, drop, or change an offer. Students and PMs use the same flow. |
 | Inputs | Idea name, description, target customer, and INR price are required. Infer category if omitted. Text fields allow up to 500 characters. English is the supported language and Hinglish input must work. |
 | Grounding | Live runs resolve comments through a per-category YouTube cache, searching on misses and capping the set at 100. Every live persona has a verified quote and source video link. Mock uses fixed real comments for tiffin/home food delivery, fitness app subscriptions, and online courses. |
-| Report | Show buy percentages before and after the debate, uncertainty within the simulated panel, ranked objections with counts, the debate, persona citations, and one concrete revised offer. Identify the report as a simulation. |
+| Report | Show buy percentages before and after the debate, the confidence range, ranked objections with counts, the debate, persona citations, and one concrete revised offer. Identify the report as a simulation. |
 | Access and data | Public keyless mock. Live sign-in via Google or email magic link, with three runs per user per hour. Private, deletable ideas and reports expire after 30 days. Redact contact details from comments, minimize payloads to Groq, and restrict operational logs to the approved fields. |
 | Performance and availability | Mock under 2 seconds, live under 90 seconds for five personas, up to one additional minute for Render wake-up, five overlapping live runs, and ₹0 spend. Show live progress, cold-start status, and a capacity message. Verify availability during judging. |
 | Failure | Keep completed progress and mark the run failed with a reason. Offer retry and a separate, labeled demo. |
@@ -25,7 +25,7 @@
 
 ## Handoff to stage 3
 
-- Write `docs/architecture.md` covering API contracts, live and mock paths, validated source binding, progress and failure persistence, and the simulation range method.
+- Write `docs/architecture.md` covering API contracts, live and mock paths, validated source binding, progress and failure persistence, and the confidence range method.
 - Verify use of real comments as fixed fixtures and live excerpts, including attribution, redaction, transfer to Groq, and cache and report expiry. Confirm free quotas and judge-ready login with a fresh account.
 - Design idempotent admission, slot recovery, private history deletion and expiry, and a demo path that meets its latency target through Render sleep.
 - Confirm the judging window, preflight procedure, and evidence to collect. The owner plans to add the uptime ping.

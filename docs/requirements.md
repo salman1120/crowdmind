@@ -4,7 +4,7 @@
 
 Early-stage founders in India need an inexpensive way to decide whether to build, drop, or change an offer before investing in it. They need feedback on both the idea and the proposed price. Surveys require recruiting respondents and waiting for answers, and results depend on question wording and the sample. Generic chatbots can brainstorm objections, but a typical chat gives the founder little traceability from a simulated buyer's objection to actual category feedback and offers no consistent before-and-after panel comparison.
 
-Crowd Mind uses YouTube comments as qualitative grounding for a simulated buyer panel. The app helps founders choose what to test next with real customers. It displays a short disclaimer with each report explaining that the panel and its purchase estimates are simulated. The range is labeled **Uncertainty within the simulated panel** and describes uncertainty in the simulated result.
+Crowd Mind uses YouTube comments as qualitative grounding for a simulated buyer panel. The app helps founders choose what to test next with real customers. It displays a short disclaimer with each report explaining that the panel and its purchase estimates are simulated. The report labels this value **Confidence range** and explains how it changes with one simulated buyer’s vote.
 
 | User persona | Decision or need |
 | --- | --- |
@@ -13,6 +13,39 @@ Crowd Mind uses YouTube comments as qualitative grounding for a simulated buyer 
 | Product manager, secondary | Assess demand signals and price objections before committing discovery time. |
 
 All three use the same workflow.
+
+## MoSCoW priorities
+
+### Must
+
+| Item | Functional requirement |
+| --- | --- |
+| Idea form | [FR-01](#fr-01--submit-an-idea) |
+| AI panel | [FR-04](#fr-04--ground-live-personas-in-youtube-comments) |
+| Buy % with confidence range | [FR-05](#fr-05--show-progress-and-deliver-an-actionable-report) |
+| Login | [FR-03](#fr-03--authenticate-and-enforce-limits) |
+| History | [FR-07](#fr-07--view-and-delete-private-history) |
+| Background run with progress | [FR-05](#fr-05--show-progress-and-deliver-an-actionable-report) · [FR-06](#fr-06--recover-from-live-failures) |
+| Rate limit | [FR-03](#fr-03--authenticate-and-enforce-limits) |
+| YouTube RAG citations | [FR-04](#fr-04--ground-live-personas-in-youtube-comments) |
+| Debate + report | [FR-05](#fr-05--show-progress-and-deliver-an-actionable-report) |
+
+### Should
+
+- Gemini backup, if the core release gates are met.
+
+### Could
+
+- Langfuse tracing within the logging and privacy requirements.
+- 10-person panel, if it fits the latency and free-tier budgets.
+
+### Won't (5 days)
+
+- Payments
+- Mobile app
+- Fine-tuning
+- Exports
+- Non-YouTube sources
 
 ## Functional requirements and acceptance criteria
 
@@ -37,23 +70,25 @@ As a judge or visitor, I want to try the full report without signing in.
 As a founder, I want a private live run with a clear limit.
 
 - **Given** an anonymous visitor, **when** they start a live run, **then** they are prompted to sign in through Google or an email magic link using the method configured for launch.
-- **Given** a signed-in user with three admitted live runs in the past hour, **when** they attempt a fourth, **then** the app blocks it and shows when they can retry. A retry that starts a new run counts toward the limit. Invalid requests and requests rejected for capacity do not count. Apply admission checks atomically across concurrent requests.
+- **Given** a signed-in user with three admitted live runs in the past hour, **when** they attempt a fourth, **then** the app blocks it and shows when they can retry. A retry that starts a new run counts toward the limit. Invalid requests and requests rejected for capacity do not count. Use Upstash Redis for the atomic rolling per-user check, backed by the committed Postgres admission ledger for recovery. Reject new admissions when the Redis check is unavailable.
 - **Given** five live runs in progress, **when** a sixth eligible request arrives, **then** it receives a try-again-later message without starting a run.
 
 ### FR-04 · Ground live personas in YouTube comments
 
 As a founder, I want to verify which category feedback informed each simulated customer.
 
-- **Given** a live run, **when** grounding starts, **then** it resolves a category and uses its fresh cache entry or searches YouTube and fetches up to 100 comments on a cache miss. Cache results by normalized category and reuse them across runs. Use a category search term without forwarding the raw idea or target customer to YouTube.
-- **Given** a generated five-person panel, **when** the app verifies its citations, **then** every persona has at least one quote that matches the exact redacted source text or an exact excerpt from the run's fetched or cached comments. Attach its actual source video link from that same comment record. Reject invented, altered, or misattributed citations. If validation cannot recover within the run budget, fail the live run.
+- **Given** a live run, **when** grounding starts, **then** it resolves a category and uses its fresh cache entry or searches YouTube and fetches up to 100 comments on a cache miss. Cache the active evidence batch by normalized category with an Upstash Redis TTL and reuse fresh batches across runs. Use a category search term without forwarding the raw idea or target customer to YouTube.
+- **Given** a fresh category evidence batch, **when** the live workflow retrieves evidence, **then** it embeds a bounded redacted query with Cloudflare Workers AI and uses Qdrant semantic search filtered to that category and batch. Hydrate only current, unexpired source records. A provider outage yields an explicit live failure with retry and a separate demo option.
+- **Given** an admitted live run with sufficient retrieved evidence, **when** persona generation succeeds, **then** the AI creates exactly five distinct simulated customer personas grounded in that evidence.
+- **Given** a generated five-person panel, **when** the app verifies its citations, **then** every persona has at least one quote that matches the exact redacted source text or an exact excerpt from the run's semantically retrieved comments. Attach its actual source video link from that same comment record. Reject invented, altered, or misattributed citations. If validation cannot recover within the run budget, fail the live run.
 
 ### FR-05 · Show progress and deliver an actionable report
 
 As a founder, I want to see how the debate changed purchase intent and leave with an offer I can test.
 
-- **Given** an admitted live run, **when** it processes the idea, **then** the UI shows progress for category and grounding, persona creation, initial votes, debate, final votes, and report validation.
-- **Given** a completed run, **when** I open the report, **then** it shows buy percentages before and after debate, the simulation uncertainty range, ranked objections with counts, the debate itself, each persona's source quote and linked video, and one concrete revised offer such as an INR price or plan.
-- **Given** a five-person panel, **when** the report is calculated, **then** each buy percentage comes from the corresponding recorded votes and each objection count reflects distinct personas raising that objection. Show counts alongside percentages. The report explains the simulation range in plain language and displays the simulation disclaimer. The range method is defined in stage 3.
+- **Given** an admitted live run, **when** the API accepts the submission, **then** it returns a run ID while the simulation runs in the background and the UI polls that ID to show progress for category and grounding, persona creation, initial votes, debate, final votes, and report validation.
+- **Given** a completed run, **when** I open the report, **then** it shows buy percentages before and after debate, the confidence range, ranked objections with counts, the debate itself, each persona's source quote and linked video, and one concrete revised offer such as an INR price or plan.
+- **Given** a five-person panel, **when** the report is calculated, **then** each buy percentage comes from the corresponding recorded votes and each objection count reflects distinct personas raising that objection. Show counts alongside percentages. The report explains the confidence range in plain language and displays the simulation disclaimer. The range method is defined in stage 3.
 
 ### FR-06 · Recover from live failures
 
@@ -77,17 +112,18 @@ As a returning founder, I want to revisit and remove my live ideas and reports.
 | Concurrency | Verify five overlapping live runs using eligible accounts and configured provider quotas. Reject a sixth while all five slots are held. Release slots on completion, failure, and timeout. |
 | Cost | ₹0. Use free tiers only. Set usage limits and verify that exceeding any budget stops new live work without incurring charges. Check actual deployment settings and provider usage for release evidence. |
 | Availability | Both flows should work throughout the judging window. Verify deployed health and smoke-test both paths before judging. The project owner plans a free uptime ping. Record the judging window and confirm quota headroom before enabling the ping. |
-| Privacy | Keep history private and owner-deletable with 30-day retention. Send Groq only the minimum necessary idea fields and redacted comment text as user/source data. Never send account email, user ID, or credentials. From YouTube retain only redacted comment text and source video link as source content, with expiry metadata for retention. Discard author names and channel IDs. Mask emails and phone numbers before storing, sending, or displaying source text. Publish a privacy notice covering data sharing and deletion. |
+| Privacy | Keep history private and owner-deletable with 30-day retention. Send Groq only the minimum necessary idea fields and redacted comment text as user/source data. Never send account email, user ID, or credentials. From YouTube retain only redacted comment text and source video link as source content, with expiry metadata for retention. Send Cloudflare redacted excerpts and a bounded category query without raw idea or account fields. Qdrant stores approved embeddings, internal IDs, category and expiry. Redis stores category batch metadata and opaque per-user rate-limit keys. Discard author names and channel IDs. Mask emails and phone numbers before storing, sending, or displaying source text. Publish a privacy notice covering data sharing and deletion. |
 | Logging and secrets | Application logs contain only run ID, step, timing, status, and error code. Do not log idea text, comments, provider payloads, or personal data. Keep credentials in environment variables and test failure paths for log leakage. |
-| Data expiry | Expire cached source data earlier than the 30-day ceiling as needed for freshness. Track source age separately from report age so cached quotes never gain a new 30-day retention window just by appearing in a later report. |
+| Data expiry | Expire cached source data earlier than the 30-day ceiling as needed for freshness. Track source age separately from report age so cached quotes never gain a new 30-day retention window just by appearing in a later report. Exclude retired or expired vectors from retrieval and delete them with the associated cached batch. |
 
 ## Risks and mitigations
 
 | Risk | Mitigation |
 | --- | --- |
 | Groq request or token limits | Verify free limits for the selected model and actual account. Bound calls, retries, context size, and output size; preserve progress on failure; use quota-aware admission and exercise five concurrent runs. [Groq limits](https://console.groq.com/docs/rate-limits) |
-| YouTube quota, sparse results, or removed comments | Search on category cache misses, bound video lookups and comment retrieval, and reuse fresh results. Report unavailable grounding explicitly. Verify current source availability and review attribution, reuse, transfer to Groq, and retention requirements for both live comments and fixed demo fixtures before release. [YouTube quota](https://developers.google.com/youtube/data/getting-started?hl=en) · [YouTube developer policies](https://developers.google.com/youtube/terms/developer-policies) |
-| Hallucinated citations or overstated confidence | Attach links from verified source records, enforce exact quote matching, validate report structure and arithmetic, and label simulated uncertainty next to the number. |
+| YouTube quota, sparse results, or removed comments | Search on category cache misses, bound video lookups and comment retrieval, and reuse fresh results. Report unavailable grounding explicitly. Verify current source availability and review attribution, reuse, transfer to Groq and Cloudflare, storage of vectors in Qdrant, and retention requirements for both live comments and fixed demo fixtures before release. [YouTube quota](https://developers.google.com/youtube/data/getting-started?hl=en) · [YouTube developer policies](https://developers.google.com/youtube/terms/developer-policies) |
+| Retrieval and Redis dependency failures | Test Upstash outage and recovery, cold and warm cache runs, category isolation, Cloudflare quota, and Qdrant timeouts and expiry. Keep the keyless demo available and persist safe live failure progress. |
+| Hallucinated citations or overstated confidence | Attach links from verified source records, enforce exact quote matching, validate report structure and arithmetic, and label the confidence range and explain that it comes from simulated votes. |
 | Prompt injection in idea text or comments | Treat inputs as untrusted data. Keep secrets and external tool permissions out of model context, constrain outputs to expected schemas, render text safely, and test instructions embedded in source comments. |
 | Render sleep and restart | Surface wake-up status, keep the public demo functional during API sleep, and store live history and progress durably outside Render's ephemeral filesystem. Preflight before judging. [Render free services](https://render.com/docs/free) |
 | Login and hosting eligibility | Start with Google sign-in as the launch candidate and test with an external account. Supabase's built-in SMTP only sends to project team addresses; public magic links require separate SMTP. Confirm the judging deployment qualifies for Vercel Hobby personal, non-commercial use. [Supabase SMTP](https://supabase.com/docs/guides/auth/auth-smtp) · [Vercel Hobby](https://vercel.com/docs/plans/hobby) |
@@ -97,7 +133,7 @@ As a returning founder, I want to revisit and remove my live ideas and reports.
 
 | Checkpoint | Evidence |
 | --- | --- |
-| End of day 3 | One end-to-end live run produces five valid persona citations with working video links. A fabricated or mismatched quote is rejected in a negative test. |
+| End of day 3 | One end-to-end live run uses Cloudflare embeddings and category-filtered Qdrant retrieval to produce five valid persona citations with working video links. Verify a cold cache index and warm cache reuse through Upstash. A fabricated or mismatched quote is rejected in a negative test. |
 | End of day 4 | The complete live report meets FR-05, with verified votes, objection counts, debate, citations, and one concrete offer. |
 | End of day 5 | Public Vercel web app and Render API deployed. Keyless demo and authenticated live flow pass deployment smoke tests, including private history, deletion, progress, rate limits, citations, debate, failure recovery, and the final report. |
 | Day-five quality | Tests and CI green. Code, security, and performance reviews completed. Record relevant results, timing and load evidence, privacy checks, deployed URLs, quota configuration, and known limits. Spend is ₹0. |
