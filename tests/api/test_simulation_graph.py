@@ -1,3 +1,4 @@
+import json
 from decimal import Decimal
 from threading import Event
 
@@ -10,7 +11,7 @@ from langchain_core.output_parsers import PydanticOutputParser
 from langchain_core.runnables import RunnableLambda
 
 from src.api import main
-from src.api.simulation import IdeaInput, PersonaPanel, mock_panel, wilson_confidence_range
+from src.api.simulation import DebateRound, IdeaInput, PersonaPanel, SimulationResult, mock_panel, wilson_confidence_range
 from src.api.simulation_graph import InvalidPanelOutput, mock_chat, run_simulation
 from tests.api.test_simulate import wait_for_run
 
@@ -30,6 +31,63 @@ def test_mock_graph() -> None:
     assert all(customer.citation and customer.citation.is_fixture for customer in result.customers)
     assert result.buyPercent == 60
     assert result.confidence_range == wilson_confidence_range(3, 5)
+    report = result.report
+    assert report is not None
+    assert (report.before.buy_percent, report.after.buy_percent) == (60, 60)
+    assert len(report.debate) == 2 and report.stop_reason == "stable_votes"
+    assert [(objection.label, objection.count) for objection in report.objections] == [("Price", 2)]
+    assert report.better_offer.price_inr == "1619.10"
+
+
+def test_debate_adds_third_round_on_individual_vote_change_and_reports_final_votes() -> None:
+    def response(votes: list[str], objections: list[str | None], price: str) -> dict[str, object]:
+        return {
+            "turns": [
+                {"persona_id": persona_id, "text": "I considered the other offers.", "decision": vote,
+                 "objection": objection}
+                for persona_id, (vote, objection) in enumerate(zip(votes, objections, strict=True), start=1)
+            ][::-1],
+            "better_offer": {"kind": "price", "summary": "A lower price would make the idea easier to try.",
+                             "price_inr": price},
+        }
+
+    drafts = [
+        response(["NO", "NO", "BUY", "BUY", "BUY"], ["Price", "price", None, None, None], "1600.00"),
+        response(["NO", "BUY", "NO", "BUY", "BUY"], [" PRICE ", None, "Delivery  time", None, None], "1550.00"),
+        response(["NO", "BUY", "BUY", "BUY", "BUY"], [None, None, "delivery time", "delivery time", None], "1500.00"),
+    ]
+    fake = FakeListChatModel(responses=[*(json.dumps(draft) for draft in drafts), "unexpected fourth round"])
+    result = run_simulation(IDEA, mock_chat(IDEA), debate_chat=fake | PydanticOutputParser(pydantic_object=DebateRound))
+
+    report = result.report
+    assert report is not None
+    assert fake.i == len(report.debate) == 3
+    assert report.stop_reason == "round_cap"
+    assert (report.before.buy_count, report.after.buy_count) == (3, 4)
+    assert report.initial_votes == ["NO", "NO", "BUY", "BUY", "BUY"]
+    assert (report.before.buy_percent, report.after.buy_percent, result.buyPercent) == (60, 80, 80)
+    assert [(objection.label, objection.count) for objection in report.objections] == [
+        ("Delivery time", 2), ("Price", 2),
+    ]
+    assert report.better_offer.price_inr == "1500.00"
+    assert result.customers[1].decision == "BUY" and result.customers[1].citation is not None
+    assert result.confidence_range == wilson_confidence_range(4, 5)
+
+
+def test_invalid_debate_round_is_retried_without_counting_it() -> None:
+    original = run_simulation(IDEA, mock_chat(IDEA))
+    assert original.report is not None
+    first, second = original.report.debate
+    invalid = first.model_dump()
+    invalid["turns"][-1]["persona_id"] = 1
+    fake = FakeListChatModel(responses=[json.dumps(invalid), first.model_dump_json(), second.model_dump_json()])
+    result = run_simulation(IDEA, mock_chat(IDEA), debate_chat=fake | PydanticOutputParser(pydantic_object=DebateRound))
+    assert result == original
+
+
+def test_saved_results_without_debate_remain_readable() -> None:
+    payload = run_simulation(IDEA, mock_chat(IDEA)).model_dump(exclude={"report"})
+    assert SimulationResult.model_validate(payload).report is None
 
 
 @pytest.mark.parametrize(

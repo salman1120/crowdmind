@@ -64,10 +64,10 @@ Use a Python `TypedDict` for graph state and strict Pydantic v2 models at graph 
 | `evidence` | `list[SourceExcerpt]` with run-local `ref: str`, redacted `text: str`, canonical `video_url: str`, and `expires_at: datetime` |
 | `personas` | Exactly five `Persona` records with distinct `persona_id: str`, `name: str`, `profile: str`, and a verified `Citation` |
 | `initial_votes`, `final_votes` | `list[Vote]`, exactly one per persona at each phase. A vote contains `persona_id: str`, `buy: bool`, `reason: str`, and normalized objection keys |
-| `debate_rounds` | `list[DebateRound]`, one or two ordered rounds. Each has bounded turns with `persona_id: str` and `text: str`, and one provisional vote per persona |
+| `debate_rounds` | `list[DebateRound]`, two or three ordered rounds at completion. Each has one bounded turn per persona, with a stable panel ID, text, a provisional vote, and a nullable objection label |
 | `offer` | `Offer` with `kind: price or plan`, `summary: str`, and optional `price_inr: Decimal`. A price offer requires a positive revised amount. A plan names a concrete change and its terms |
 | `report` | `Report` with version, tallies, confidence range, counted objections, transcript, revised offer, and verified persona IDs |
-| `stop_reason` | Enum `stable_votes`, `round_cap`, or `budget_cap` |
+| `stop_reason` | `stable_votes` when the final two vote vectors match, or `round_cap` when they differ after round three |
 | `usage` | Counters for model attempts, reserved/observed tokens, elapsed time, and remaining deadline. Only aggregate counters reach operational storage |
 
 ### Nodes and edges
@@ -78,9 +78,8 @@ flowchart LR
     R --> P["personas · generate five simulated customers"]
     P --> I["reactions · retrieve per persona and verify citations"]
     I --> D["debate · validated round and proposed offer"]
-    D -->|"Votes changed and budget allows a second round"| D
-    D -->|"Stable votes, round cap, or budget cap"| F["reactions · final votes"]
-    F --> A["report · aggregate and validate"]
+    D -->|"Round one completed or a vote changed in round two"| D
+    D -->|"Stable after round two or round three completed"| A["report · tally final votes and assemble"]
     A --> Done([Succeeded])
 ```
 
@@ -89,11 +88,10 @@ flowchart LR
 | `research` | Resolve an explicit category or infer a sanitized two-to-five-word search phrase with the live model, which never includes the idea's own brand name. The same live call returns the Indian city named in the target customer or description, or null. When a city is named, search `<phrase> <city>` first. If that finds fewer than five relevant comments, fall back to the India-wide `<phrase>` search. Store an evidence summary in the result: search phrase used, city, whether the city search was used, video and comment counts, and how many evidence comments mention the city as a whole word in any case. The UI shows this as an honest evidence-scope label. Append `review price` to the category query and search for up to four YouTube videos with India and English relevance hints, and fetch up to 25 relevance-ordered top-level comments per video. Redact and deduplicate excerpts, embed with Cloudflare Workers AI, and index them in a shared Qdrant collection with batch, category and expiry filters. Reuse a fresh Postgres category batch via its Upstash TTL manifest on warm runs. |
 | `personas` | Batch five distinct persona drafts with candidate initial votes and reasons grounded in five different comments from the idea’s top retrieved evidence. Validate each reason’s evidence reference. |
 | `reactions` (initial) | Bind each persona to the idea-level evidence comment its reason was written from (`evidence_ref`). Copy that comment's exact text and video URL server-side as the citation, so the model never retypes quotes. Reject a missing, duplicate, or unknown evidence reference before freezing the votes. No second retrieval or citation model call is made. |
-| `debate` | Batch a round with five brief turns, provisional votes, normalized objection themes, and one concrete offer. Reuse compact, validated persona summaries. Compare the latest vote vector with the previous vector. Stop after the first valid round when votes are stable or when a second round would exceed the remaining deadline or quota. Hard cap at two valid rounds. An invalid first round cannot satisfy the debate requirement. |
-| `reactions` (final) | Validate the last completed round's provisional votes as final. A failed optional second round may use the already validated first round only for a bounded transient or budget stop, with `stop_reason=budget_cap`. Reject unrecoverable validation failures. |
-| `report` | Assemble locally from validated data. Count distinct persona IDs per normalized objection key and sort by count, then key. Compute each buy percentage as `100 × buy_count / 5`. Require a valid offer, transcript, complete votes, and all citations before the final write. |
+| `debate` | Batch each round with five brief turns, provisional votes on the original offer, objection labels, and one concrete revised offer. Use the compact, evidence-based initial reasons and the previous turns. Complete two valid rounds, and start a third only when an individual vote changed from round one to round two. The third round is the hard cap. Validate exactly one turn per persona and a concrete price or plan. |
+| `report` | Assemble locally from validated data. Use the last round's votes and offer, preserve the original reasons and verified citations, and count distinct personas per objection across rounds. Normalize the objection keys by whitespace and case, then sort by descending count and key. Compute each buy percentage as `100 × buy_count / 5` and the Wilson confidence range from final votes. |
 
-The preview uses two model calls, one for the search phrase and one for persona drafts, plus one shared retry on invalid output. Debate call sizing is tracked separately. An optional round starts only if budget and time permit. Use Groq native JSON Schema output for the selected model, then validate with Pydantic using forbidden extra keys, bounded lengths and collections, strict scalar types, and cross-field constraints. Provider schema compliance alone does not validate evidence, votes, or arithmetic. A transport timeout, 429, or transient 5xx may use the one extra attempt with jitter and `Retry-After` when it fits. A malformed or uncited response may use that same extra attempt for regeneration. Authentication errors and exhausted quota fail directly. Disable implicit client retries, cap per-call time, and reserve time for report persistence and polling. Persist each validated step under its run and step key. [LangGraph Graph API](https://docs.langchain.com/oss/python/langgraph/graph-api) · [Groq structured outputs](https://console.groq.com/docs/structured-outputs)
+The preview makes one model call for the search phrase and city, one for the persona drafts, and one per debate round. Pydantic validates each structured response and the graph shares one regeneration attempt for invalid output. Groq uses native JSON Schema output on the selected GPT-OSS model. Debate validates bounded turn text, a distinct set of persona IDs, and a positive INR amount when a price is proposed. The report performs its own tallies. The preview disables implicit provider retries, caps each model call at 15 seconds and the run at 85 seconds, and persists progress at each graph step. [LangGraph Graph API](https://docs.langchain.com/oss/python/langgraph/graph-api) · [Groq structured outputs](https://console.groq.com/docs/structured-outputs)
 
 ### Preview retrieval and cache design
 
@@ -153,9 +151,15 @@ FastAPI exposes versioned JSON under `/v1`. Live calls require `Authorization: B
 }
 ```
 
-**Simulation preview.** `POST /simulate` takes the idea above and queues the initial `research → personas → reactions` graph. The browser polls `GET /runs/{id}` about every two seconds until `succeeded` or `failed`. Progress reports 0 at `research`, 33 at `personas`, 66 at `initial_votes`, and 100 at `done` once the report is saved. A successful `result` contains five customers with a `citation` object (`quote`, `video_url`, `is_fixture`, and nullable `source_expires_at`), `buyPercent` and `confidence_range`. A failed run retains its last progress, safe `failure_code` and `failure_message`. Invalid model output is retried once before recording `MODEL_OUTPUT_INVALID` or `CITATION_INVALID`. Invalid requests return 422. Admissions use the per-user Postgres transaction lock and Upstash rolling window. A fourth admission in an hour returns 429 with `Retry-After` and `retry_after_seconds`. If Upstash is unavailable, new admissions return 503 while existing runs remain readable. The keyless loopback launcher uses an in-memory limiter and store.
+**Simulation preview.** `POST /simulate` takes the idea above and queues `research → personas → reactions → debate → report`. The browser polls `GET /runs/{id}` about every two seconds until `succeeded` or `failed`. Progress reports 0 at `research`, 33 at `personas`, 66 at `initial_votes`, 78 to 88 through `debate`, 95 at `report`, and 100 at `done` once the report is saved. A successful `result` contains five customers in panel order with final decisions, their initial grounded reasons and `citation` objects, the evidence scope, the final `buyPercent` and `confidence_range`, and a `report` with `before` and `after` tallies, `objections` with labels and counts, `better_offer`, an ordered `debate` transcript, and `stop_reason`. The preview uses one-based numeric `persona_id` values that index the ordered customers. Older results can omit `report`. A failed run retains its last progress, safe `failure_code` and `failure_message`. Invalid model output is retried once before recording `MODEL_OUTPUT_INVALID` or `CITATION_INVALID`. Invalid requests return 422. Admissions use the per-user Postgres transaction lock and Upstash rolling window. A fourth admission in an hour returns 429 with `Retry-After` and `retry_after_seconds`. If Upstash is unavailable, new admissions return 503 while existing runs remain readable. The keyless loopback launcher uses an in-memory limiter and store.
 
-**Preview persistence.** The unversioned endpoints use `private.runs` and `private.reports` in a schema kept outside the Data API. FastAPI validates the JWT using the configured issuer, its JWKS, the authenticated audience and expiry. It sets the `authenticated` role and verified subject transaction-locally before executing Postgres queries. Owner-scoped policies protect reads and inserts on both tables and lifecycle updates on runs. The 30-day expiry is enforced on reads. Preview results have independent expiry because they contain no retrieved evidence.
+**Preview persistence.** The unversioned endpoints use `private.runs` and `private.reports` in a schema kept outside the Data API. FastAPI validates the JWT using the configured issuer, its JWKS, the authenticated audience and expiry. It sets the `authenticated` role and verified subject transaction-locally before executing Postgres queries. Owner-scoped policies protect reads and inserts on both tables and lifecycle updates on runs. The 30-day expiry is enforced on reads. The stored preview report expires at the earlier of the run expiry and the earliest cited source expiry.
+
+**Rolling allowance.** Authenticated `GET /runs/quota` returns `{ "limit": 3, "remaining": 1, "next_slot_in_seconds": 1260 }` as a private, non-cacheable snapshot of the caller’s committed admissions over the last hour. The next slot opens when the oldest admission expires. The value is `null` when the allowance is full. This read uses Postgres and consumes no Redis commands. The web confirms use of the last slot, preserves the draft while waiting, and refreshes the allowance when the countdown reaches zero or the browser regains focus. A `429 USER_RATE_LIMIT` from `POST /simulate` supersedes the snapshot with the server’s retry interval, including when another tab used the last slot. Only the admission endpoint decides whether a run is accepted.
+
+### Browser compatibility
+
+Web changes must use APIs, CSS, and assets supported by current stable Chrome, Edge, Firefox, and Safari, with feature detection and a working fallback for features outside that baseline. Verify the affected flows at desktop and narrow mobile widths, including keyboard focus, dialogs, disabled controls, and error recovery. Use Chromium, Firefox, and WebKit for automated coverage. Verify native Safari on macOS separately, and use iOS Safari for touch-specific changes. Record tested browsers and versions alongside release evidence.
 
 **Run summary.** The create and list responses use the same summary shape. The list envelope wraps these summaries. Timestamps use ISO 8601 UTC. `mode` is always `live` on persisted runs.
 
@@ -221,9 +225,9 @@ The report is structured as follows.
   "after": {"buy_count": 3, "buy_percent": 60},
   "confidence_range": {
     "label": "Confidence range",
-    "low_percent": 40,
-    "high_percent": 80,
-    "explanation": "The confidence range shows how the estimate changes if one simulated buyer changes their answer."
+    "low_percent": 23.07,
+    "high_percent": 88.24,
+    "explanation": "The confidence range describes uncertainty within this five-person simulated panel."
   },
   "objections": [
     {"label": "Subscription commitment", "count": 3, "persona_ids": ["p1", "p3", "p4"]}
@@ -242,10 +246,17 @@ The report is structured as follows.
       {"persona_id": "p3", "text": "A trial would make this easier to compare."},
       {"persona_id": "p4", "text": "I cannot commit to a whole month."},
       {"persona_id": "p5", "text": "A reliable delivery window would help."}
+    ]},
+    {"round": 2, "turns": [
+      {"persona_id": "p1", "text": "Five lunches is enough for me to try it."},
+      {"persona_id": "p2", "text": "A shorter plan still needs a visible serving size."},
+      {"persona_id": "p3", "text": "₹499 makes it easier to compare with my usual lunch."},
+      {"persona_id": "p4", "text": "I would still need a way to skip a travel day."},
+      {"persona_id": "p5", "text": "I would try the short plan if it uses the advertised delivery window."}
     ]}
   ],
   "better_offer": {"kind": "plan", "summary": "Offer five weekday lunches for ₹499 with no renewal.", "price_inr": "499.00"},
-  "stop_reason": "budget_cap",
+  "stop_reason": "stable_votes",
   "disclaimer": "This is a simulated panel. Real customers may respond differently."
 }
 ```
@@ -341,12 +352,12 @@ Published reference limits checked 27 November 2026. Account dashboards are the 
 | Custom SMTP · Gmail and Brevo | Personal Gmail publishes a 500-email/day sending threshold, subject to account restrictions. Brevo Free includes 300 sends/day. | Verify the sender and actual quotas. Keep project sends below the lowest applicable limit, throttle resends, and test the fallback with an external inbox. [Gmail sending limits](https://support.google.com/mail/answer/6596) · [Brevo Free limits](https://help.brevo.com/hc/en-us/articles/208580669-FAQs-What-are-the-limits-of-the-Free-plan) |
 | Cloudflare Turnstile Free | Up to 20 widgets per account and 10 hostnames per widget, with unlimited challenges. | When enabled later, use a widget with explicitly scoped preview and production hostnames and require Supabase-side token verification. [Turnstile plans](https://developers.cloudflare.com/turnstile/plans/) |
 | YouTube Data API | Default 100 `search.list` calls per day in a separate bucket and 10,000 general units/day. A `commentThreads.list` request uses one general unit. Daily reset at midnight Pacific Time. | Start at 80 searches and 320 comment calls per day in a dedicated project, including failed attempts. A cache hit uses zero YouTube calls. One search and up to four comment calls per miss, with coalescing and no pagination beyond those bounds. Verify the actual project quota. [YouTube quota calculator](https://developers.google.com/youtube/data/determine_quota_cost) |
-| Groq Free | Candidate `openai/gpt-oss-20b` published at 30 requests/min, 1,000 requests/day, 8,000 tokens/min and 200,000 tokens/day, shared at the organization level. | Batch personas and initial votes, then batch a debate round with final votes and offer. Reserve prompt, completion and reasoning tokens in the applicable account windows. Shape requests with actual rate-limit headers and refuse work when the remaining deadline cannot fit the reservation. [Groq rate limits](https://console.groq.com/docs/rate-limits) |
+| Groq Free | Candidate `openai/gpt-oss-20b` published at 30 requests/min, 1,000 requests/day, 8,000 tokens/min and 200,000 tokens/day, shared at the organization level. | Batch personas and initial votes, and batch all five turns per debate round. Measure prompt, completion, and reasoning tokens per phase before enabling the five-run concurrency target. [Groq rate limits](https://console.groq.com/docs/rate-limits) |
 | Upstash Redis Free | 250 MB, 500,000 commands/month, 10 GB monthly bandwidth. | Use one free database. Budget rate-limit scripts and category operations, with a target of at most 10 charged Redis commands per submitted live attempt as measured in the dashboard. Limit abusive traffic and alert at 400,000 monthly commands. Polling uses zero Redis commands. [Upstash Redis pricing](https://upstash.com/pricing/redis) |
 | Qdrant Cloud Free | 0.5 vCPU, 1 GB RAM, 4 GB disk. Idle clusters can suspend after one week and be deleted after longer inactivity. | Use one cluster and one collection. Start with a 20,000-point cap for active and staging batches, including retry overlap, and monitor disk/index overhead. Expiry filters prevent stale reads and scheduled deletion frees space. Preflight the cluster before judging. [Qdrant Cloud](https://qdrant.tech/documentation/cloud/create-cluster/) |
 | Cloudflare Workers AI Free | 10,000 Neurons/day with daily reset at 00:00 UTC. | Cap at 4 million input tokens/day across queries, indexing and retries. At the published 1,841 Neurons per million tokens for BGE Small, this budgets about 7,364 Neurons/day. At 80 refreshes and 100 excerpts capped at 256 tokens, corpus embedding uses at most 2.048 million tokens before retries. Verify actual metering and cap settings. [Model pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/#embeddings-model-pricing) [Workers AI pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) |
 
-**Five-run Groq sizing.** Five normal runs require 10 calls. Allow at most 15 calls with one extra attempt per run. Start by targeting at most 1,400 metered tokens per call inclusive of projected input, completion and reasoning. Budget using the selected tokenizer or a conservative measurement before dispatch. Keep the exact price and original form input in the run, and cap the idea projection, source excerpts, response fields, and reasoning budget independently for the model. Five calls in one phase then reserve at most 7,000 tokens, within the reference 8,000 TPM. Two phases reserve at most 14,000 tokens across the applicable rate windows, or 21,000 with all extras. The limiter must pace phases across the available windows and suppress optional rounds or retries when their cost cannot fit. Before admission, reserve both required model calls and their token budget against windows reachable before the 85-second server deadline, then charge each attempt once and release unused reservations. This is an engineering target, not measured capacity. M1 must capture actual account limits. M19 must verify five overlapping five-person runs under 90 seconds with realistic inputs. If the compact prompts or account limits cannot meet that gate at ₹0, record a release blocker and leave the demo available.
+**Five-run Groq sizing.** Five overlapping runs now require 20 calls with two rounds each, up to 25 when all need a third, and up to 30 with one regeneration per run. At the design target of 1,400 metered tokens per call, five calls in one phase consume up to 7,000 tokens. The phases can overlap within the same provider window. M19 must measure the four- and five-call paths against the configured account's rate limits and verify five overlapping runs under 90 seconds with realistic inputs. If this gate cannot be met at ₹0, record a release blocker and leave the demo available.
 
 ## 7. STRIDE summary
 

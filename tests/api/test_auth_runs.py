@@ -1,14 +1,17 @@
+import os
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import jwt
+import psycopg
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 from jwt import PyJWKClient
 
 from src.api.main import app
+from src.api.migrate import migrate
 from src.api.runs import get_store
 from tests.api.local_mock import MemoryRunStore
 from tests.api.test_simulate import wait_for_run
@@ -64,6 +67,7 @@ def test_missing_token(auth_client: tuple[TestClient, LocalJWKS]) -> None:
     response = client.post("/simulate", json=IDEA)
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "AUTH_REQUIRED"
+    assert client.get("/runs/quota").status_code == 401
 
 
 @pytest.mark.parametrize("case", ["invalid", "expired", "audience", "issuer", "anonymous"])
@@ -84,15 +88,39 @@ def test_invalid_token(auth_client: tuple[TestClient, LocalJWKS], case: str) -> 
     assert response.json()["error"]["code"] == "INVALID_SESSION"
 
 
-def test_other_user_cannot_list_or_read_run(auth_client: tuple[TestClient, LocalJWKS]) -> None:
+@pytest.mark.parametrize("store_backend", [
+    "memory",
+    pytest.param("postgres", marks=pytest.mark.skipif(
+        not os.environ.get("CROWDMIND_TEST_DATABASE_URL"),
+        reason="requires a disposable PostgreSQL database",
+    )),
+])
+def test_other_user_cannot_list_or_read_run(
+    auth_client: tuple[TestClient, LocalJWKS], monkeypatch: pytest.MonkeyPatch, store_backend: str,
+) -> None:
     client, keys = auth_client
-    owner = keys.bearer_headers(uuid4())
-    other = keys.bearer_headers(uuid4())
+    owner_id, other_id = uuid4(), uuid4()
+    if store_backend == "postgres":
+        dsn = os.environ["CROWDMIND_TEST_DATABASE_URL"]
+        monkeypatch.setenv("DATABASE_URL", dsn)
+        monkeypatch.delitem(app.dependency_overrides, get_store)
+        migrate()
+        with psycopg.connect(dsn) as conn:
+            conn.execute("INSERT INTO auth.users (id) VALUES (%s), (%s)", (owner_id, other_id))
+    owner = keys.bearer_headers(owner_id)
+    other = keys.bearer_headers(other_id)
     saved = client.post("/simulate", json=IDEA, headers=owner)
     assert saved.status_code == 202
     run_id = saved.json()["runId"]
     assert client.get("/runs", headers=owner).json()["items"][0]["id"] == run_id
-    assert wait_for_run(client, run_id, owner)["result"]["buyPercent"] == 60
+    finished = wait_for_run(client, run_id, owner)
+    assert finished["current_step"] == "done"
+    assert finished["result"]["buyPercent"] == 60
+    assert len(finished["result"]["report"]["debate"]) == 2
+    assert client.get("/runs/quota", headers=owner).json()["remaining"] == 2
+    assert client.get("/runs/quota", headers=other).json() == {
+        "limit": 3, "remaining": 3, "next_slot_in_seconds": None,
+    }
     assert client.get("/runs", headers=other).json() == {"items": []}
     denied = client.get(f"/runs/{run_id}", headers=other)
     assert denied.status_code == 404

@@ -9,7 +9,7 @@ import uvicorn
 
 from src.api.auth import require_user
 from src.api.main import app
-from src.api.rate_limit import UpstashRateLimiter, UserRateLimited, get_rate_limiter
+from src.api.rate_limit import RunQuota, UpstashRateLimiter, UserRateLimited, get_rate_limiter, summarize_quota
 from src.api.runs import RunDetail, RunStore, RunSummary, get_store
 from src.api.simulation import IdeaInput, SimulationResult
 
@@ -40,6 +40,14 @@ class MemoryRunStore(RunStore):
             rows[run.id] = run
             return run.id
 
+    def quota(self, user_id: UUID) -> RunQuota:
+        with self.lock:
+            now = datetime.now(UTC)
+            cutoff = now - timedelta(hours=1)
+            admissions = [int(run.created_at.timestamp() * 1000)
+                          for run in self.rows.get(user_id, {}).values() if run.created_at > cutoff]
+            return summarize_quota(int(now.timestamp() * 1000), len(admissions), min(admissions, default=None))
+
     def advance(self, user_id: UUID, run_id: UUID, step: str, progress: int) -> bool:
         return self.update(user_id, run_id, status="running", current_step=step, progress=progress)
 
@@ -68,9 +76,9 @@ class MemoryRunStore(RunStore):
 
 class LocalRateLimiter(UpstashRateLimiter):
     def check(self, user_id: UUID, now_ms: int, admissions: list[tuple[UUID, int]]) -> None:
-        if len(admissions) >= 3:
-            remaining = min(timestamp for _, timestamp in admissions) + 3_600_000 - now_ms
-            raise UserRateLimited(max(1, (remaining + 999) // 1000))
+        quota = summarize_quota(now_ms, len(admissions), min((ts for _, ts in admissions), default=None))
+        if quota.remaining == 0 and quota.next_slot_in_seconds is not None:
+            raise UserRateLimited(quota.next_slot_in_seconds)
 
 
 def main() -> None:

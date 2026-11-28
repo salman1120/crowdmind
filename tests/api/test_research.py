@@ -41,7 +41,10 @@ def test_mock_research_pipeline_is_deterministic_and_offline(monkeypatch: pytest
     steps = []
     first = run_simulation(IDEA, mock_chat(IDEA), lambda name, value: steps.append((name, value)))
     assert first == run_simulation(IDEA, mock_chat(IDEA))
-    assert steps == [("research", 0), ("personas", 33), ("initial_votes", 66)]
+    assert steps == [
+        ("research", 0), ("personas", 33), ("initial_votes", 66),
+        ("debate", 78), ("debate", 83), ("report", 95),
+    ]
     index = MockResearch()
     category = resolve_category(IDEA)
     index.index(category)

@@ -4,7 +4,7 @@ import os
 import re
 from collections.abc import Callable
 from decimal import Decimal
-from typing import NotRequired, TypedDict, TypeVar
+from typing import Literal, NotRequired, TypedDict, TypeVar
 
 from groq import BadRequestError
 from langchain_core.exceptions import OutputParserException
@@ -17,7 +17,7 @@ from langgraph.graph import END, START, StateGraph
 from langsmith import tracing_context
 from pydantic import BaseModel, ValidationError
 
-from .prompts import CATEGORY_V1, PERSONAS_V1, RETRY_V1
+from .prompts import CATEGORY_V1, DEBATE_RETRY_V1, DEBATE_V1, PERSONAS_V1, RETRY_V1
 from .research import (
     Comment,
     InsufficientEvidence,
@@ -25,22 +25,24 @@ from .research import (
     Research,
     clean_text,
     persona_query,
+    reason_query,
     resolve_category,
     sanitize_city,
-    reason_query,
     sanitize_search_phrase,
 )
 from .simulation import (
+    BetterOffer,
     Citation,
     Customer,
     CustomerDraft,
+    DebateRound,
     EvidenceSummary,
     IdeaInput,
     PersonaPanel,
     SearchPhrase,
     SimulationResult,
+    build_result,
     mock_panel,
-    wilson_confidence_range,
 )
 from .telemetry import event, timed_step
 
@@ -61,6 +63,8 @@ class SimulationState(TypedDict):
     evidence: NotRequired[list[Comment]]
     summary: NotRequired[EvidenceSummary]
     panel: NotRequired[PersonaPanel]
+    customers: NotRequired[list[Customer]]
+    debate_rounds: NotRequired[list[DebateRound]]
     result: NotRequired[SimulationResult]
 
 
@@ -76,6 +80,32 @@ def fake_chat(output: Model, schema: type[Model]) -> Runnable[Messages, Model]:
 
 def mock_chat(idea: IdeaInput) -> Runnable[Messages, PersonaPanel]:
     return fake_chat(mock_panel(Decimal(idea.price_inr)), PersonaPanel)
+
+
+def mock_debate_round(idea: IdeaInput, customers: list[Customer], round_number: int) -> DebateRound:
+    price = Decimal(idea.price_inr)
+    reduced_price = max(Decimal("0.01"), (price * Decimal("0.9")).quantize(Decimal("0.01")))
+    offer = BetterOffer(
+        kind="price", summary="Keep the original terms and offer a lower introductory price.",
+        price_inr=f"{reduced_price:.2f}",
+    ) if reduced_price < price else BetterOffer(
+        kind="plan", summary="Offer a one-time purchase with no minimum order or recurring commitment.",
+        price_inr=idea.price_inr,
+    )
+    return DebateRound.model_validate({
+        "turns": [
+            {
+                "persona_id": persona_id,
+                "text": customer.reason[:220] if round_number == 1 else (
+                    "My vote stays the same after hearing the panel. " + customer.reason[:170]
+                ),
+                "decision": customer.decision,
+                "objection": "Price" if customer.decision == "NO" else None,
+            }
+            for persona_id, customer in enumerate(customers, start=1)
+        ],
+        "better_offer": offer,
+    })
 
 
 def live_model() -> ChatGroq:
@@ -116,6 +146,7 @@ def run_simulation(
     research: Research | None = None,
     grounded: bool = False,
     category_chat: Runnable[Messages, SearchPhrase] | None = None,
+    debate_chat: Runnable[Messages, DebateRound] | None = None,
 ) -> SimulationResult:
     index = research if research is not None else MockResearch()
     retry_available = True
@@ -220,7 +251,7 @@ def run_simulation(
         )
         return {"panel": panel}
 
-    def reactions(state: SimulationState) -> dict[str, SimulationResult]:
+    def reactions(state: SimulationState) -> dict[str, list[Customer]]:
         progress("initial_votes", 66)
         panel = state["panel"]
         evidence = {comment.ref: comment for comment in state["evidence"]}
@@ -251,22 +282,69 @@ def run_simulation(
                 customer_name=clean_text(customer.name)[:80], evidence_ref=source.ref,
             )
             customers.append(bind_citation(customer, source))
-        buyers = sum(customer.decision == "BUY" for customer in customers)
-        return {"result": SimulationResult(
-            customers=customers,
-            buyPercent=100 * buyers // len(customers),
-            confidence_range=wilson_confidence_range(buyers, len(customers)),
-            evidence=state.get("summary"),
-        )}
+        return {"customers": customers}
+
+    def debate(state: SimulationState) -> dict[str, list[DebateRound]]:
+        rounds = state.get("debate_rounds", [])
+        progress("debate", 78 + 5 * len(rounds))
+        round_number = len(rounds) + 1
+        input_idea = state["idea"]
+        customers = state["customers"]
+        chat_model = debate_chat if debate_chat is not None else fake_chat(
+            mock_debate_round(input_idea, customers, round_number), DebateRound,
+        )
+        context = {
+            "round": round_number,
+            "idea": {
+                "name": clean_text(input_idea.name)[:120],
+                "description": clean_text(input_idea.description)[:300],
+                "price_inr": input_idea.price_inr,
+            },
+            "panel": [
+                {"persona_id": persona_id, "initial_vote": customer.decision,
+                 "evidence_based_reason": clean_text(customer.reason)[:180]}
+                for persona_id, customer in enumerate(customers, start=1)
+            ],
+            "previous_round": rounds[-1].model_dump() if rounds else None,
+        }
+
+        def generate(messages: Messages) -> DebateRound:
+            output = DebateRound.model_validate(chat_model.invoke(messages))
+            offer = output.better_offer
+            if offer.kind == "price" and Decimal(offer.price_inr or "0") == Decimal(input_idea.price_inr):
+                raise InvalidPanelOutput()
+            return output
+
+        validated = invoke(
+            generate, [SystemMessage(content=DEBATE_V1), HumanMessage(content=json.dumps(context))],
+            DEBATE_RETRY_V1, InvalidPanelOutput,
+        )
+        return {"debate_rounds": [*rounds, validated]}
+
+    def after_debate(state: SimulationState) -> Literal["debate", "report"]:
+        rounds = state["debate_rounds"]
+        if len(rounds) == 1:
+            return "debate"
+        if len(rounds) == 2 and rounds[0].vote_vector != rounds[1].vote_vector:
+            return "debate"
+        return "report"
+
+    def report(state: SimulationState) -> dict[str, SimulationResult]:
+        progress("report", 95)
+        return {"result": build_result(state["customers"], state["debate_rounds"], state.get("summary"))}
 
     graph = StateGraph(SimulationState)
     graph.add_node("research", find_evidence)
     graph.add_node("personas", personas)
     graph.add_node("reactions", reactions)
+    graph.add_node("debate", debate)
+    graph.add_node("report", report)
     graph.add_edge(START, "research")
     graph.add_edge("research", "personas")
     graph.add_edge("personas", "reactions")
-    graph.add_edge("reactions", END)
+    graph.add_edge("reactions", "debate")
+    graph.add_conditional_edges("debate", after_debate)
+    graph.add_edge("report", END)
     try:
         with tracing_context(enabled=False):
             return graph.compile().invoke({"idea": idea})["result"]

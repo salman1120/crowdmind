@@ -1,38 +1,17 @@
 "use client";
 
+import { Activity, ArrowRight, CircleAlert, ClipboardList, Clock3, FlaskConical, History, LogOut, PanelsTopLeft, Play, Sparkles } from "lucide-react";
+import { Report, Stepper, type Simulation, steps } from "./run-view";
+import { LastRunDialog, QuotaCard, useRunQuota } from "./run-quota";
 import type { Session } from "@supabase/supabase-js";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { EmailLogin, localDemo, supabase } from "./auth";
 import { log } from "./telemetry";
 
-type Simulation = {
-  buyPercent: number;
-  customers: {
-    name: string;
-    decision: "BUY" | "NO";
-    reason: string;
-    citation?: { quote: string; video_url: string; is_fixture: boolean } | null;
-  }[];
-  evidence?: {
-    search_phrase: string;
-    city: string | null;
-    city_search_used: boolean;
-    video_count: number;
-    comment_count: number;
-    city_mentions: number;
-  } | null;
-};
-
-function evidenceLabel(evidence: NonNullable<Simulation["evidence"]>): string {
-  const base = `Evidence: ${evidence.comment_count} YouTube comments from ${evidence.video_count} videos (search: "${evidence.search_phrase}")`;
-  if (!evidence.city) return `${base}. Comments are from across India, not one city.`;
-  const scope = evidence.city_search_used
-    ? `Videos were searched for ${evidence.city}`
-    : `Not enough ${evidence.city}-specific videos, so India-wide comments were used`;
-  return `${base}. ${scope}; ${evidence.city_mentions} of ${evidence.comment_count} comments mention ${evidence.city}.`;
-}
+type Idea = { name: string; description: string; price_inr: string; target_customer: string; category?: string };
 
 type SimulationError = {
+  code?: string;
   message: string;
   fields?: Record<string, string>;
   retry_after_seconds?: number | null;
@@ -46,11 +25,16 @@ type Run = {
   failure_message: string | null;
 };
 
-const steps = [
-  { id: "research", label: "Research comments", completeAt: 33 },
-  { id: "personas", label: "Create personas", completeAt: 66 },
-  { id: "initial_votes", label: "Collect reactions", completeAt: 100 },
-];
+type RunSummary = {
+  id: string;
+  idea_name: string;
+  status: Run["status"];
+  created_at: string;
+};
+
+const historyDate = new Intl.DateTimeFormat("en-IN", {
+  day: "numeric", month: "short", timeZone: "Asia/Kolkata",
+});
 
 async function readError(response: Response): Promise<SimulationError> {
   const body: { error?: SimulationError } | null = await response.json().catch(() => null);
@@ -62,9 +46,27 @@ const fieldLabels: Record<string, string> = {
   description: "Description",
   price_inr: "Price",
   target_customer: "Audience",
+  category: "Category",
 };
 
 type ApiStatus = "checking" | "ok" | "down";
+const serviceStatus = { checking: "Checking status", ok: "Operational", down: "Unavailable" };
+
+function requestSignal(timeout: number, parent?: AbortSignal): AbortSignal {
+  const controller = new AbortController();
+  if (parent?.aborted) {
+    controller.abort();
+    return controller.signal;
+  }
+  const abort = () => controller.abort();
+  const timer = setTimeout(abort, timeout);
+  parent?.addEventListener("abort", abort, { once: true });
+  controller.signal.addEventListener("abort", () => {
+    clearTimeout(timer);
+    parent?.removeEventListener("abort", abort);
+  }, { once: true });
+  return controller.signal;
+}
 
 const apiUrl = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000")
   .replace(/\/+$/, "");
@@ -82,6 +84,39 @@ export default function Home() {
   const [session, setSession] = useState<Session | null>(null);
   const [authReady, setAuthReady] = useState(!supabase);
   const accessToken = session?.access_token;
+  const activeUser = useRef<string | null>(null);
+  const runHeading = useRef<HTMLHeadingElement>(null);
+  const canRun = Boolean(session || localDemo);
+  const allowance = useRunQuota(apiUrl, canRun, accessToken);
+  const [pendingIdea, setPendingIdea] = useState<Idea | null>(null);
+  const canSubmit = Boolean(allowance.quota?.remaining) && !allowance.unavailable;
+  const [history, setHistory] = useState<RunSummary[] | null>(null);
+  const [historyError, setHistoryError] = useState(false);
+  const [historyRevision, setHistoryRevision] = useState(0);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [runTitle, setRunTitle] = useState("");
+
+  useEffect(() => {
+    if (!canRun) return;
+    const controller = new AbortController();
+    async function loadHistory() {
+      setHistoryError(false);
+      try {
+        const response = await fetch(`${apiUrl}/runs?limit=8`, {
+          headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+          cache: "no-store",
+          signal: requestSignal(12000, controller.signal),
+        });
+        if (!response.ok) throw new Error("History unavailable");
+        const { items }: { items: RunSummary[] } = await response.json();
+        if (!controller.signal.aborted) setHistory(items);
+      } catch {
+        if (!controller.signal.aborted) setHistoryError(true);
+      }
+    }
+    void loadHistory();
+    return () => controller.abort();
+  }, [canRun, accessToken, historyRevision]);
 
   useEffect(() => {
     const onError = () => log("error", "web.runtime", "failed", { code: "UNCAUGHT_ERROR" });
@@ -100,12 +135,19 @@ export default function Home() {
       log("info", "web.auth.session", current ? "signed_in" : "signed_out");
       setSession(current);
       setAuthReady(true);
-      if (!current) {
+      const userId = current?.user.id ?? null;
+      if (userId !== activeUser.current) {
+        activeUser.current = userId;
         setResult(null);
         setError(null);
         setRunId(null);
         setProgress(null);
         setReconnecting(false);
+        setHistory(null);
+        setHistoryError(false);
+        setSelectedId(null);
+        setRunTitle("");
+        setPendingIdea(null);
       }
     });
     return () => subscription.unsubscribe();
@@ -124,7 +166,7 @@ export default function Home() {
         const response = await fetch(`${apiUrl}/runs/${runId}`, {
           headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
           cache: "no-store",
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(12000)]),
+          signal: requestSignal(12000, controller.signal),
         });
         if (controller.signal.aborted) return;
         log(response.ok ? "debug" : "warn", "web.simulation.poll", response.status, {
@@ -152,6 +194,7 @@ export default function Home() {
         setReconnecting(false);
         retryDelay = 2000;
         if (run.status === "succeeded" || run.status === "failed") {
+          setHistoryRevision((revision) => revision + 1);
           log(run.status === "failed" ? "warn" : "info", "web.simulation", run.status, {
             runId: runId ?? undefined, code: run.status === "failed" ? "RUN_FAILED" : undefined,
           });
@@ -177,21 +220,31 @@ export default function Home() {
     };
   }, [runId, accessToken]);
 
-  async function submitIdea(event: FormEvent<HTMLFormElement>) {
+  function submitIdea(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (loading || (!session && !localDemo)) return;
+    if (loading || !canRun || !canSubmit) return;
 
     const data = new FormData(event.currentTarget);
-    const idea = {
+    const category = String(data.get("category") ?? "").trim();
+    const idea: Idea = {
       name: String(data.get("name") ?? "").trim(),
       description: String(data.get("description") ?? "").trim(),
       price_inr: String(data.get("price_inr") ?? "").trim(),
       target_customer: String(data.get("target_customer") ?? "").trim(),
+      ...(category ? { category } : {}),
     };
 
+    if (allowance.quota?.remaining === 1) setPendingIdea(idea);
+    else void startIdea(idea);
+  }
+
+  async function startIdea(idea: Idea) {
+    if (loading || !canRun || !canSubmit) return;
     const started = performance.now();
     log("info", "web.simulation.submit", "started");
     setSubmitting(true);
+    setSelectedId(null);
+    setRunTitle(idea.name);
     setProgress(null);
     setReconnecting(false);
     setResult(null);
@@ -205,22 +258,30 @@ export default function Home() {
           ...(session ? { Authorization: `Bearer ${session.access_token}` } : {}),
         },
         body: JSON.stringify(idea),
-        signal: AbortSignal.timeout(15000),
+        signal: requestSignal(15000),
       });
       if (!response.ok) {
         log("warn", "web.simulation.submit", response.status, {
           started, code: response.status === 429 ? "USER_RATE_LIMIT" : "SUBMISSION_REJECTED",
         });
-        setError(await readError(response));
+        const failure = await readError(response);
+        if (response.status === 429 && failure.code === "USER_RATE_LIMIT" && failure.retry_after_seconds) {
+          allowance.markExhausted(failure.retry_after_seconds);
+        } else setError(failure);
         return;
       }
 
       const accepted: { runId: string } = await response.json();
       setProgress({ current_step: null, progress: 0 });
       log("info", "web.simulation.submit", "accepted", { runId: accepted.runId, started });
+      setSelectedId(accepted.runId);
       setRunId(accepted.runId);
+      allowance.refresh();
+      setHistoryRevision((revision) => revision + 1);
+      runHeading.current?.focus();
     } catch {
       log("warn", "web.simulation.submit", "failed", { started, code: "SUBMISSION_UNCONFIRMED" });
+      allowance.refresh();
       setError({ message: "Could not confirm submission. Check your run history before trying again." });
     } finally {
       setSubmitting(false);
@@ -237,7 +298,7 @@ export default function Home() {
       try {
         const response = await fetch(`${apiUrl}/health`, {
           cache: "no-store",
-          signal: AbortSignal.timeout(5000),
+          signal: requestSignal(5000),
         });
         if (response.ok) {
           const data: { status?: unknown } | null = await response.json();
@@ -261,113 +322,135 @@ export default function Home() {
     };
   }, []);
 
+  function openRun(run: RunSummary) {
+    if (loading) return;
+    setSelectedId(run.id);
+    setRunTitle(run.idea_name);
+    setResult(null);
+    setError(null);
+    setProgress(null);
+    setRunId(run.id);
+    runHeading.current?.focus();
+  }
+
   return (
-    <main>
-      <h1>Crowd Mind</h1>
-      <p className="api-status" role="status">API {status}</p>
-      {!authReady && <p role="status">Checking sign-in…</p>}
-      {authReady && !session && supabase && <EmailLogin client={supabase} />}
-      {authReady && !supabase && !localDemo && <p role="alert">Email sign-in is unavailable.</p>}
-      {session && (
-        <button type="button" disabled={submitting} onClick={() => { void supabase?.auth.signOut(); }}>
-          Sign out
-        </button>
-      )}
-      {(session || localDemo) && <form onSubmit={submitIdea} className="panel" aria-busy={loading}>
-        <fieldset disabled={loading}>
-          <legend>Test an idea</legend>
-          <label>
-            Idea name
-            <input name="name" defaultValue="Lunchbox Club" required maxLength={500} />
-          </label>
-          <label>
-            Description
-            <textarea
-              name="description"
-              defaultValue="A weekday lunch subscription for office teams"
-              required
-              maxLength={500}
-              rows={3}
-            />
-          </label>
-          <label>
-            Price (INR)
-            <input name="price_inr" inputMode="decimal" defaultValue="1799.00" required />
-          </label>
-          <label>
-            Audience
-            <input name="target_customer" defaultValue="Office workers in Pune" required maxLength={500} />
-          </label>
-          <button type="submit">{loading ? "Simulating…" : "Simulate"}</button>
-        </fieldset>
-      </form>}
-
-      <div role="status">
-        {submitting && <p>Submitting your idea…</p>}
-        {runId && <p>{reconnecting ? "Reconnecting to your run…" : "Simulating your idea…"}</p>}
-      </div>
-      {progress && (
-        <section className="panel results" aria-label="Simulation progress">
-          {steps.map((step) => (
-            <label key={step.id}>
-              {step.label}
-              <progress
-                max={100}
-                value={progress.progress >= step.completeAt ? 100
-                  : runId && progress.current_step === step.id ? undefined : 0}
-                style={{ width: "100%" }}
-              />
-            </label>
-          ))}
-        </section>
-      )}
-      {error && (
-        <div className="error" role="alert">
-          <p>{error.message}</p>
-          {error.retry_after_seconds && (
-            <p>Try again in {Math.ceil(error.retry_after_seconds / 60)} min.</p>
-          )}
-          {error.fields && Object.keys(error.fields).length > 0 && (
-            <ul>
-              {Object.entries(error.fields).map(([field, message]) => (
-                <li key={field}>{fieldLabels[field] ?? field}: {message}</li>
-              ))}
-            </ul>
-          )}
+    <>
+      <a className="skip-link" href="#workspace">Skip to workspace</a>
+      <header className="topbar">
+        <div className="topbar-inner">
+          <div className="brand"><span className="brand-mark"><Activity size={22} /></span>Crowd Mind</div>
+          <div className={session ? "account signed-in" : "account"}>
+            {localDemo && <span className="mode-tag"><FlaskConical size={14} /> Demo mode</span>}
+            {session && (
+              <>
+                <span className="email" title={session.user.email}>{session.user.email}</span>
+                <button className="button secondary sign-out" type="button" disabled={submitting}
+                  onClick={() => { void supabase?.auth.signOut(); }}><LogOut size={15} /> Sign out</button>
+              </>
+            )}
+            <span className={`service-status ${status}`} tabIndex={0}>
+              <span className="status-dot" aria-hidden="true" />
+              <span className="sr-only" role="status">Service status, {serviceStatus[status]}</span>
+              <span className="status-tooltip" aria-hidden="true">{serviceStatus[status]}</span>
+            </span>
+          </div>
         </div>
-      )}
-
-      {result && (
-        <section className="panel results" aria-label="Simulation results">
-          <h2 aria-live="polite">{result.buyPercent}% would buy</h2>
-          <p>This is a simulated panel. Real customers may respond differently.</p>
-          {result.evidence && <p className="evidence-scope">{evidenceLabel(result.evidence)}</p>}
-          <table aria-label="Simulated customer decisions">
-            <thead>
-              <tr><th scope="col">Customer</th><th scope="col">Decision</th><th scope="col">Reason and source</th></tr>
-            </thead>
-            <tbody>
-              {result.customers.map(({ name, decision, reason, citation }) => (
-                <tr key={name}>
-                  <th scope="row">{name}</th>
-                  <td className={decision === "BUY" ? "buy" : undefined}>{decision}</td>
-                  <td>
-                    {reason}
-                    {citation && (
-                      <div>
-                        <q>{citation.quote}</q>
-                        {citation.is_fixture ? <small> · Demo fixture</small> : (
-                          <> · <a href={citation.video_url} target="_blank" rel="noreferrer">Source video</a></>
-                        )}
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </section>
-      )}
-    </main>
+      </header>
+      <main id="workspace" tabIndex={-1}>
+        <div className="page-heading">
+          <div>
+            <div className="breadcrumbs"><PanelsTopLeft size={15} /> Workspace <span>/</span> Simulations</div>
+            <h1>Market simulation</h1>
+            <p>Test an idea and price with a simulated customer panel.</p>
+          </div>
+        </div>
+        <div className="workspace-grid">
+          <aside className="sidebar" aria-label="Run controls">
+            {!authReady && <p className="card" role="status">Checking sign-in…</p>}
+            {authReady && !session && supabase && <EmailLogin client={supabase} />}
+            {authReady && !supabase && !localDemo && <p className="card" role="alert">Email sign-in is unavailable right now.</p>}
+            {canRun && <>
+              <section className="card form-card" aria-labelledby="new-run-heading">
+                <div className="section-heading"><span className="icon-tile"><FlaskConical size={19} /></span>
+                  <div><h2 id="new-run-heading">New simulation</h2><p>Define the offer your panel will evaluate.</p></div>
+                </div>
+                <QuotaCard {...allowance} />
+                <form onSubmit={submitIdea} aria-busy={submitting}>
+                  <fieldset disabled={loading}>
+                    <label>Idea name<input name="name" placeholder="Lunchbox Club" required maxLength={500} /></label>
+                    <label>Description<textarea name="description" placeholder="A weekday lunch subscription for office teams"
+                      required maxLength={500} rows={3} /></label>
+                    <label>Target customer<input name="target_customer" placeholder="Office workers in Pune" required maxLength={500} /></label>
+                    <label>Price (INR)<span className="price-field"><span aria-hidden="true">₹</span>
+                      <input name="price_inr" inputMode="decimal" placeholder="1799.00" required /></span></label>
+                    <label><span>Category <span className="muted">(optional)</span></span>
+                      <input name="category" placeholder="Auto-detect from your idea" maxLength={500} /></label>
+                    <button className="button primary run-button" type="submit" disabled={!canSubmit} aria-describedby="run-allowance">
+                      <Play size={16} />{loading ? "Simulation in progress" : allowance.quota?.remaining === 0 ? "Waiting for next run" : "Run simulation"}<ArrowRight size={17} />
+                    </button>
+                  </fieldset>
+                </form>
+                <LastRunDialog open={pendingIdea !== null && canSubmit && allowance.quota?.remaining === 1}
+                  seconds={allowance.seconds} onClose={() => setPendingIdea(null)}
+                  onConfirm={() => {
+                    if (pendingIdea) void startIdea(pendingIdea);
+                    setPendingIdea(null);
+                  }} />
+              </section>
+              <section className="card history-card" aria-labelledby="history-heading">
+                <div className="section-heading"><span className="icon-tile"><History size={18} /></span>
+                  <div><h2 id="history-heading">Run history</h2><p>Your eight most recent simulations.</p></div>
+                </div>
+                {historyError ? <button className="button secondary" onClick={() => setHistoryRevision((revision) => revision + 1)}>
+                  Retry loading history</button> : !history ? <p className="muted" role="status">Loading history…</p>
+                  : history.length === 0 ? <p className="muted history-empty">Your runs will appear here.</p>
+                  : <ul className="history-list">{history.map((run) => (
+                    <li key={run.id}><button type="button" className="history-row" disabled={loading}
+                      aria-pressed={selectedId === run.id} onClick={() => openRun(run)}>
+                      <span><strong>{run.idea_name}</strong><small>{historyDate.format(new Date(run.created_at))}</small></span>
+                      <span className={`chip run-${run.status}`}>
+                        {{ succeeded: "Complete", failed: "Failed", queued: "Queued", running: "Running" }[run.status]}
+                      </span>
+                    </button></li>
+                  ))}</ul>}
+              </section>
+            </>}
+          </aside>
+          <section className="run-column" aria-labelledby="current-run-heading">
+            <div className="run-heading"><div className="section-heading">
+              <span className="icon-tile"><ClipboardList size={19} /></span>
+              <div><h2 id="current-run-heading" ref={runHeading} tabIndex={-1}>Current run</h2><p>{runTitle || "Panel progress and findings"}</p></div>
+            </div>
+              {result && <span className="chip run-succeeded">Complete</span>}
+              {error && <span className="chip run-failed">Needs attention</span>}
+            </div>
+            <Stepper progress={progress} loading={loading} failed={Boolean(error)} />
+            {(loading || error) && <div className="run-feedback">
+              {loading && <div className="card loading-card" role="status">
+                <p><Clock3 size={17} />{reconnecting ? "Reconnecting to your run…" : submitting
+                  ? "Submitting your idea…" : "Your panel is working on the report…"}</p>
+                <div className="skeleton" aria-hidden="true" /><div className="skeleton short" aria-hidden="true" />
+              </div>}
+              {error && <div className="card error-card" role="alert">
+                <CircleAlert size={21} />
+                <div><h3>We couldn’t show this report</h3><p>{error.message}</p>
+                  {error.retry_after_seconds && <p>Try again in {Math.ceil(error.retry_after_seconds / 60)} min.</p>}
+                  {error.fields && Object.keys(error.fields).length > 0 && <ul>
+                    {Object.entries(error.fields).map(([field, message]) => <li key={field}>{fieldLabels[field] ?? field} · {message}</li>)}
+                  </ul>}
+                </div>
+              </div>}
+            </div>}
+            {!loading && !error && !result && <div className="card empty-state">
+              <div className="empty-icon"><Sparkles size={28} /></div>
+              <h3>{canRun ? "Ready when you are" : "Your research workspace"}</h3>
+              <p>{canRun ? "Run a simulation to see purchase intent, customer objections, and an offer you can test."
+                : "Sign in to run a simulation and review your customer panel’s findings here."}</p>
+            </div>}
+            {result && <Report result={result} />}
+          </section>
+        </div>
+      </main>
+    </>
   );
 }

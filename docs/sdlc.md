@@ -38,11 +38,17 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [x] Add shared category TTLs with Upstash and Postgres and verify warm reuse.
 - [x] Verify the real YouTube fetch and verify real Cloudflare, category-filtered Qdrant retrieval, Upstash TTL reuse, and Groq citation validation separately with synthetic excerpts.
 - [x] Verify five citations in one live run with cleared YouTube source data. The approved tiffin test saved five validated citations and verified the category TTL.
+- [x] Add the two-to-three-round debate, vote comparison, counted objections, and revised offer. Verify both debate paths in mock mode, including report persistence and owner-only access in local Postgres.
+- [x] Build the responsive simulation workspace and verify the keyless report and recent-run history in Edge at desktop and 375 px. The production build, keyboard submission, zero-overflow check, and automated WCAG A/AA scans passed.
+- [x] Verify the service-status light, favicon, empty form placeholders, and 375 px keyless report in Chrome, Firefox, Edge, and Playwright WebKit.
+- [x] Expose the signed-in rolling allowance, confirm the last run, and preserve the draft during the cooldown. Verify owner-scoped quota in disposable Postgres and the admission, confirmation, and countdown flows with the keyless mock.
+- [x] Run the native Safari quota smoke test. The project owner passed the test in Safari 27.2 after running `safaridriver --enable` in Terminal. At 375 px, content width matched the viewport. The favicon, placeholders, status light, simulation report, last-run cancellation and confirmation, countdown, and exhausted allowance after reload all passed.
 - [ ] Complete the live panel report by the end of day 4.
 
 ## Stage 5 · Verification
 
 - [ ] Run linting, type checks, and the web and API tests.
+- [x] Keep browser smoke tests in `tests/web/automation`. Verified the repo’s quota command in Edge, Chrome for Testing, Firefox, and WebKit.
 - [ ] Verify that identical inputs yield identical results without API keys.
 
 ## Stage 6 · Release and maintenance

@@ -4,20 +4,42 @@ import json
 import os
 from urllib.request import Request, urlopen
 from uuid import UUID
+
+from pydantic import BaseModel
+
 from .telemetry import timed_step
+
+RUN_LIMIT = 3
+WINDOW_MS = 3_600_000
+
+
+class RunQuota(BaseModel):
+    limit: int
+    remaining: int
+    next_slot_in_seconds: int | None
+
+
+def summarize_quota(now_ms: int, used: int, oldest_ms: int | None) -> RunQuota:
+    return RunQuota(
+        limit=RUN_LIMIT,
+        remaining=max(0, RUN_LIMIT - used),
+        next_slot_in_seconds=(max(1, (oldest_ms + WINDOW_MS - now_ms + 999) // 1000)
+                              if oldest_ms is not None else None),
+    )
+
 
 # The caller holds a per-user Postgres transaction lock. Rebuild from committed
 # admissions so Redis eviction or a failed DB commit cannot alter the allowance.
-CHECK_WINDOW = """
+CHECK_WINDOW = f"""
 redis.call('DEL', KEYS[1])
 local now = tonumber(ARGV[1])
 for i = 2, #ARGV, 2 do
     redis.call('ZADD', KEYS[1], ARGV[i+1], ARGV[i])
 end
-redis.call('PEXPIRE', KEYS[1], 3600000)
+redis.call('PEXPIRE', KEYS[1], {WINDOW_MS})
 local oldest = redis.call('ZRANGE', KEYS[1], 0, 0, 'WITHSCORES')
-if redis.call('ZCARD', KEYS[1]) < 3 then return 0 end
-return math.max(1, math.ceil((tonumber(oldest[2]) + 3600000 - now) / 1000))
+if redis.call('ZCARD', KEYS[1]) < {RUN_LIMIT} then return 0 end
+return math.max(1, math.ceil((tonumber(oldest[2]) + {WINDOW_MS} - now) / 1000))
 """
 
 

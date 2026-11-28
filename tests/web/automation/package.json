@@ -1,0 +1,12 @@
+{
+  "name": "crowd-mind-web-automation",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "test:compat": "node browser-matrix.cjs",
+    "test:quota": "node quota-check.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.65.1"
+  }
+}

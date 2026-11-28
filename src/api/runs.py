@@ -11,7 +11,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel
 
-from .rate_limit import UpstashRateLimiter
+from .rate_limit import RUN_LIMIT, RunQuota, UpstashRateLimiter, summarize_quota
 from .simulation import IdeaInput, SimulationResult
 from .telemetry import timed_step
 
@@ -87,8 +87,8 @@ class RunStore:
                 SELECT run_id, floor(extract(epoch FROM admitted_at) * 1000)::bigint AS ms
                 FROM private.admissions
                 WHERE user_id = %s AND admitted_at > to_timestamp(%s / 1000.0) - interval '1 hour'
-                ORDER BY admitted_at LIMIT 3
-                """, (user_id, now_ms)).fetchall()
+                ORDER BY admitted_at LIMIT %s
+                """, (user_id, now_ms, RUN_LIMIT)).fetchall()
             limiter.check(user_id, now_ms, [(row["run_id"], row["ms"]) for row in admissions])
             conn.execute("""
                 INSERT INTO private.runs
@@ -102,6 +102,20 @@ class RunStore:
                 (run_id, user_id),
             )
         return run_id
+
+    @timed_step("storage.run_quota")
+    def quota(self, user_id: UUID) -> RunQuota:
+        with self.connection(user_id) as conn:
+            window = require_row(conn.execute("""
+                WITH clock AS (SELECT statement_timestamp() AS now)
+                SELECT floor(extract(epoch FROM clock.now) * 1000)::bigint AS now_ms,
+                       count(a.run_id) AS used,
+                       floor(extract(epoch FROM min(a.admitted_at)) * 1000)::bigint AS oldest_ms
+                FROM clock LEFT JOIN private.admissions AS a
+                    ON a.user_id = %s AND a.admitted_at > clock.now - interval '1 hour'
+                GROUP BY clock.now
+                """, (user_id,)).fetchone())
+        return summarize_quota(window["now_ms"], window["used"], window["oldest_ms"])
 
     def advance(self, user_id: UUID, run_id: UUID, step: str, progress: int) -> bool:
         with self.connection(user_id) as conn:

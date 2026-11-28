@@ -8,6 +8,13 @@ import pytest
 from src.api import rate_limit
 
 
+def test_quota_wait_rounds_up_to_first_rolling_slot() -> None:
+    now = 10_000_000
+    oldest = now - rate_limit.WINDOW_MS + 1010
+    quota = rate_limit.summarize_quota(now, 2, oldest)
+    assert (quota.remaining, quota.next_slot_in_seconds) == (1, 2)
+
+
 def test_upstash_uses_committed_window_and_retry_after(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

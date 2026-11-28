@@ -18,11 +18,11 @@ from groq import GroqError
 
 from .auth import AuthFailure, require_user
 from .migrate import migrate
-from .rate_limit import RateLimitUnavailable, UpstashRateLimiter, UserRateLimited, get_rate_limiter
+from .rate_limit import RateLimitUnavailable, RunQuota, UpstashRateLimiter, UserRateLimited, get_rate_limiter
 from .runs import AcceptedRun, RunDetail, RunStore, RunStoreUnavailable, RunSummary, get_store
 from .research import InsufficientEvidence, ResearchUnavailable
 from .research_providers import LiveResearch
-from .simulation import IdeaInput, PersonaPanel, SearchPhrase
+from .simulation import DebateRound, IdeaInput, PersonaPanel, SearchPhrase
 from .simulation_graph import (
     InvalidCitationOutput, InvalidPanelOutput, live_model, live_structured, mock_chat, run_simulation,
 )
@@ -187,6 +187,7 @@ async def complete_run(
                 research=LiveResearch(run_id),
                 grounded=True,
                 category_chat=live_structured(model, SearchPhrase),
+                debate_chat=live_structured(model, DebateRound),
             )
         if previous_node:
             event(logging.INFO, previous_node, "succeeded", started=node_started)
@@ -287,6 +288,16 @@ def list_runs(
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
 ) -> dict[str, list[RunSummary]]:
     return {"items": store.list_runs(user_id, limit)}
+
+
+@app.get("/runs/quota", response_model=RunQuota)
+def get_run_quota(
+    response: Response,
+    user_id: Annotated[UUID, Depends(require_user)],
+    store: Annotated[RunStore, Depends(get_store)],
+) -> RunQuota:
+    response.headers["Cache-Control"] = "private, no-store"
+    return store.quota(user_id)
 
 
 @app.get("/runs/{run_id}", response_model=RunDetail)

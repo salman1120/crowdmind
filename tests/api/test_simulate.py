@@ -39,7 +39,9 @@ def test_simulate_is_deterministic(monkeypatch: pytest.MonkeyPatch, mode: str | 
         assert first.status_code == second.status_code == 202
         assert set(first.json()) == {"runId"}
         assert first.json()["runId"] != second.json()["runId"]
-        result = wait_for_run(client, first.json()["runId"])["result"]
+        run = wait_for_run(client, first.json()["runId"])
+        assert (run["current_step"], run["progress"]) == ("done", 100)
+        result = run["result"]
         assert result == wait_for_run(client, second.json()["runId"])["result"]
     assert len(result["customers"]) == 5
     assert all(customer["reason"] for customer in result["customers"])
@@ -47,6 +49,8 @@ def test_simulate_is_deterministic(monkeypatch: pytest.MonkeyPatch, mode: str | 
     assert result["buyPercent"] == 20 * sum(
         customer["decision"] == "BUY" for customer in result["customers"]
     )
+    assert result["report"]["after"]["buy_percent"] == result["buyPercent"]
+    assert len(result["report"]["debate"]) == 2
 
 
 @pytest.mark.parametrize("field,value", [("name", " "), ("price_inr", "0"), ("price_inr", "1.234")])
@@ -65,11 +69,19 @@ def test_simulate_validation(field: str, value: str, mock_identity: None) -> Non
 def test_fourth_run_returns_retry_after(mock_identity: None, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AI_MODE", "mock")
     with TestClient(app) as client:
-        accepted = [client.post("/simulate", json=IDEA) for _ in range(3)]
+        quota = client.get("/runs/quota")
+        assert quota.headers["Cache-Control"] == "private, no-store"
+        assert quota.json() == {"limit": 3, "remaining": 3, "next_slot_in_seconds": None}
+        for remaining in (2, 1, 0):
+            accepted = client.post("/simulate", json=IDEA)
+            assert accepted.status_code == 202
+            quota = client.get("/runs/quota").json()
+            assert quota["remaining"] == remaining
+            assert 1 <= quota["next_slot_in_seconds"] <= 3600
         denied = client.post("/simulate", json=IDEA)
-        assert all(response.status_code == 202 for response in accepted)
         assert denied.status_code == 429
         assert 1 <= int(denied.headers["Retry-After"]) <= 3600
         assert denied.json()["error"]["code"] == "USER_RATE_LIMIT"
         assert denied.json()["error"]["retry_after_seconds"] == int(denied.headers["Retry-After"])
+        assert abs(quota["next_slot_in_seconds"] - int(denied.headers["Retry-After"])) <= 1
         assert len(client.get("/runs").json()["items"]) == 3

@@ -4,7 +4,7 @@
 
 Early-stage founders in India need an inexpensive way to decide whether to build, drop, or change an offer before investing in it. They need feedback on both the idea and the proposed price. Surveys require recruiting respondents and waiting for answers, and results depend on question wording and the sample. Generic chatbots can brainstorm objections, but a typical chat gives the founder little traceability from a simulated buyer's objection to actual category feedback and offers no consistent before-and-after panel comparison.
 
-Crowd Mind uses YouTube comments as qualitative grounding for a simulated buyer panel. The app helps founders choose what to test next with real customers. It displays a short disclaimer with each report explaining that the panel and its purchase estimates are simulated. The report labels this value **Confidence range** and explains how it changes with one simulated buyer’s vote.
+Crowd Mind uses YouTube comments as qualitative grounding for a simulated buyer panel. The app helps founders choose what to test next with real customers. It displays a short disclaimer with each report explaining that the panel and its purchase estimates are simulated. The report labels uncertainty within the simulated panel **Confidence range**.
 
 | User persona | Decision or need |
 | --- | --- |
@@ -89,7 +89,8 @@ As a founder, I want to verify which category feedback informed each simulated c
 
 As a founder, I want to see how the debate changed purchase intent and leave with an offer I can test.
 
-- **Given** an admitted live run, **when** the API accepts the submission, **then** it returns a run ID while the simulation runs in the background and the UI polls that ID to show progress for category and grounding, persona creation, initial votes, debate, final votes, and report validation.
+- **Given** an admitted live run, **when** the API accepts the submission, **then** it returns a run ID while the simulation runs in the background and the UI polls that ID to show progress for category and grounding, persona creation, initial votes, debate, and report assembly with final votes.
+- **Given** two valid debate rounds, **when** the second round ends, **then** the panel proceeds to the report if every vote stayed the same or runs exactly one more round if any vote changed.
 - **Given** a completed run, **when** I open the report, **then** it shows buy percentages before and after debate, the confidence range, ranked objections with counts, the debate itself, each persona's source quote and linked video, and one concrete revised offer such as an INR price or plan.
 - **Given** a five-person panel, **when** the report is calculated, **then** each buy percentage comes from the corresponding recorded votes and each objection count reflects distinct personas raising that objection. Show counts alongside percentages. The report explains the confidence range in plain language and displays the simulation disclaimer. The range method is defined in stage 3.
 

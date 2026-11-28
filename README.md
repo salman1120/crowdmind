@@ -149,3 +149,29 @@ Open <http://127.0.0.1:3000>. The production ASGI app always requires a
 verified bearer token on simulation and history routes. It has no
 environment flag for bypassing auth, and the production Next.js build
 disables the local demo branch.
+
+### Browser automation
+
+Start the [local keyless mock](#local-keyless-mock), then run these commands
+from the repository root.
+
+```bash
+cd tests/web/automation
+npm ci
+npx playwright install chromium firefox webkit
+npm run test:compat
+```
+
+The compatibility suite uses Chrome for Testing, Firefox, WebKit, and locally
+installed Microsoft Edge. Pass browser names after `--` to select a subset.
+Restart the mock API before running `npm run test:quota`, and again before
+running the native Safari test. Each suite uses the mock user's rolling
+allowance. `CROWDMIND_WEB_URL` and `CROWDMIND_API_URL` override the local URLs.
+
+For native Safari on macOS, stop any existing Safari WebDriver process and
+run `safaridriver --enable` once in Terminal. Complete the macOS authentication
+prompt if shown. Then start `safaridriver -p 43517` in a separate terminal and
+run `python native-safari-quota.py` from the automation folder. If session
+startup times out after enabling **Allow remote automation** in Safari’s
+Developer Settings, the terminal enable step resolved that timeout on Safari
+27.2. This test uses Python’s standard library and the system Safari browser.

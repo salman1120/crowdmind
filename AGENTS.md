@@ -36,12 +36,14 @@ Run commands from the repository root. See [README.md](README.md#run-locally) fo
 | Run the keyless mock locally | See the loopback-only launcher in [README.md](README.md#local-keyless-mock). |
 | Run the API test | `python -m pytest tests/api` |
 | Build the web app and check TypeScript | `(cd src/web && npm run build)` |
+| Run browser smoke tests | See [README.md](README.md#browser-automation). |
 | Standalone linting, web tests, and deploy | Pending their implementation milestones. |
 
 ## Coding standards
 
 - Python uses Ruff and mypy. Add type hints and avoid bare `except` clauses.
 - TypeScript uses strict mode. Avoid `any`.
+- Follow the [browser compatibility baseline](docs/architecture.md#browser-compatibility) for web changes.
 - Keep functions small and focused. Prefix application log lines with `[CM]`.
 
 ## Constraints
