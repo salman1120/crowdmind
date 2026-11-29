@@ -48,7 +48,8 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 ## Stage 5 · Verification
 
 - [x] Run the API suite and measure `src/api` coverage. All 60 tests passed with disposable PostgreSQL. See [API tests](../codex/05-testing.md#api-tests) for results and remaining gaps.
-- [ ] Run the remaining stage-wide linting, type checks, and web tests.
+- [x] Run the web Vitest suite and check application and test TypeScript. Verified 13 tests with 92.32% line and 68.07% branch coverage. See [Web tests](../codex/05-testing.md#web-tests) for results and remaining paths.
+- [ ] Run the remaining stage-wide lint checks. The standalone web lint command is pending.
 - [x] Keep browser smoke tests in `tests/web/automation`. Verified the repo’s quota command in Edge, Chrome for Testing, Firefox, and WebKit.
 - [x] Verify that identical inputs yield identical results without API keys in default and explicit mock mode.
 
@@ -59,4 +60,4 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [ ] Smoke-test the deployed mock flow and document the deployment URLs and known limits.
 - [ ] Record post-release feedback and follow-up work.
 
-**Current status** · Architecture is documented. Provider prerequisites remain open. I1 health test and web build passed. The mock API simulation is verified. The web form is verified against the mock API. The standalone browser demo and live workflow are pending.
+**Current status** · Architecture is documented. Provider prerequisites remain open. I1 health test and web build passed. The mock API simulation is verified. The web form is verified against the mock API. Web Vitest and TypeScript checks passed. The standalone browser demo and live workflow are pending.

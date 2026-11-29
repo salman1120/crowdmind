@@ -1,0 +1,269 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import Home from "../../src/web/app/page";
+import type { Simulation } from "../../src/web/app/run-view";
+
+type TestSession = { access_token: string; user: { id: string; email: string } };
+
+const auth = vi.hoisted(() => ({
+  onAuthStateChange: vi.fn<(callback: (event: string, session: TestSession | null) => void) => void>(),
+  unsubscribe: vi.fn(),
+}));
+
+vi.mock("../../src/web/app/auth", () => ({
+  localDemo: false,
+  EmailLogin: () => <p>Sign in with email</p>,
+  supabase: {
+    auth: {
+      onAuthStateChange(callback: Parameters<typeof auth.onAuthStateChange>[0]) {
+        auth.onAuthStateChange(callback);
+        return { data: { subscription: { unsubscribe: auth.unsubscribe } } };
+      },
+    },
+  },
+}));
+
+const alice: TestSession = {
+  access_token: "alice-token",
+  user: { id: "alice", email: "alice@example.test" },
+};
+const bob: TestSession = {
+  access_token: "bob-token",
+  user: { id: "bob", email: "bob@example.test" },
+};
+const runId = "b427e453-3f2f-42d3-9f45-03a0c9cb4785";
+const report: Simulation = {
+  buyPercent: 60,
+  confidence_range: { low_percent: 23, high_percent: 88 },
+  customers: [{ name: "Anika", decision: "BUY", reason: "A predictable lunch budget." }],
+};
+const completeRun = { status: "succeeded", current_step: "report", progress: 100, result: report };
+const quota = { limit: 3, remaining: 3, next_slot_in_seconds: null };
+const idea = {
+  name: "Lunchbox Club",
+  description: "A weekday lunch subscription",
+  target_customer: "Office workers in Pune",
+  price_inr: "1799.00",
+};
+
+type Route = (path: string, request: RequestInit) => Response | Promise<Response> | undefined;
+
+function stubFetch(route: Route) {
+  const fetch = vi.fn(async (url: string, request: RequestInit = {}) => {
+    const path = new URL(url).pathname;
+    const response = route(path, request);
+    if (response) return response;
+    if (path === "/health") return Response.json({ status: "ok" });
+    if (path === "/runs/quota") return Response.json(quota);
+    if (path === "/runs") return Response.json({ items: [] });
+    throw new Error(`Unexpected request to ${path}`);
+  });
+  vi.stubGlobal("fetch", fetch);
+}
+
+async function changeSession(session: TestSession) {
+  await act(async () => auth.onAuthStateChange.mock.lastCall?.[0]("SIGNED_IN", session));
+}
+
+async function renderWorkspace() {
+  const view = render(<Home />);
+  await changeSession(alice);
+  expect(screen.getByRole("button", { name: "Run simulation" })).toHaveProperty("disabled", false);
+  return view;
+}
+
+async function submitIdea() {
+  fireEvent.change(screen.getByLabelText("Idea name"), { target: { value: `  ${idea.name}  ` } });
+  fireEvent.change(screen.getByLabelText("Description"), { target: { value: idea.description } });
+  fireEvent.change(screen.getByLabelText("Target customer"), { target: { value: idea.target_customer } });
+  fireEvent.change(screen.getByRole("textbox", { name: "Price (INR)" }), { target: { value: idea.price_inr } });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Run simulation" })); });
+}
+
+function savedRun(id: string, name: string) {
+  return { id, idea_name: name, status: "succeeded", created_at: "2026-11-28T08:00:00Z" };
+}
+
+beforeEach(() => {
+  auth.onAuthStateChange.mockClear();
+  auth.unsubscribe.mockClear();
+});
+
+describe("account changes", () => {
+  it("clears the previous account’s open report and history on account change", async () => {
+    stubFetch((path, request) => {
+      const token = new Headers(request.headers).get("Authorization");
+      if (path === "/runs") {
+        return Response.json({
+          items: token === "Bearer alice-token" ? [savedRun(runId, "Alice’s report")] : [],
+        });
+      }
+      if (path === `/runs/${runId}`) return Response.json(completeRun);
+    });
+    await renderWorkspace();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Alice’s report/ })); });
+    expect(screen.getByRole("heading", { name: "Purchase intent" })).toBeTruthy();
+
+    await changeSession(bob);
+    expect(screen.queryByRole("heading", { name: "Purchase intent" })).toBeNull();
+    expect(screen.queryByText("Alice’s report")).toBeNull();
+    expect(screen.getByText("Your runs will appear here.")).toBeTruthy();
+  });
+
+  it("aborts and ignores delayed history and poll responses on account change", async () => {
+    const oldHistory = Promise.withResolvers<Response>();
+    const oldPoll = Promise.withResolvers<Response>();
+    const requests: RequestInit[] = [];
+    stubFetch((path, request) => {
+      const token = new Headers(request.headers).get("Authorization");
+      if (path === "/runs") {
+        if (token === "Bearer refreshed-alice-token") {
+          requests.push(request);
+          return oldHistory.promise;
+        }
+        return Response.json({
+          items: token === "Bearer bob-token" ? [savedRun("bob-run", "Bob’s run")] :
+            [savedRun("alice-done", "Alice’s report"), savedRun("alice-waiting", "Alice’s other run")],
+        });
+      }
+      if (path === "/runs/alice-done") return Response.json(completeRun);
+      if (path === "/runs/alice-waiting") {
+        requests.push(request);
+        return oldPoll.promise;
+      }
+    });
+    const view = await renderWorkspace();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Alice’s report/ })); });
+    expect(screen.getByRole("heading", { name: "Purchase intent" })).toBeTruthy();
+
+    await changeSession({ ...alice, access_token: "refreshed-alice-token" });
+    expect(screen.getByRole("heading", { name: "Purchase intent" })).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Alice’s other run/ })); });
+    expect(requests).toHaveLength(2);
+    expect(requests.every(({ signal }) => signal?.aborted === false)).toBe(true);
+
+    await changeSession(bob);
+    expect(requests.every(({ signal }) => signal?.aborted === true)).toBe(true);
+    await act(async () => {
+      oldHistory.resolve(Response.json({ items: [savedRun("late", "Alice’s delayed history")] }));
+      oldPoll.resolve(Response.json(completeRun));
+    });
+    expect(screen.getByRole("button", { name: /Bob’s run/ })).toBeTruthy();
+    expect(screen.queryByText(/Alice’s/)).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Purchase intent" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Ready when you are" })).toBeTruthy();
+
+    view.unmount();
+    expect(auth.unsubscribe).toHaveBeenCalledOnce();
+  });
+});
+
+describe("run polling", () => {
+  it("backs off during outages, resets after progress, and stops at success", async () => {
+    vi.useFakeTimers();
+    const poll = vi.fn<() => Promise<Response>>()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockRejectedValueOnce(new TypeError("Network unavailable"))
+      .mockResolvedValueOnce(Response.json({ status: "running", current_step: "debate", progress: 80 }))
+      .mockResolvedValueOnce(Response.json(completeRun));
+    stubFetch((path) => {
+      if (path === "/simulate") return Response.json({ runId }, { status: 202 });
+      if (path === `/runs/${runId}`) return poll();
+    });
+    await renderWorkspace();
+    await submitIdea();
+    expect(screen.getByText("Reconnecting to your run…")).toBeTruthy();
+    expect(poll).toHaveBeenCalledTimes(1);
+
+    await act(() => vi.advanceTimersByTimeAsync(3999));
+    expect(poll).toHaveBeenCalledTimes(1);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(poll).toHaveBeenCalledTimes(2);
+    await act(() => vi.advanceTimersByTimeAsync(7999));
+    expect(poll).toHaveBeenCalledTimes(2);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(poll).toHaveBeenCalledTimes(3);
+    expect(screen.getByText("Debate").closest("li")?.getAttribute("aria-current")).toBe("step");
+    expect(screen.getByText("Your panel is working on the report…")).toBeTruthy();
+
+    await act(() => vi.advanceTimersByTimeAsync(1999));
+    expect(poll).toHaveBeenCalledTimes(3);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(screen.getByRole("heading", { name: "Purchase intent" })).toBeTruthy();
+    expect(screen.getByText("23% – 88%")).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(30000));
+    expect(poll).toHaveBeenCalledTimes(4);
+  });
+
+  it.each([
+    {
+      name: "a failed run",
+      status: 200,
+      body: { status: "failed", current_step: "research", progress: 0, result: null, failure_message: "Research failed." },
+      message: "Research failed.",
+    },
+    {
+      name: "expired evidence",
+      status: 200,
+      body: { status: "succeeded", current_step: "report", progress: 100, result: null, failure_message: null },
+      message: "The source evidence for this run has expired.",
+    },
+    {
+      name: "a rejected history request",
+      status: 404,
+      body: { error: { message: "Run unavailable." } },
+      message: "Run unavailable.",
+    },
+  ])("stops polling and shows an error for $name", async ({ status, body, message }) => {
+    vi.useFakeTimers();
+    const poll = vi.fn(() => Response.json(body, { status }));
+    stubFetch((path) => {
+      if (path === "/runs") return Response.json({ items: [savedRun(runId, "Past idea")] });
+      if (path === `/runs/${runId}`) return poll();
+    });
+    await renderWorkspace();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Past idea/ })); });
+    expect(screen.getByRole("alert").textContent).toContain(message);
+    expect(screen.getByRole("button", { name: "Run simulation" })).toHaveProperty("disabled", false);
+    await act(() => vi.advanceTimersByTimeAsync(30000));
+    expect(poll).toHaveBeenCalledOnce();
+  });
+});
+
+describe("submission failures", () => {
+  it("shows structured validation errors and preserves the draft", async () => {
+    const submit = vi.fn((request: RequestInit) => Response.json({
+      error: { message: "Check the idea details.", fields: { price_inr: "Enter a valid price." } },
+    }, { status: 422 }));
+    stubFetch((path, request) => path === "/simulate" ? submit(request) : undefined);
+    await renderWorkspace();
+    await submitIdea();
+
+    expect(submit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer alice-token" },
+    }));
+    expect(JSON.parse(String(submit.mock.calls[0][0].body))).toEqual(idea);
+    expect(screen.getByRole("alert").textContent).toContain("Check the idea details.");
+    expect(screen.getByRole("alert").textContent).toContain("Price · Enter a valid price.");
+    expect(screen.getByRole("textbox", { name: "Price (INR)" })).toHaveProperty("value", idea.price_inr);
+  });
+
+  it("points to history and refreshes quota after losing the response without retrying the POST", async () => {
+    const allowance = vi.fn(() => Response.json(quota));
+    const submit = vi.fn(async () => { throw new TypeError("Connection dropped"); });
+    stubFetch((path) => {
+      if (path === "/runs/quota") return allowance();
+      if (path === "/simulate") return submit();
+    });
+    await renderWorkspace();
+    await submitIdea();
+
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Could not confirm submission. Check your run history before trying again.",
+    );
+    expect(screen.getByLabelText("Idea name")).toHaveProperty("value", `  ${idea.name}  `);
+    expect(allowance).toHaveBeenCalledTimes(2);
+    expect(submit).toHaveBeenCalledOnce();
+  });
+});
