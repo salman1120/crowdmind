@@ -1,6 +1,9 @@
+import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from io import BytesIO
+from urllib.request import Request
 from uuid import uuid4
 
 import psycopg
@@ -63,3 +66,43 @@ def test_category_cache_coalesces_and_refreshes_expired_batches(monkeypatch: pyt
     assert replacement.id != first.id and len(generated) == 2
     cache.invalidate("tiffin", first.id)
     assert cache.load("tiffin", refresh) == replacement
+
+
+@pytest.mark.skipif(
+    not os.environ.get("CROWDMIND_TEST_DATABASE_URL"),
+    reason="requires a disposable PostgreSQL database",
+)
+def test_stale_redis_manifest_is_replaced_by_committed_batch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", os.environ["CROWDMIND_TEST_DATABASE_URL"])
+    migrate()
+    cache = PostgresCategoryCache(str(uuid4()))
+    expires_at = datetime.now(UTC) + timedelta(hours=1)
+    current = CategoryBatch(uuid4(), [
+        Comment("c1", "Synthetic comment", "https://www.youtube.com/watch?v=Fixture0001",
+                source_expires_at=expires_at),
+    ], expires_at)
+    monkeypatch.delenv("UPSTASH_REDIS_REST_URL", raising=False)
+    assert cache.load("tiffin", lambda: current) == current
+
+    monkeypatch.setenv("UPSTASH_REDIS_REST_URL", "https://redis.example.com")
+    monkeypatch.setenv("UPSTASH_REDIS_REST_TOKEN", "test-token")
+    stale_batch_id = str(uuid4())
+    commands: list[list[str | int]] = []
+
+    def redis(request: Request, timeout: int) -> BytesIO:
+        command = json.loads(request.data or b"")
+        commands.append(command)
+        return BytesIO(json.dumps({"result": stale_batch_id if command[0] == "GET" else "OK"}).encode())
+
+    def unexpected_refresh() -> CategoryBatch:
+        pytest.fail("A stale Redis hint should reuse the fresh Postgres batch")
+
+    monkeypatch.setattr(category_cache, "urlopen", redis)
+    assert cache.load("tiffin", unexpected_refresh) == current
+    lookup, publish = commands
+    redis_key = f"crowdmind:youtube-category:{cache.key('tiffin')}"
+    assert lookup == ["GET", redis_key]
+    assert publish[:4] == ["SET", redis_key, str(current.id), "EX"]
+    assert 0 < int(publish[4]) <= 3600
