@@ -47,9 +47,12 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 ## Stage 5 · Verification
 
+- [x] Record citation grounding, Turnstile readiness, and loopback CORS fixes in the [bug write-up](../codex/05-testing.md#bugs-found-and-fixed).
+- [ ] Run the delayed Turnstile regression once the locked web test dependencies can be installed.
 - [x] Record the [Codex Cloud workflow](../codex/codex-workflow.md), including the parallel tasks, PR evidence, and lessons learned.
 - [x] Run the API suite and measure `src/api` coverage. All 60 tests passed with disposable PostgreSQL. See [API tests](../codex/05-testing.md#api-tests) for results and remaining gaps.
 - [x] Run the web Vitest suite and check application and test TypeScript. Verified 13 tests with 92.32% line and 68.07% branch coverage. See [Web tests](../codex/05-testing.md#web-tests) for results and remaining paths.
+- [x] Verify action feedback and recovery in Edge at desktop and 375 px. See [Interaction feedback](../codex/05-testing.md#interaction-feedback) for coverage and remaining checks.
 - [ ] Run the remaining stage-wide lint checks. The standalone web lint command is pending.
 - [x] Keep browser smoke tests in `tests/web/automation`. Verified the repo’s quota command in Edge, Chrome for Testing, Firefox, and WebKit.
 - [x] Verify that identical inputs yield identical results without API keys in default and explicit mock mode.

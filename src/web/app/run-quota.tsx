@@ -7,6 +7,7 @@ type QuotaResponse = { limit: number; remaining: number; next_slot_in_seconds: n
 export function useRunQuota(apiUrl: string, enabled: boolean, token?: string) {
   const [quota, setQuota] = useState<RunQuota | null>(null);
   const [unavailable, setUnavailable] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const [revision, setRevision] = useState(0);
   const [now, setNow] = useState(0);
   const activeRequest = useRef<AbortController | null>(null);
@@ -15,6 +16,7 @@ export function useRunQuota(apiUrl: string, enabled: boolean, token?: string) {
   useEffect(() => {
     setQuota(null);
     setUnavailable(false);
+    setRetrying(false);
   }, [enabled, token]);
 
   useEffect(() => {
@@ -44,6 +46,7 @@ export function useRunQuota(apiUrl: string, enabled: boolean, token?: string) {
         if (!cancelled && activeRequest.current === controller) setUnavailable(true);
       } finally {
         clearTimeout(timeout);
+        if (!cancelled && activeRequest.current === controller) setRetrying(false);
       }
     }
     void load();
@@ -79,10 +82,17 @@ export function useRunQuota(apiUrl: string, enabled: boolean, token?: string) {
     setNow(checkedAt);
     setQuota((current) => ({ limit: current?.limit ?? 3, remaining: 0, nextAt: checkedAt + seconds * 1000 }));
     setUnavailable(false);
+    setRetrying(false);
+  }
+
+  function retry() {
+    if (retrying) return;
+    setRetrying(true);
+    refresh();
   }
 
   const seconds = nextAt == null ? null : Math.max(0, Math.ceil((nextAt - now) / 1000));
-  return { quota, unavailable, refresh, markExhausted, seconds };
+  return { quota, unavailable, refresh, retry, retrying, markExhausted, seconds };
 }
 
 function shortWait(seconds: number) {
@@ -91,11 +101,12 @@ function shortWait(seconds: number) {
   return minutes > 0 ? `${minutes} min ${remainder} sec` : `${remainder} sec`;
 }
 
-export function QuotaCard({ quota, seconds, unavailable, refresh }: {
+export function QuotaCard({ quota, seconds, unavailable, retry, retrying }: {
   quota: RunQuota | null;
   seconds: number | null;
   unavailable: boolean;
-  refresh: () => void;
+  retry: () => void;
+  retrying: boolean;
 }) {
   const empty = quota?.remaining === 0;
   return (
@@ -106,8 +117,9 @@ export function QuotaCard({ quota, seconds, unavailable, refresh }: {
         {quota && <span className="chip">{quota.remaining} of {quota.limit} left</span>}
       </div>
       {unavailable ? <div className="quota-retry">
-        <p>We couldn’t check your allowance.</p>
-        <button className="button secondary" type="button" onClick={refresh}>Check again</button>
+        <p role="status">{retrying ? "Checking your allowance…" : "We couldn’t check your allowance."}</p>
+        <button className="button secondary" type="button" onClick={retry} disabled={retrying}
+          data-pending={retrying}>Check again</button>
       </div> : empty ? <>
         <p role="status">{seconds === 0 ? "Checking for an available run…" : "A run will become available soon."}</p>
         {seconds !== null && seconds > 0 && <p className="quota-countdown">Next run in <strong role="timer">{shortWait(seconds)}</strong></p>}

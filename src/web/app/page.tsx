@@ -82,6 +82,8 @@ export default function Home() {
   const [reconnecting, setReconnecting] = useState(false);
   const loading = submitting || runId !== null;
   const [session, setSession] = useState<Session | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState(false);
   const [authReady, setAuthReady] = useState(!supabase);
   const accessToken = session?.access_token;
   const activeUser = useRef<string | null>(null);
@@ -92,15 +94,19 @@ export default function Home() {
   const canSubmit = Boolean(allowance.quota?.remaining) && !allowance.unavailable;
   const [history, setHistory] = useState<RunSummary[] | null>(null);
   const [historyError, setHistoryError] = useState(false);
+  const [retryingHistory, setRetryingHistory] = useState(false);
   const [historyRevision, setHistoryRevision] = useState(0);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [runTitle, setRunTitle] = useState("");
+  const [viewingSavedRun, setViewingSavedRun] = useState(false);
+  const simulationPending = loading && !viewingSavedRun;
+  const simulationLabel = submitting ? "Starting simulation…" : simulationPending
+    ? "Simulation in progress" : allowance.quota?.remaining === 0 ? "Waiting for next run" : "Run simulation";
 
   useEffect(() => {
     if (!canRun) return;
     const controller = new AbortController();
     async function loadHistory() {
-      setHistoryError(false);
       try {
         const response = await fetch(`${apiUrl}/runs?limit=8`, {
           headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
@@ -109,9 +115,14 @@ export default function Home() {
         });
         if (!response.ok) throw new Error("History unavailable");
         const { items }: { items: RunSummary[] } = await response.json();
-        if (!controller.signal.aborted) setHistory(items);
+        if (!controller.signal.aborted) {
+          setHistory(items);
+          setHistoryError(false);
+        }
       } catch {
         if (!controller.signal.aborted) setHistoryError(true);
+      } finally {
+        if (!controller.signal.aborted) setRetryingHistory(false);
       }
     }
     void loadHistory();
@@ -145,6 +156,9 @@ export default function Home() {
         setReconnecting(false);
         setHistory(null);
         setHistoryError(false);
+        setRetryingHistory(false);
+        setSignOutError(false);
+        setViewingSavedRun(false);
         setSelectedId(null);
         setRunTitle("");
         setPendingIdea(null);
@@ -222,7 +236,7 @@ export default function Home() {
 
   function submitIdea(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (loading || !canRun || !canSubmit) return;
+    if (loading || signingOut || !canRun || !canSubmit) return;
 
     const data = new FormData(event.currentTarget);
     const category = String(data.get("category") ?? "").trim();
@@ -239,10 +253,11 @@ export default function Home() {
   }
 
   async function startIdea(idea: Idea) {
-    if (loading || !canRun || !canSubmit) return;
+    if (loading || signingOut || !canRun || !canSubmit) return;
     const started = performance.now();
     log("info", "web.simulation.submit", "started");
     setSubmitting(true);
+    setViewingSavedRun(false);
     setSelectedId(null);
     setRunTitle(idea.name);
     setProgress(null);
@@ -329,8 +344,24 @@ export default function Home() {
     setResult(null);
     setError(null);
     setProgress(null);
+    setViewingSavedRun(true);
     setRunId(run.id);
     runHeading.current?.focus();
+  }
+
+  async function signOut() {
+    if (!supabase || signingOut || submitting) return;
+    const userId = activeUser.current;
+    setSigningOut(true);
+    setSignOutError(false);
+    try {
+      const { error: authError } = await supabase.auth.signOut();
+      if (authError) throw authError;
+    } catch {
+      if (activeUser.current === userId) setSignOutError(true);
+    } finally {
+      setSigningOut(false);
+    }
   }
 
   return (
@@ -344,8 +375,14 @@ export default function Home() {
             {session && (
               <>
                 <span className="email" title={session.user.email}>{session.user.email}</span>
-                <button className="button secondary sign-out" type="button" disabled={submitting}
-                  onClick={() => { void supabase?.auth.signOut(); }}><LogOut size={15} /> Sign out</button>
+                <button className="button secondary sign-out" type="button" disabled={submitting || signingOut}
+                  data-pending={signingOut} onClick={() => { void signOut(); }}>
+                  <LogOut size={15} aria-hidden="true" />
+                  <span className="sign-out-label">
+                    <span aria-hidden={signingOut}>Sign out</span>
+                    <span aria-hidden={!signingOut}>Signing out…</span>
+                  </span>
+                </button>
               </>
             )}
             <span className={`service-status ${status}`} tabIndex={0}>
@@ -354,6 +391,9 @@ export default function Home() {
               <span className="status-tooltip" aria-hidden="true">{serviceStatus[status]}</span>
             </span>
           </div>
+        </div>
+        <div className={signOutError ? "account-feedback has-error" : "account-feedback"} role="status">
+          {signingOut ? <span className="sr-only">Signing out…</span> : signOutError ? "Couldn’t sign out. Try again." : null}
         </div>
       </header>
       <main id="workspace" tabIndex={-1}>
@@ -385,8 +425,9 @@ export default function Home() {
                       <input name="price_inr" inputMode="decimal" placeholder="1799.00" required /></span></label>
                     <label><span>Category <span className="muted">(optional)</span></span>
                       <input name="category" placeholder="Auto-detect from your idea" maxLength={500} /></label>
-                    <button className="button primary run-button" type="submit" disabled={!canSubmit} aria-describedby="run-allowance">
-                      <Play size={16} />{loading ? "Simulation in progress" : allowance.quota?.remaining === 0 ? "Waiting for next run" : "Run simulation"}<ArrowRight size={17} />
+                    <button className="button primary run-button" type="submit" disabled={!canSubmit || signingOut}
+                      data-pending={simulationPending} aria-describedby="run-allowance">
+                      <Play size={16} />{simulationLabel}<ArrowRight size={17} />
                     </button>
                   </fieldset>
                 </form>
@@ -401,8 +442,14 @@ export default function Home() {
                 <div className="section-heading"><span className="icon-tile"><History size={18} /></span>
                   <div><h2 id="history-heading">Run history</h2><p>Your eight most recent simulations.</p></div>
                 </div>
-                {historyError ? <button className="button secondary" onClick={() => setHistoryRevision((revision) => revision + 1)}>
-                  Retry loading history</button> : !history ? <p className="muted" role="status">Loading history…</p>
+                {historyError ? <div className="history-retry">
+                  <p className="muted" role="status">{retryingHistory ? "Loading history…" : "Couldn’t load your run history."}</p>
+                  <button className="button secondary" type="button" disabled={retryingHistory} data-pending={retryingHistory}
+                    onClick={() => {
+                      setRetryingHistory(true);
+                      setHistoryRevision((revision) => revision + 1);
+                    }}>Retry loading history</button>
+                </div> : !history ? <p className="muted" role="status">Loading history…</p>
                   : history.length === 0 ? <p className="muted history-empty">Your runs will appear here.</p>
                   : <ul className="history-list">{history.map((run) => (
                     <li key={run.id}><button type="button" className="history-row" disabled={loading}
@@ -428,7 +475,7 @@ export default function Home() {
             {(loading || error) && <div className="run-feedback">
               {loading && <div className="card loading-card" role="status">
                 <p><Clock3 size={17} />{reconnecting ? "Reconnecting to your run…" : submitting
-                  ? "Submitting your idea…" : "Your panel is working on the report…"}</p>
+                  ? "Submitting your idea…" : viewingSavedRun && !progress ? "Opening saved run…" : "Your panel is working on the report…"}</p>
                 <div className="skeleton" aria-hidden="true" /><div className="skeleton short" aria-hidden="true" />
               </div>}
               {error && <div className="card error-card" role="alert">

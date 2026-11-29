@@ -3,12 +3,47 @@ import { type ComponentProps, useEffect } from "react";
 import { expect, it, vi } from "vitest";
 import { EmailLogin } from "../../src/web/app/auth";
 
+let deferChallengeScript = false;
+let notifyChallengeReady: (() => void) | undefined;
+
 vi.mock("next/script", () => ({
   default: function ChallengeScript({ onReady }: { onReady: () => void }) {
-    useEffect(onReady, []);
+    useEffect(() => {
+      if (!deferChallengeScript) {
+        onReady();
+        return;
+      }
+      notifyChallengeReady = onReady;
+      return () => { notifyChallengeReady = undefined; };
+    }, []);
     return null;
   },
 }));
+
+it("mounts the attached challenge after a delayed script becomes ready", () => {
+  deferChallengeScript = true;
+  try {
+    const client = { auth: {} } as ComponentProps<typeof EmailLogin>["client"];
+    vi.stubGlobal("turnstile", undefined);
+    render(<EmailLogin client={client} />);
+    const send = screen.getByRole("button", { name: "Send code" });
+    expect(send).toHaveProperty("disabled", true);
+
+    const renderWidget = vi.fn((element: HTMLElement, _options: ChallengeOptions) => {
+      expect(element.isConnected).toBe(true);
+      return "widget-1";
+    });
+    vi.stubGlobal("turnstile", { render: renderWidget, remove: vi.fn() });
+    expect(notifyChallengeReady).toBeTypeOf("function");
+    act(() => notifyChallengeReady?.());
+    expect(renderWidget).toHaveBeenCalledTimes(1);
+    expect(send).toHaveProperty("disabled", true);
+    act(() => renderWidget.mock.calls[0][1].callback("challenge-token"));
+    expect(send).toHaveProperty("disabled", false);
+  } finally {
+    deferChallengeScript = false;
+  }
+});
 
 type ChallengeOptions = {
   callback: (token: string) => void;
