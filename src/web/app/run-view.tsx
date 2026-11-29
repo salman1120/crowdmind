@@ -122,7 +122,8 @@ export function Report({ result }: { result: Simulation }) {
             {citation && <div className="quote">
               <blockquote>{citation.quote}</blockquote>
               {citation.is_fixture ? <span className="chip">Demo fixture</span> :
-                <a href={citation.video_url} target="_blank" rel="noreferrer">Source video <span className="sr-only">for {name} (opens in a new tab)</span><ExternalLink size={13} /></a>}
+                /^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}$/.test(citation.video_url) &&
+                  <a href={citation.video_url} target="_blank" rel="noreferrer">Source video <span className="sr-only">for {name} (opens in a new tab)</span><ExternalLink size={13} /></a>}
             </div>}
           </article>
         ))}

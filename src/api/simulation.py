@@ -6,6 +6,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator, model_validator
 
+from .input_policy import contains_instruction_override
+
 RequiredText = Annotated[str, StringConstraints(strict=True, strip_whitespace=True, min_length=1, max_length=500)]
 CategoryText = Annotated[str, StringConstraints(strict=True, strip_whitespace=True, max_length=500)]
 Price = Annotated[str, StringConstraints(strict=True, pattern=r"^[0-9]{1,12}(\.[0-9]{1,2})?$")]
@@ -22,6 +24,13 @@ class IdeaInput(BaseModel):
     target_customer: RequiredText
     price_inr: Price
     category: CategoryText | None = None
+
+    @field_validator("name", "description", "target_customer", "category")
+    @classmethod
+    def reject_instruction_overrides(cls, value: str | None) -> str | None:
+        if value is not None and contains_instruction_override(value):
+            raise ValueError("Describe the product or customer without model instructions")
+        return value
 
     @field_validator("price_inr")
     @classmethod

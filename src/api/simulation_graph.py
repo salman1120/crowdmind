@@ -274,12 +274,12 @@ def run_simulation(
                 if source is None:
                     event(
                         logging.DEBUG, "reactions.citation", "failed", code="UNKNOWN_EVIDENCE_REF",
-                        customer_name=clean_text(customer.name)[:80], evidence_ref=customer.evidence_ref,
+                        evidence_ref=customer.evidence_ref,
                     )
                     raise InvalidCitationOutput()
             event(
                 logging.DEBUG, "reactions.citation", "bound",
-                customer_name=clean_text(customer.name)[:80], evidence_ref=source.ref,
+                evidence_ref=source.ref,
             )
             customers.append(bind_citation(customer, source))
         return {"customers": customers}

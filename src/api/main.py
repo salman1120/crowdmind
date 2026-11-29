@@ -2,7 +2,7 @@ import asyncio
 import logging
 import os
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 from time import monotonic
 from typing import Annotated, Literal
@@ -15,10 +15,13 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from groq import GroqError
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .auth import AuthFailure, require_user
 from .migrate import migrate
-from .rate_limit import RateLimitUnavailable, RunQuota, UpstashRateLimiter, UserRateLimited, get_rate_limiter
+from .rate_limit import (
+    ProviderBudgetExhausted, RateLimitUnavailable, RunQuota, UpstashRateLimiter, UserRateLimited, get_rate_limiter,
+)
 from .runs import AcceptedRun, RunDetail, RunStore, RunStoreUnavailable, RunSummary, get_store
 from .research import InsufficientEvidence, ResearchUnavailable
 from .research_providers import LiveResearch
@@ -35,6 +38,9 @@ if is_local_dev:
 
 
 configure_logging()
+MAX_SIMULATION_BODY_BYTES = 32 * 1024
+MAX_ACTIVE_SIMULATIONS = 5
+SIMULATION_TIMEOUT_SECONDS = 85
 
 
 @asynccontextmanager
@@ -49,6 +55,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     event(logging.INFO, "api.startup", "ready", started=started)
     tasks: set[asyncio.Task[None]] = set()
     app.state.simulations = tasks
+    app.state.simulation_slots = asyncio.BoundedSemaphore(MAX_ACTIVE_SIMULATIONS)
     try:
         yield
     finally:
@@ -64,15 +71,7 @@ def frontend_origins(origin: str, *, local_dev: bool) -> list[str]:
 
 
 app = FastAPI(title="Crowd Mind", lifespan=lifespan)
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=frontend_origins(
-        os.environ.get("FRONTEND_ORIGIN") or "http://localhost:3000",
-        local_dev=is_local_dev,
-    ),
-    allow_methods=["GET", "POST"],
-    allow_headers=["Authorization", "Content-Type"],
-)
+
 
 
 @app.middleware("http")
@@ -129,6 +128,51 @@ def error_response(
             "run_id": None,
         }},
     )
+
+
+class SimulationBodyLimit:
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["method"] != "POST" or scope["path"].rstrip("/") != "/simulate":
+            await self.app(scope, receive, send)
+            return
+        body: bytearray | None = bytearray()
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            chunk = message.get("body", b"")
+            if len(body) + len(chunk) > MAX_SIMULATION_BODY_BYTES:
+                response = error_response(413, "PAYLOAD_TOO_LARGE", "The simulation request is too large.")
+                await response(scope, receive, send)
+                return
+            body.extend(chunk)
+            if not message.get("more_body", False):
+                break
+
+        async def replay() -> Message:
+            nonlocal body
+            if body is None:
+                return await receive()
+            message: Message = {"type": "http.request", "body": bytes(body), "more_body": False}
+            body = None
+            return message
+
+        await self.app(scope, replay, send)
+
+
+app.add_middleware(SimulationBodyLimit)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=frontend_origins(
+        os.environ.get("FRONTEND_ORIGIN") or "http://localhost:3000",
+        local_dev=is_local_dev,
+    ),
+    allow_methods=["GET", "POST"],
+    allow_headers=["Authorization", "Content-Type"],
+)
 
 
 @app.exception_handler(AuthFailure)
@@ -195,11 +239,13 @@ async def complete_run(
             raise RunNoLongerActive()
 
     failure = ("RUN_INTERRUPTED", "The simulation was interrupted. Please try again.")
+    worker = asyncio.create_task(asyncio.to_thread(execute))
     try:
-        await asyncio.wait_for(asyncio.to_thread(execute), timeout=85)
+        await asyncio.wait_for(asyncio.shield(worker), timeout=SIMULATION_TIMEOUT_SECONDS)
         event(logging.INFO, "simulation", "succeeded", started=started)
         return
     except asyncio.CancelledError:
+        worker.cancel()
         event(logging.WARNING, previous_node or "simulation", "interrupted", started=started, code=failure[0])
         await persist_failure(store, user_id, run_id, *failure)
         raise
@@ -227,7 +273,13 @@ async def complete_run(
     except Exception:
         failure = ("INTERNAL_ERROR", "The simulation could not complete. Please try again.")
     event(logging.ERROR, previous_node or "simulation", "failed", started=started, code=failure[0])
-    await persist_failure(store, user_id, run_id, *failure)
+    try:
+        await persist_failure(store, user_id, run_id, *failure)
+    finally:
+        # Cancelling an await does not stop work already dispatched to a thread.
+        # Keep the admission slot until that work exits.
+        with suppress(Exception):
+            await asyncio.shield(worker)
 
 
 async def persist_failure(
@@ -254,19 +306,32 @@ async def simulate(
     if mode == "live" and not os.environ.get("GROQ_API_KEY"):
         return error_response(503, "LIVE_DISABLED", "Live simulation is not configured.")
 
+    slots = request.app.state.simulation_slots
+    if slots.locked():
+        return error_response(503, "CAPACITY_REACHED", "All simulation slots are busy. Try again shortly.", retryable=True)
+    await slots.acquire()
     started = monotonic()
     try:
-        run_id = await run_in_threadpool(store.enqueue, user_id, idea, limiter)
+        run_id = await run_in_threadpool(store.enqueue, user_id, idea, limiter, live=mode == "live")
+    except ProviderBudgetExhausted as exc:
+        slots.release()
+        return error_response(503, "PROVIDER_QUOTA", "Live simulation is at its shared limit. Try again later.",
+                              retry_after=exc.retry_after)
     except UserRateLimited as exc:
+        slots.release()
         return error_response(
             429, "USER_RATE_LIMIT", "You have used three runs in the past hour.",
             retry_after=exc.retry_after,
         )
     except RateLimitUnavailable:
+        slots.release()
         return error_response(
             503, "RATE_LIMIT_UNAVAILABLE", "Run admission is temporarily unavailable.",
             retryable=True,
         )
+    except BaseException:
+        slots.release()
+        raise
 
     tasks = request.app.state.simulations
     event(logging.INFO, "simulation.admission", "accepted", started=started, run_id=run_id)
@@ -276,7 +341,11 @@ async def simulate(
     finally:
         run_context.reset(token)
     tasks.add(task)
-    task.add_done_callback(tasks.discard)
+    def release_slot(finished: asyncio.Task[None]) -> None:
+        tasks.discard(finished)
+        slots.release()
+
+    task.add_done_callback(release_slot)
     response.headers["Location"] = f"/runs/{run_id}"
     return AcceptedRun(runId=run_id)
 

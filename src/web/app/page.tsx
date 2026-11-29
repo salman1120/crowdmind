@@ -88,6 +88,7 @@ export default function Home() {
   const [authReady, setAuthReady] = useState(!supabase);
   const accessToken = session?.access_token;
   const activeUser = useRef<string | null>(null);
+  const submission = useRef<AbortController | null>(null);
   const runHeading = useRef<HTMLHeadingElement>(null);
   const canRun = Boolean(session || localDemo);
   const allowance = useRunQuota(apiUrl, canRun, accessToken);
@@ -150,6 +151,9 @@ export default function Home() {
       const userId = current?.user.id ?? null;
       if (userId !== activeUser.current) {
         activeUser.current = userId;
+        submission.current?.abort();
+        submission.current = null;
+        setSubmitting(false);
         setResult(null);
         setError(null);
         setRunId(null);
@@ -254,7 +258,9 @@ export default function Home() {
   }
 
   async function startIdea(idea: Idea) {
-    if (loading || signingOut || !canRun || !canSubmit) return;
+    if (submission.current || loading || signingOut || !canRun || !canSubmit) return;
+    const controller = new AbortController();
+    submission.current = controller;
     const started = performance.now();
     log("info", "web.simulation.submit", "started");
     setSubmitting(true);
@@ -274,13 +280,15 @@ export default function Home() {
           ...(session ? { Authorization: `Bearer ${session.access_token}` } : {}),
         },
         body: JSON.stringify(idea),
-        signal: requestSignal(15000),
+        signal: requestSignal(15000, controller.signal),
       });
+      if (controller.signal.aborted) return;
       if (!response.ok) {
         log("warn", "web.simulation.submit", response.status, {
           started, code: response.status === 429 ? "USER_RATE_LIMIT" : "SUBMISSION_REJECTED",
         });
         const failure = await readError(response);
+        if (controller.signal.aborted) return;
         if (response.status === 429 && failure.code === "USER_RATE_LIMIT" && failure.retry_after_seconds) {
           allowance.markExhausted(failure.retry_after_seconds);
         } else setError(failure);
@@ -288,6 +296,7 @@ export default function Home() {
       }
 
       const accepted: { runId: string } = await response.json();
+      if (controller.signal.aborted) return;
       setProgress({ current_step: null, progress: 0 });
       log("info", "web.simulation.submit", "accepted", { runId: accepted.runId, started });
       setSelectedId(accepted.runId);
@@ -296,11 +305,15 @@ export default function Home() {
       setHistoryRevision((revision) => revision + 1);
       runHeading.current?.focus();
     } catch {
+      if (controller.signal.aborted) return;
       log("warn", "web.simulation.submit", "failed", { started, code: "SUBMISSION_UNCONFIRMED" });
       allowance.refresh();
       setError({ message: "Could not confirm submission. Check your run history before trying again." });
     } finally {
-      setSubmitting(false);
+      if (submission.current === controller) {
+        submission.current = null;
+        setSubmitting(false);
+      }
     }
   }
 
@@ -416,7 +429,7 @@ export default function Home() {
                   <div><h2 id="new-run-heading">New simulation</h2><p>Define the offer your panel will evaluate.</p></div>
                 </div>
                 <QuotaCard {...allowance} />
-                <form onSubmit={submitIdea} aria-busy={submitting}>
+                <form key={session?.user.id ?? "demo"} onSubmit={submitIdea} aria-busy={submitting}>
                   <fieldset disabled={loading}>
                     <label>Idea name<input name="name" placeholder="Lunchbox Club" required maxLength={500} /></label>
                     <label>Description<textarea name="description" placeholder="A weekday lunch subscription for office teams"

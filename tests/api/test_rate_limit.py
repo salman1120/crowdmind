@@ -53,3 +53,28 @@ def test_redis_outage_rejects_new_runs(
         assert response.status_code == 503
         assert response.json()["error"]["code"] == "RATE_LIMIT_UNAVAILABLE"
         assert client.get("/runs").json() == {"items": []}
+
+
+def test_live_provider_budget_rejects_before_charging_user(
+    monkeypatch: pytest.MonkeyPatch, mock_identity: None,
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from src.api.main import app
+    from tests.api.local_mock import LocalRateLimiter
+    from tests.api.test_simulate import IDEA
+
+    class ExhaustedBudget(LocalRateLimiter):
+        def reserve_live_run(self, run_id, now_ms):
+            raise rate_limit.ProviderBudgetExhausted(120)
+
+    monkeypatch.setenv("AI_MODE", "live")
+    monkeypatch.setenv("GROQ_API_KEY", "unused-test-key")
+    monkeypatch.setitem(app.dependency_overrides, rate_limit.get_rate_limiter, ExhaustedBudget)
+    with TestClient(app) as client:
+        response = client.post("/simulate", json=IDEA)
+        assert response.status_code == 503
+        assert response.headers["Retry-After"] == "120"
+        assert response.json()["error"]["code"] == "PROVIDER_QUOTA"
+        assert client.get("/runs/quota").json()["remaining"] == 3
+        assert client.get("/runs").json() == {"items": []}

@@ -72,7 +72,7 @@ class RunStore:
             return bool(require_row(row)["blocked"])
 
     @timed_step("storage.enqueue")
-    def enqueue(self, user_id: UUID, idea: IdeaInput, limiter: UpstashRateLimiter) -> UUID:
+    def enqueue(self, user_id: UUID, idea: IdeaInput, limiter: UpstashRateLimiter, *, live: bool = False) -> UUID:
         run_id = uuid4()
         with self.connection(user_id) as conn:
             conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 37))", (str(user_id),))
@@ -90,6 +90,8 @@ class RunStore:
                 ORDER BY admitted_at LIMIT %s
                 """, (user_id, now_ms, RUN_LIMIT)).fetchall()
             limiter.check(user_id, now_ms, [(row["run_id"], row["ms"]) for row in admissions])
+            if live:
+                limiter.reserve_live_run(run_id, now_ms)
             conn.execute("""
                 INSERT INTO private.runs
                     (id, user_id, idea_name, description, target_customer, price_inr,

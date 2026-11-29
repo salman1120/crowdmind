@@ -8,6 +8,7 @@ from html import unescape
 from html.parser import HTMLParser
 from typing import Protocol
 
+from .input_policy import contains_instruction_override
 from .simulation import IdeaInput
 
 MAX_COMMENT_BYTES = 240
@@ -24,6 +25,10 @@ OFFER_SIGNALS = (
     "taste", "delivery", "time", "support", "subscription", "trust",
 )
 EMAIL = re.compile(r"[\w.+%-]+@[\w.-]+\.[\w]{2,}", re.IGNORECASE)
+OBFUSCATED_EMAIL = re.compile(
+    r"[\w.+%-]+\s*(?:@|\[at\]|\(at\))\s*[\w-]+"
+    r"(?:\s*(?:\.|\[dot\]|\(dot\))\s*[\w-]+)+", re.IGNORECASE,
+)
 PHONE = re.compile(r"(?<!\w)(?:\+?\d[\s().-]*){7,15}\d?(?!\w)")
 URL = re.compile(r"(?:https?://|www\.)[^\s]+", re.IGNORECASE)
 
@@ -67,12 +72,15 @@ def clean_text(raw: str) -> str:
     text = "".join(char for char in text if unicodedata.category(char) != "Cf")
     text = URL.sub("[link removed]", text)
     text = EMAIL.sub("[email removed]", text)
+    text = OBFUSCATED_EMAIL.sub("[email removed]", text)
     text = PHONE.sub("[phone removed] ", text)
     return " ".join(text.split())
 
 
 def clean_comment(raw: str) -> str:
     text = clean_text(raw)
+    if contains_instruction_override(text):
+        return ""
     content = re.sub(r"\[(?:link|email|phone) removed\]", "", text)
     words = re.findall(r"[^\W_]+", content)
     symbols = sum(unicodedata.category(char) in {"So", "Sk"} for char in content)

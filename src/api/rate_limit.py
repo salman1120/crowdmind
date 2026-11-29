@@ -11,6 +11,8 @@ from .telemetry import timed_step
 
 RUN_LIMIT = 3
 WINDOW_MS = 3_600_000
+LIVE_RUN_LIMIT = 20
+LIVE_WINDOW_MS = 24 * WINDOW_MS
 
 
 class RunQuota(BaseModel):
@@ -42,6 +44,18 @@ if redis.call('ZCARD', KEYS[1]) < {RUN_LIMIT} then return 0 end
 return math.max(1, math.ceil((tonumber(oldest[2]) + {WINDOW_MS} - now) / 1000))
 """
 
+RESERVE_LIVE_RUN = f"""
+local now = tonumber(ARGV[1])
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - {LIVE_WINDOW_MS})
+if redis.call('ZCARD', KEYS[1]) >= {LIVE_RUN_LIMIT} then
+    local oldest = redis.call('ZRANGE', KEYS[1], 0, 0, 'WITHSCORES')
+    return math.max(1, math.ceil((tonumber(oldest[2]) + {LIVE_WINDOW_MS} - now) / 1000))
+end
+redis.call('ZADD', KEYS[1], now, ARGV[2])
+redis.call('PEXPIRE', KEYS[1], {LIVE_WINDOW_MS})
+return 0
+"""
+
 
 class RateLimitUnavailable(Exception):
     pass
@@ -50,6 +64,10 @@ class RateLimitUnavailable(Exception):
 class UserRateLimited(Exception):
     def __init__(self, retry_after: int) -> None:
         self.retry_after = retry_after
+
+
+class ProviderBudgetExhausted(UserRateLimited):
+    pass
 
 
 class UpstashRateLimiter:
@@ -63,6 +81,23 @@ class UpstashRateLimiter:
         command = ["EVAL", CHECK_WINDOW, 1, f"crowdmind:admissions:{user_key}", now_ms]
         for run_id, admitted_ms in admissions:
             command.extend((str(run_id), admitted_ms))
+        retry_after = self.eval_command(url, token, command, WINDOW_MS // 1000)
+        if retry_after:
+            raise UserRateLimited(retry_after)
+
+    @timed_step("provider.upstash.live_budget")
+    def reserve_live_run(self, run_id: UUID, now_ms: int) -> None:
+        url = os.environ.get("UPSTASH_REDIS_REST_URL", "").rstrip("/")
+        token = os.environ.get("UPSTASH_REDIS_REST_TOKEN", "")
+        if not url.startswith("https://") or not token:
+            raise RateLimitUnavailable()
+        command = ["EVAL", RESERVE_LIVE_RUN, 1, "crowdmind:live-run-budget:v1", now_ms, str(run_id)]
+        retry_after = self.eval_command(url, token, command, LIVE_WINDOW_MS // 1000)
+        if retry_after:
+            raise ProviderBudgetExhausted(retry_after)
+
+    @staticmethod
+    def eval_command(url: str, token: str, command: list[str | int], max_wait: int) -> int:
         request = Request(
             url,
             data=json.dumps(command).encode(),
@@ -73,10 +108,9 @@ class UpstashRateLimiter:
                 retry_after = json.load(response)["result"]
         except (OSError, ValueError, KeyError, TypeError):
             raise RateLimitUnavailable() from None
-        if type(retry_after) is not int or not 0 <= retry_after <= 3600:
+        if type(retry_after) is not int or not 0 <= retry_after <= max_wait:
             raise RateLimitUnavailable()
-        if retry_after:
-            raise UserRateLimited(retry_after)
+        return retry_after
 
 
 def get_rate_limiter() -> UpstashRateLimiter:
