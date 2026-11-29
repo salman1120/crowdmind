@@ -1,6 +1,8 @@
 import { Clock3, Gauge } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { PendingButton } from "./pending-button";
+
 type RunQuota = { limit: number; remaining: number; nextAt: number | null };
 type QuotaResponse = { limit: number; remaining: number; next_slot_in_seconds: number | null };
 
@@ -118,8 +120,7 @@ export function QuotaCard({ quota, seconds, unavailable, retry, retrying }: {
       </div>
       {unavailable ? <div className="quota-retry">
         <p role="status">{retrying ? "Checking your allowance…" : "We couldn’t check your allowance."}</p>
-        <button className="button secondary" type="button" onClick={retry} disabled={retrying}
-          data-pending={retrying}>Check again</button>
+        <PendingButton pending={retrying} onClick={retry}>Check again</PendingButton>
       </div> : empty ? <>
         <p role="status">{seconds === 0 ? "Checking for an available run…" : "A run will become available soon."}</p>
         {seconds !== null && seconds > 0 && <p className="quota-countdown">Next run in <strong role="timer">{shortWait(seconds)}</strong></p>}

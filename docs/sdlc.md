@@ -60,7 +60,8 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 ## Stage 6 · Release and maintenance
 
 - [ ] Deploy the complete MVP to Vercel and Render on the free tiers by the end of day 5.
-- [ ] Complete code, security, and performance reviews and capture release evidence.
+- [x] Resolve the keyboard retry focus finding and verify it in Chrome, Edge, Firefox, and WebKit at desktop and mobile widths. The [code review](../codex/06-code-review.md) records blockers for the locked web test dependencies and the native Safari rerun.
+- [ ] Complete the remaining code, security, and performance reviews and capture release evidence.
 - [ ] Smoke-test the deployed mock flow and document the deployment URLs and known limits.
 - [ ] Record post-release feedback and follow-up work.
 

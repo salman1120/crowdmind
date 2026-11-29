@@ -6,6 +6,7 @@ import { LastRunDialog, QuotaCard, useRunQuota } from "./run-quota";
 import type { Session } from "@supabase/supabase-js";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { EmailLogin, localDemo, supabase } from "./auth";
+import { PendingButton } from "./pending-button";
 import { log } from "./telemetry";
 
 type Idea = { name: string; description: string; price_inr: string; target_customer: string; category?: string };
@@ -375,14 +376,14 @@ export default function Home() {
             {session && (
               <>
                 <span className="email" title={session.user.email}>{session.user.email}</span>
-                <button className="button secondary sign-out" type="button" disabled={submitting || signingOut}
-                  data-pending={signingOut} onClick={() => { void signOut(); }}>
+                <PendingButton className="button secondary sign-out" disabled={submitting}
+                  pending={signingOut} onClick={() => { void signOut(); }}>
                   <LogOut size={15} aria-hidden="true" />
                   <span className="sign-out-label">
                     <span aria-hidden={signingOut}>Sign out</span>
                     <span aria-hidden={!signingOut}>Signing out…</span>
                   </span>
-                </button>
+                </PendingButton>
               </>
             )}
             <span className={`service-status ${status}`} tabIndex={0}>
@@ -444,11 +445,11 @@ export default function Home() {
                 </div>
                 {historyError ? <div className="history-retry">
                   <p className="muted" role="status">{retryingHistory ? "Loading history…" : "Couldn’t load your run history."}</p>
-                  <button className="button secondary" type="button" disabled={retryingHistory} data-pending={retryingHistory}
+                  <PendingButton pending={retryingHistory}
                     onClick={() => {
                       setRetryingHistory(true);
                       setHistoryRevision((revision) => revision + 1);
-                    }}>Retry loading history</button>
+                    }}>Retry loading history</PendingButton>
                 </div> : !history ? <p className="muted" role="status">Loading history…</p>
                   : history.length === 0 ? <p className="muted history-empty">Your runs will appear here.</p>
                   : <ul className="history-list">{history.map((run) => (
