@@ -24,4 +24,5 @@
 | 28 | 2026-11-28 | Verification | Retry the native Safari quota smoke test | Not available | Not available | Diagnose native browser session startup after automation was enabled | Not available | No | No |
 | 29 | 2026-11-28 | Verification | Keep browser automation in the repository | Not available | Not available | Make the browser smoke tests reproducible with pinned tooling and documented commands | Not available | Yes | No |
 | 30 | 2026-11-28 | Verification | Record native Safari 27.2 smoke test results | Not available | Not available | Update the setup instructions and verification checklist from the owner’s test output | Not available | Yes | No |
-| 31 | 2026-11-28 | Verification | Add risk-based Vitest coverage for the web app | GPT-6 | Not available | Review browser checks and verify frontend state transitions with controlled requests and timers | Not available | Yes | No |
+| 31 | 2026-11-28 | Verification | Measure API coverage and test five risky paths | GPT-6.2 Sol | Medium | Compare API coverage and verify concurrency, run expiry, and provider failures | Not available | Yes | No |
+| 32 | 2026-11-28 | Verification | Add risk-based Vitest coverage for the web app | GPT-6.2 Sol | Medium | Review browser checks and verify frontend state transitions with controlled requests and timers | Not available | Yes | No |
