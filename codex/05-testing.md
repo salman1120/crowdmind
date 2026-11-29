@@ -95,6 +95,15 @@ All 13 tests across three files passed. The web app and test TypeScript checks p
 
 Coverage includes all six TypeScript and TSX application modules under `src/web/app`, including the unexecuted root layout. The machine-readable report is generated at `coverage/coverage-summary.json`.
 
+### Mutation spot check
+
+On 2026-11-29, a Codex cloud verification task re-ran the suite on `main` at `adab91a`, with the same 13 passing tests and coverage. It then flipped `nextAt == null` to `nextAt != null` in `src/web/app/run-quota.tsx:64`. Two tests failed:
+
+- `run-quota.test.tsx`, "keeps the server-enforced cooldown when a stale quota response arrives": expected 1 second remaining, got 3.
+- `page.test.tsx`, "points to history and refreshes quota after losing the response without retrying the POST": expected 2 quota calls, got 4.
+
+After the comparison was restored, all 13 tests passed again. The API suite on the same commit returned 54 passed and 6 skipped. The skipped tests need a disposable PostgreSQL database.
+
 ### Open checks
 
 - An in-flight simulation POST can still apply its result after the active account changes. The account-switch tests cover history and poll responses.

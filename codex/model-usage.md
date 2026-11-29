@@ -26,3 +26,4 @@
 | 30 | 2026-11-28 | Verification | Record native Safari 27.2 smoke test results | Not available | Not available | Update the setup instructions and verification checklist from the owner’s test output | Not available | Yes | No |
 | 31 | 2026-11-28 | Verification | Measure API coverage and test five risky paths | GPT-6.2 Sol | Medium | Compare API coverage and verify concurrency, run expiry, and provider failures | Not available | Yes | No |
 | 32 | 2026-11-28 | Verification | Add risk-based Vitest coverage for the web app | GPT-6.2 Sol | Medium | Review browser checks and verify frontend state transitions with controlled requests and timers | Not available | Yes | No |
+| 33 | 2026-11-29 | Verification | Re-run web and API suites and mutation-check the quota cooldown | GPT-6.2 Sol | Medium | Confirm coverage on main and that a flipped comparison fails the tests | Not available | Yes | No |
