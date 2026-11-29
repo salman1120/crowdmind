@@ -1,5 +1,7 @@
 # Stage 6 code review
 
+I ran `/review` in the Codex CLI (GPT-6.2 Sol, Medium) on commit `103b450`, which added the pending states and bug records. It returned one P2 finding. A follow-up turn fixed it, and the compatibility smoke test fix came up during verification. Evidence: [review start](screenshots/code-review-cli-start.png) · [findings](screenshots/code-review-cli-findings.png).
+
 | Finding | Severity | Fixed or rejected | Reason |
 | --- | --- | --- | --- |
 | Sign out and the history and allowance retry buttons lose keyboard focus when requests fail. | P2 | Fixed | Native disabling removed focus from the active button. The shared pending button keeps focus during the request, announces the unavailable state via `aria-disabled`, and guards activation until the request settles. A browser regression covers repeated activation while pending, retained focus after failure, and a successful keyboard retry for all three controls. |
