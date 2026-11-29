@@ -37,7 +37,8 @@ Run commands from the repository root. See [README.md](README.md#run-locally) fo
 | Run the API test | `python -m pytest tests/api` |
 | Build the web app and check TypeScript | `(cd src/web && npm run build)` |
 | Run browser smoke tests | See [README.md](README.md#browser-automation). |
-| Standalone linting, web tests, and deploy | Pending their implementation milestones. |
+| Run web Vitest tests with coverage | `npm ci --prefix tests/web` and `npm --prefix tests/web run test:coverage` after installing the web dependencies. See [Web tests](codex/05-testing.md#web-tests). |
+| Standalone linting and deploy | Pending their implementation milestones. |
 
 ## Coding standards
 

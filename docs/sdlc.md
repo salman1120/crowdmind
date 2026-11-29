@@ -47,7 +47,8 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 ## Stage 5 · Verification
 
-- [ ] Run linting, type checks, and the web and API tests.
+- [x] Run the web Vitest suite and check application and test TypeScript. Verified 13 tests with 92.32% line and 68.07% branch coverage. See [Web tests](../codex/05-testing.md#web-tests) for results and remaining paths.
+- [ ] Run linting and the API verification suite. The standalone web lint command is pending.
 - [x] Keep browser smoke tests in `tests/web/automation`. Verified the repo’s quota command in Edge, Chrome for Testing, Firefox, and WebKit.
 - [ ] Verify that identical inputs yield identical results without API keys.
 
@@ -58,4 +59,4 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [ ] Smoke-test the deployed mock flow and document the deployment URLs and known limits.
 - [ ] Record post-release feedback and follow-up work.
 
-**Current status** · Architecture is documented. Provider prerequisites remain open. I1 health test and web build passed. The mock API simulation is verified. The web form is verified against the mock API. The standalone browser demo and live workflow are pending.
+**Current status** · Architecture is documented. Provider prerequisites remain open. I1 health test and web build passed. The mock API simulation is verified. The web form is verified against the mock API. Web Vitest and TypeScript checks passed. Next in Stage 5 is end-to-end keyless determinism verification. The standalone browser demo and live workflow are pending.
