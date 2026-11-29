@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "test:compat": "node browser-matrix.cjs",
-    "test:quota": "node quota-check.cjs"
+    "test:quota": "node quota-check.cjs",
+    "test:keyboard": "node keyboard-retry.cjs"
   },
   "devDependencies": {
     "playwright": "1.65.1"

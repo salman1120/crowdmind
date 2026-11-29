@@ -35,6 +35,7 @@ h2 { font-size: 1.09rem; letter-spacing: -.025em; }
 h3 { font-size: 1.02rem; letter-spacing: -.02em; }
 svg { flex: 0 0 auto; vertical-align: middle; }
 a { color: var(--accent-dark); text-underline-offset: .16em; }
+a:active { background: var(--accent-soft); text-decoration-thickness: .13em; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .skip-link { position: fixed; z-index: 4; top: var(--s2); left: var(--s2); padding: var(--s2) var(--s4); background: var(--surface); transform: translateY(-200%); }
@@ -86,8 +87,18 @@ textarea { resize: vertical; }
 .button.primary:hover:not(:disabled) { background: var(--accent-dark); }
 .button.secondary { color: var(--ink); background: var(--surface); border-color: var(--control-line); }
 .button.secondary:hover:not(:disabled), .history-row:hover:not(:disabled) { background: var(--accent-soft); }
+.button.primary:active:not(:disabled) { background: #352078; }
+.button.secondary:active:not(:disabled), .history-row:active:not(:disabled) { background: #e1d7ff; }
 .button:disabled, .history-row:disabled { opacity: .66; cursor: default; }
+.button[data-pending="true"] { cursor: progress; opacity: 1; }
+.button.primary[data-pending="true"] { background: var(--accent-dark); }
+.button.secondary[data-pending="true"] { background: var(--accent-soft); }
 .sign-out { flex: none; white-space: nowrap; }
+.sign-out-label { display: inline-grid; }
+.sign-out-label > span { grid-area: 1 / 1; }
+.sign-out-label > [aria-hidden="true"] { visibility: hidden; }
+.account-feedback { width: min(100% - 2rem, 82rem); margin-inline: auto; text-align: right; color: var(--danger); font-size: .85rem; }
+.account-feedback.has-error { padding-bottom: var(--s2); }
 .run-button { min-height: 3rem; margin-top: var(--s1); }
 .run-button svg:last-child { margin-left: auto; }
 .run-button svg:first-child { margin-right: var(--s1); }
@@ -96,6 +107,8 @@ textarea { resize: vertical; }
 .history-list li + li { border-top: 1px solid var(--line); }
 .history-row { width: 100%; color: var(--ink); background: transparent; border: 0; border-radius: var(--radius); text-align: left; display: flex; gap: var(--s2); justify-content: space-between; align-items: center; padding: .6rem .35rem; cursor: pointer; }
 .history-row[aria-pressed="true"] { background: var(--accent-soft); }
+.history-row[aria-pressed="true"]:disabled { cursor: progress; opacity: 1; }
+.history-retry { display: grid; gap: var(--s2); justify-items: start; }
 .history-row > span:first-child { min-width: 0; }
 .history-row strong, .history-row small { display: block; overflow-wrap: anywhere; }
 .history-row strong { font-size: .85rem; }

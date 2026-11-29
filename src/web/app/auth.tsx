@@ -107,11 +107,12 @@ export function EmailLogin({ client }: { client: SupabaseClient }) {
   }
 
   return (
-    <form className="card auth-card" onSubmit={submit} aria-busy={busy}>
+    <form className="card auth-card" onSubmit={submit}>
+      <p className="sr-only" role="status">{busy ? (step === "email" ? "Sending code…" : "Verifying code…") : ""}</p>
       {siteKey && <Script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit"
         onReady={() => setScriptReady(true)}
         onError={() => setError("Could not load the sign-in challenge. Reload to try again.")} />}
-      <fieldset disabled={busy}>
+      <fieldset disabled={busy} aria-busy={busy}>
         <legend>Sign in with email</legend>
         {step === "email" ? (
           <>
@@ -120,7 +121,9 @@ export function EmailLogin({ client }: { client: SupabaseClient }) {
                 onChange={(event) => setEmail(event.target.value)} />
             </label>
             {siteKey && <div ref={widget} />}
-            <button className="button primary" disabled={Boolean(siteKey && !captchaToken)}>Send code</button>
+            <button className="button primary" data-pending={busy} disabled={Boolean(siteKey && !captchaToken)}>
+              {busy ? "Sending code…" : "Send code"}
+            </button>
           </>
         ) : (
           <>
@@ -129,7 +132,9 @@ export function EmailLogin({ client }: { client: SupabaseClient }) {
               <input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}"
                 maxLength={6} required value={code} onChange={(event) => setCode(event.target.value)} />
             </label>
-            <button className="button primary">Verify code</button>
+            <button className="button primary" data-pending={busy}>
+              {busy ? "Verifying code…" : "Verify code"}
+            </button>
             <button className="button secondary" type="button" onClick={() => {
               setCode("");
               setError("");

@@ -37,6 +37,7 @@ python -m pytest tests/api
 ```
 
 See [AGENTS.md](AGENTS.md) for project conventions and [the SDLC checklist](docs/sdlc.md) for progress.
+See the [Codex Cloud workflow](codex/codex-workflow.md) for the parallel testing, PR, and review record.
 
 ## Logging in watch mode
 
@@ -175,3 +176,16 @@ run `python native-safari-quota.py` from the automation folder. If session
 startup times out after enabling **Allow remote automation** in Safari’s
 Developer Settings, the terminal enable step resolved that timeout on Safari
 27.2. This test uses Python’s standard library and the system Safari browser.
+
+For the keyboard failure-and-retry suite, stop the keyless Next.js server and
+start it with the settings below. Playwright intercepts the auth and API calls.
+
+```bash
+NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:8125 \
+  NEXT_PUBLIC_SUPABASE_ANON_KEY=local-test-key NEXT_PUBLIC_TURNSTILE_SITE_KEY= \
+  NEXT_PUBLIC_API_URL=http://127.0.0.1:8124 \
+  npm --prefix src/web run dev -- --hostname 127.0.0.1 --port 3124
+```
+
+From the repo root, run `npm --prefix tests/web/automation run test:keyboard`.
+The suite checks sign-out, history, and allowance at 1280 px and 375 px.

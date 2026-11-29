@@ -55,6 +55,9 @@ for (const [index, name] of names.entries()) {
     }
     if (index < 3) {
       await page.getByRole("button",{name:"Run simulation"}).click();
+      if (index === 2) {
+        await page.getByRole("dialog").getByRole("button",{name:"Run simulation"}).click();
+      }
     } else {
       await page.getByRole("button",{name:/Lunchbox Club.*Complete/}).first().click();
     }
