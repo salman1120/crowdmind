@@ -37,6 +37,7 @@ python -m pytest tests/api
 ```
 
 See [AGENTS.md](AGENTS.md) for project conventions and [the SDLC checklist](docs/sdlc.md) for progress.
+See the [Codex Cloud workflow](codex/codex-workflow.md) for the parallel testing, PR, and review record.
 
 ## Logging in watch mode
 

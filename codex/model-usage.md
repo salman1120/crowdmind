@@ -27,3 +27,4 @@
 | 31 | 2026-11-28 | Verification | Measure API coverage and test five risky paths | GPT-6.2 Sol | Medium | Compare API coverage and verify concurrency, run expiry, and provider failures | Not available | Yes | No |
 | 32 | 2026-11-28 | Verification | Add risk-based Vitest coverage for the web app | GPT-6.2 Sol | Medium | Review browser checks and verify frontend state transitions with controlled requests and timers | Not available | Yes | No |
 | 33 | 2026-11-29 | Verification | Re-run web and API suites and mutation-check the quota cooldown | GPT-6.2 Sol | Medium | Confirm coverage on main and that a flipped comparison fails the tests | Not available | Yes | No |
+| 34 | 2026-11-29 | Verification | Document the Codex Cloud workflow | GPT-6.2 Sol | Low | Check the screenshot, GitHub PRs, and local merge history | Not available | Yes | No |
