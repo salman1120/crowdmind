@@ -47,9 +47,10 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 ## Stage 5 · Verification
 
-- [ ] Run linting, type checks, and the web and API tests.
+- [x] Run the API suite and measure `src/api` coverage. All 60 tests passed with disposable PostgreSQL. See [API tests](../codex/05-testing.md#api-tests) for results and remaining gaps.
+- [ ] Run the remaining stage-wide linting, type checks, and web tests.
 - [x] Keep browser smoke tests in `tests/web/automation`. Verified the repo’s quota command in Edge, Chrome for Testing, Firefox, and WebKit.
-- [ ] Verify that identical inputs yield identical results without API keys.
+- [x] Verify that identical inputs yield identical results without API keys in default and explicit mock mode.
 
 ## Stage 6 · Release and maintenance
 

@@ -1,6 +1,8 @@
 import os
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from threading import Barrier
 from uuid import UUID, uuid4
 
 import jwt
@@ -9,11 +11,14 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 from jwt import PyJWKClient
+from jwt.exceptions import PyJWKClientConnectionError
 
 from src.api.main import app
 from src.api.migrate import migrate
-from src.api.runs import get_store
-from tests.api.local_mock import MemoryRunStore
+from src.api.runs import RunStore, get_store
+from src.api.simulation import IdeaInput
+from src.api.simulation_graph import mock_chat, run_simulation
+from tests.api.local_mock import LocalRateLimiter, MemoryRunStore
 from tests.api.test_simulate import wait_for_run
 
 ISSUER = "https://test-project.supabase.co/auth/v1"
@@ -68,6 +73,24 @@ def test_missing_token(auth_client: tuple[TestClient, LocalJWKS]) -> None:
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "AUTH_REQUIRED"
     assert client.get("/runs/quota").status_code == 401
+
+
+def test_signing_key_outage_returns_service_unavailable(
+    auth_client: tuple[TestClient, LocalJWKS], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, keys = auth_client
+
+    def unavailable() -> dict[str, object]:
+        raise PyJWKClientConnectionError("synthetic upstream connection detail")
+
+    monkeypatch.setattr(keys, "fetch_data", unavailable)
+    response = client.get("/runs", headers=keys.bearer_headers(uuid4()))
+
+    assert response.status_code == 503
+    assert response.headers["Cache-Control"] == "no-store"
+    assert "WWW-Authenticate" not in response.headers
+    assert response.json()["error"]["code"] == "NOT_READY"
+    assert "synthetic upstream connection detail" not in response.text
 
 
 @pytest.mark.parametrize("case", ["invalid", "expired", "audience", "issuer", "anonymous"])
@@ -125,3 +148,83 @@ def test_other_user_cannot_list_or_read_run(
     denied = client.get(f"/runs/{run_id}", headers=other)
     assert denied.status_code == 404
     assert denied.json()["error"]["code"] == "RUN_NOT_FOUND"
+
+
+@pytest.fixture
+def postgres_user(
+    monkeypatch: pytest.MonkeyPatch, auth_client: tuple[TestClient, LocalJWKS],
+) -> UUID:
+    dsn = os.environ.get("CROWDMIND_TEST_DATABASE_URL")
+    if not dsn:
+        pytest.skip("requires a disposable PostgreSQL database")
+    monkeypatch.setenv("DATABASE_URL", dsn)
+    monkeypatch.delitem(app.dependency_overrides, get_store)
+    migrate()
+    user_id = uuid4()
+    with psycopg.connect(dsn) as conn:
+        conn.execute("INSERT INTO auth.users (id) VALUES (%s)", (user_id,))
+    return user_id
+
+
+def test_concurrent_submissions_share_last_quota_slot(
+    auth_client: tuple[TestClient, LocalJWKS], postgres_user: UUID,
+) -> None:
+    client, keys = auth_client
+    headers = keys.bearer_headers(postgres_user)
+    store = RunStore()
+    idea = IdeaInput.model_validate(IDEA)
+    for _ in range(2):
+        store.enqueue(postgres_user, idea, LocalRateLimiter())
+
+    start = Barrier(2, timeout=5)
+
+    def submit() -> tuple[int, str | None, str | None]:
+        start.wait()
+        response = client.post("/simulate", json=IDEA, headers=headers)
+        return (
+            response.status_code,
+            response.headers.get("Retry-After"),
+            response.json().get("error", {}).get("code"),
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        first = workers.submit(submit)
+        second = workers.submit(submit)
+        accepted, denied = sorted((first.result(), second.result()), key=lambda result: result[0])
+
+    assert accepted == (202, None, None)
+    status, retry_after, code = denied
+    assert (status, code) == (429, "USER_RATE_LIMIT")
+    assert retry_after is not None and 1 <= int(retry_after) <= 3600
+    assert client.get("/runs/quota", headers=headers).json()["remaining"] == 0
+    assert len(client.get("/runs", headers=headers).json()["items"]) == 3
+
+
+def test_expired_run_rejects_late_progress_and_result(
+    auth_client: tuple[TestClient, LocalJWKS], postgres_user: UUID,
+) -> None:
+    client, keys = auth_client
+    headers = keys.bearer_headers(postgres_user)
+    store = RunStore()
+    idea = IdeaInput.model_validate(IDEA)
+    result = run_simulation(idea, mock_chat(idea))
+    run_id = store.enqueue(postgres_user, idea, LocalRateLimiter())
+    assert store.advance(postgres_user, run_id, "research", 0)
+
+    with psycopg.connect(os.environ["CROWDMIND_TEST_DATABASE_URL"]) as conn:
+        conn.execute(
+            "UPDATE private.runs SET deadline_at = clock_timestamp() - interval '1 second' WHERE id = %s",
+            (run_id,),
+        )
+
+    assert store.advance(postgres_user, run_id, "personas", 33) is False
+    assert store.finish(postgres_user, run_id, result) is False
+    response = client.get(f"/runs/{run_id}", headers=headers)
+    assert response.status_code == 200
+    failed = response.json()
+    assert (failed["status"], failed["failure_code"]) == ("failed", "RUN_INTERRUPTED")
+    assert failed["current_step"] == "research"
+    assert failed["result"] is None
+
+    assert store.finish(postgres_user, run_id, result) is False
+    assert client.get(f"/runs/{run_id}", headers=headers).json() == failed

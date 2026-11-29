@@ -1,7 +1,11 @@
+import json
 import logging
 from collections.abc import Callable
 from decimal import Decimal
+from io import BytesIO
+from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
+from urllib.request import Request
 from uuid import UUID, uuid4
 
 import pytest
@@ -73,10 +77,8 @@ class TestCategoryCache:
             del self.batches[category]
 
 
-def test_live_provider_flow_caps_youtube_and_filters_qdrant(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
-) -> None:
-    caplog.set_level(logging.DEBUG, logger="src.api")
+@pytest.fixture
+def research_provider_config(monkeypatch: pytest.MonkeyPatch) -> None:
     for key, value in {
         "YOUTUBE_API_KEY": "test-key",
         "CLOUDFLARE_ACCOUNT_ID": "test-account",
@@ -86,6 +88,12 @@ def test_live_provider_flow_caps_youtube_and_filters_qdrant(
     }.items():
         monkeypatch.setenv(key, value)
     monkeypatch.setattr(research_providers, "prepare_collection", lambda base, key: None)
+
+
+def test_live_provider_flow_caps_youtube_and_filters_qdrant(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, research_provider_config: None,
+) -> None:
+    caplog.set_level(logging.DEBUG, logger="src.api")
     run_id = uuid4()
     videos: list[str] = []
     point_ids: list[str] = []
@@ -158,6 +166,42 @@ def test_live_provider_flow_caps_youtube_and_filters_qdrant(
             warm.close()
     finally:
         research.close()
+
+
+def test_failed_vector_upsert_cleans_only_the_uncommitted_batch(
+    monkeypatch: pytest.MonkeyPatch, research_provider_config: None,
+) -> None:
+    run_id = uuid4()
+    cache = TestCategoryCache()
+    research = research_providers.LiveResearch(run_id, cache)
+    comment = Comment("c1", "Weekday tiffin meals cost too much.",
+                      "https://www.youtube.com/watch?v=Fixture0001")
+    monkeypatch.setattr(research_providers, "youtube_comments", lambda category, key: [comment])
+    monkeypatch.setattr(research, "embed", lambda texts: [[1.0] * research_providers.VECTOR_DIMENSIONS])
+    requests: list[tuple[str, str, dict]] = []
+
+    def qdrant(request: Request, timeout: int) -> BytesIO:
+        path = urlsplit(request.full_url).path.removeprefix(urlsplit(research.qdrant_base).path)
+        body = json.loads(request.data or b"")
+        requests.append((request.get_method(), path, body))
+        if path == "/points":
+            raise HTTPError(request.full_url, 503, "Unavailable", {}, BytesIO(b"{}"))
+        assert path == "/points/delete"
+        return BytesIO(b'{"result":{}}')
+
+    monkeypatch.setattr(research_providers, "urlopen", qdrant)
+    with pytest.raises(research_providers.ProviderHttpError) as error:
+        run_simulation(IDEA, mock_chat(IDEA), research=research)
+
+    assert error.value.status == 503
+    expired_delete, upsert, cleanup = requests
+    assert expired_delete[:2] == ("POST", "/points/delete")
+    assert upsert[:2] == ("PUT", "/points")
+    assert upsert[2]["points"][0]["payload"]["run_id"] == str(run_id)
+    assert cleanup == ("POST", "/points/delete", {
+        "filter": {"must": [{"key": "run_id", "match": {"value": str(run_id)}}]},
+    })
+    assert cache.batches == {}
 
 
 def test_model_infers_and_sanitizes_specific_category() -> None:
