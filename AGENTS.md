@@ -35,10 +35,11 @@ Run commands from the repository root. See [README.md](README.md#run-locally) fo
 | Run the web app locally | `(cd src/web && NEXT_PUBLIC_API_URL=http://localhost:8000 npm run dev)` |
 | Run the keyless mock locally | See the loopback-only launcher in [README.md](README.md#local-keyless-mock). |
 | Run the API test | `python -m pytest tests/api` |
+| Lint and typecheck the API | `python -m ruff check src/api tests/api` and `python -m mypy --explicit-package-bases src/api` |
 | Build the web app and check TypeScript | `(cd src/web && npm run build)` |
 | Run browser smoke tests | See [README.md](README.md#browser-automation). |
 | Run web Vitest tests with coverage | `npm ci --prefix tests/web` and `npm --prefix tests/web run test:coverage` after installing the web dependencies. See [Web tests](codex/05-testing.md#web-tests). |
-| Standalone linting and deploy | Pending their implementation milestones. |
+| Prepare a deployment | See [the deployment runbook](docs/deployment.md). |
 
 ## Coding standards
 

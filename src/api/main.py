@@ -138,7 +138,7 @@ class SimulationBodyLimit:
         if scope["type"] != "http" or scope["method"] != "POST" or scope["path"].rstrip("/") != "/simulate":
             await self.app(scope, receive, send)
             return
-        body: bytearray | None = bytearray()
+        body = bytearray()
         while True:
             message = await receive()
             if message["type"] == "http.disconnect":
@@ -152,12 +152,15 @@ class SimulationBodyLimit:
             if not message.get("more_body", False):
                 break
 
+        replayed = False
+
         async def replay() -> Message:
-            nonlocal body
-            if body is None:
+            nonlocal replayed
+            if replayed:
                 return await receive()
             message: Message = {"type": "http.request", "body": bytes(body), "more_body": False}
-            body = None
+            body.clear()
+            replayed = True
             return message
 
         await self.app(scope, replay, send)
@@ -262,7 +265,7 @@ async def complete_run(
     except InvalidPanelOutput:
         failure = ("MODEL_OUTPUT_INVALID", "The model returned an invalid panel.")
     except GroqError as exc:
-        provider_status = getattr(exc, "status_code", None)
+        provider_status = getattr(exc, "status_code", 0) or 0
         provider_code = {
             400: "GROQ_BAD_REQUEST", 401: "GROQ_AUTH_FAILED",
             403: "GROQ_FORBIDDEN", 404: "GROQ_MODEL_NOT_FOUND",

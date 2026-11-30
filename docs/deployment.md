@@ -1,0 +1,71 @@
+# Crowd Mind deployment
+
+Deploy the preview on Vercel Hobby and a single Render Free web service. Keep provider accounts on their free plans and confirm applicable usage, spending controls, and eligibility before enabling live traffic. Record the release SHA, GitHub Actions run, deployment URLs and smoke results in the [deployment evidence](../codex/07-deployment.md).
+
+## GitHub and the release gate
+
+1. Open a bootstrap PR that runs [CI](../.github/workflows/ci.yml). After GitHub has seen both check names, create a branch protection rule or ruleset for `main`. Require a pull request, require the **API checks** and **Web checks** statuses from GitHub Actions, and require the branch to be up to date before merging. Keep force pushes, deletion, and bypasses disabled where available. If the repository's plan does not support protection, enforce the same gate with a release owner and record the plan limitation. [GitHub protected branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)
+2. Before publishing, verify the **push** CI run on the exact SHA on `main`. Both jobs must succeed. A PR run is a merge gate, and the resulting `main` run is the release gate. With `gh` authenticated, `gh run list --workflow ci.yml --branch main --event push --commit <sha>` locates the run.
+3. In Render, link `main` and choose **After CI Checks Pass**. Keep auto-deploy **Off** during initial setup or if the integration cannot verify the correct commit. In that case use **Deploy a specific commit** only after verifying the SHA. [Render deploys](https://render.com/docs/deploys)
+4. Keep Vercel Git-triggered deployments disabled. The web project's [Vercel configuration](../src/web/vercel.json) disables them so a push cannot publish ahead of CI. After the Render API for the same SHA passes health checks, use the Vercel CLI from a clean checkout of that SHA linked to the correct project and run `vercel deploy --prod`. Confirm the project is pointed at `src/web` before building. Record the SHA and deployment URL in the evidence. [Vercel Git configuration](https://vercel.com/docs/project-configuration/git-configuration) · [Vercel deploy CLI](https://vercel.com/docs/cli/deploy)
+
+CI uses a disposable database, mock mode and no application deployment credentials. Restrict manual deploy and rollback permissions to the release owner.
+
+## Render API
+
+| Setting | Value |
+| --- | --- |
+| Runtime and instance | Python 3.12, one Free instance and one Uvicorn worker |
+| Root directory | Repository root so that `src.api.main` imports correctly |
+| Build command | `python -m pip install -r src/api/requirements.txt` |
+| Start command | `python -m uvicorn src.api.main:app --host 0.0.0.0 --port "$PORT" --no-access-log` |
+| Health check path | `/health` |
+
+Render's `PYTHON_VERSION` variable takes a full released version. Pin a current Python 3.12 patch in the service settings. Render supplies `PORT` and `RENDER`. [Render Python version](https://render.com/docs/python-version) · [Render health checks](https://render.com/docs/health-checks)
+
+| Variable | Purpose |
+| --- | --- |
+| `APP_ENV`, `FRONTEND_ORIGIN` | Use `production` and the exact HTTPS Vercel production origin, without a path or trailing slash. |
+| `AI_MODE` | Start with `mock`. Enable `live` only after the planned provider and data-use checks pass. |
+| `SUPABASE_URL`, `DATABASE_URL` | Supabase base URL and a server-only TLS database connection usable for migrations and application transactions. Use direct or session-mode connectivity. |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | REST endpoint and secret for run admission and category cache metadata. Hosted mock admission still uses the configured limiter. |
+| `GROQ_API_KEY`, `GROQ_MODEL` | Live inference credentials and optional model override. |
+| `YOUTUBE_API_KEY` | Live evidence search. Restrict the API key to the YouTube Data API. |
+| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | Live Workers AI embeddings configuration. |
+| `QDRANT_URL`, `QDRANT_API_KEY`, `QDRANT_COLLECTION` | Live vector search endpoint, secret, and optional collection override. |
+| `LOG_LEVEL`, `LOG_FILE` | Use `INFO` for hosted logs. Set `LOG_FILE` to empty to use stdout only. |
+
+Supply values through the provider dashboards. Use the Supabase email OTP template and configure its SMTP sender separately. The authenticated hosted mock still requires database, auth, and rate-limit setup. The [keyless loopback launcher](../README.md#local-keyless-mock) is for local testing.
+
+## Vercel web
+
+Use Vercel Hobby, the Next.js preset, Node.js 24 and `src/web` as the project root. Keep the default npm install and Next.js build based on the committed lockfile.
+
+| Variable | Purpose |
+| --- | --- |
+| `NEXT_PUBLIC_API_URL` | HTTPS Render API base URL. |
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase base URL and public browser key. Keep all database and provider secrets server-side. |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Optional public site key. Set it only when the allowed hostnames and Supabase challenge verification are configured. |
+| `NEXT_PUBLIC_LOG_LEVEL` | Optional browser log level. |
+
+Public values are built into the web bundle. Rebuild after changing them.
+
+## Health checks and smoke tests
+
+- Run `curl --fail-with-body --max-time 90 <render-url>/health` and verify HTTP 200 with `{"status":"ok"}`. The endpoint is a liveness check. Verify database, auth, and provider access through a signed-in run.
+- Open the Vercel URL in a fresh session, complete email OTP, submit a mock run, and verify progress, a labeled fixture report, history, and owner-only access. Confirm the service indicator and monitor the browser for CORS errors.
+- Before enabling live, verify source-use clearance and provider caps, then smoke-test the citations, debate, quota behavior, and cold and warm paths using approved inputs. Capture first response and terminal latency separately.
+- Record the checks against the deployed SHA. Capture only redacted logs and screenshots.
+
+## Free-tier sleep and monitoring
+
+Render can spin a free service down after 15 minutes without inbound traffic. The next request may take about a minute. A restart clears in-memory work and the query-vector cache. A run interrupted during restart can remain active-looking until its deadline, then reconcile as failed. Check history before retrying a submission whose response timed out. [Render free services](https://render.com/docs/free)
+
+Check `/health` before judging and record both cold and warm latency. If the release owner schedules temporary monitoring during the judging window, account for the effect on free instance hours and disable the schedule afterward. Monitor Render startup and `[CM]` logs, run failures and capacity errors, Vercel build errors, Supabase OTP and database usage, and the quotas for Groq, YouTube, Cloudflare, Qdrant, and Upstash. Review cold-start errors separately from warm failures. Never log tokens, secrets, input text, or private report data.
+
+## Rollback
+
+1. Pause Render auto-deploy and stop promoting Vercel builds. Record the failing SHA, active deployment IDs, error codes, and applied migrations.
+2. Select the previous known-green Vercel production deployment and restore it. Roll back Render using its deployment history or manually select the previous green SHA. Keep the web and API on compatible versions. [Vercel instant rollback](https://vercel.com/docs/deployments/instant-rollback) · [Render rollbacks](https://render.com/docs/rollbacks)
+3. Application rollback leaves committed Postgres migrations in place. Confirm schema compatibility before restoring older code. If an older version is incompatible, ship a forward fix through CI. Restore a database backup only as a separate recovery decision.
+4. Re-run health, OTP, and mock-run checks. Record the restored SHA and deployment IDs and resume releases after the remedial commit passes CI on `main`.

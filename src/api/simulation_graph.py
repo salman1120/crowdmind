@@ -6,14 +6,14 @@ from collections.abc import Callable
 from decimal import Decimal
 from operator import add
 from time import monotonic
-from typing import Annotated, Literal, NotRequired, TypedDict, TypeVar
+from typing import Annotated, Literal, NotRequired, TypedDict, TypeVar, cast
 
 from groq import BadRequestError
 from langchain_core.exceptions import OutputParserException
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_core.output_parsers import PydanticOutputParser
-from langchain_core.runnables import Runnable
+from langchain_core.runnables import Runnable, RunnableConfig
 from langchain_groq import ChatGroq
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send
@@ -67,8 +67,11 @@ class ReactionInput(TypedDict):
     source: Comment
 
 
-class SimulationState(TypedDict):
+class SimulationInput(TypedDict):
     idea: IdeaInput
+
+
+class SimulationState(SimulationInput):
     category: NotRequired[str]
     evidence: NotRequired[list[Comment]]
     summary: NotRequired[EvidenceSummary]
@@ -136,8 +139,11 @@ def live_model() -> ChatGroq:
 
 def live_structured(model: ChatGroq, schema: type[Model]) -> Runnable[Messages, Model]:
     if model.model_name in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}:
-        return model.with_structured_output(schema, method="json_schema")
-    return model.with_structured_output(schema)
+        structured = model.with_structured_output(schema, method="json_schema")
+    else:
+        structured = model.with_structured_output(schema)
+    # The provider overload does not preserve the supplied Pydantic type.
+    return cast(Runnable[Messages, Model], structured)
 
 
 def bind_citation(customer: CustomerDraft, source: Comment) -> Customer:
@@ -297,11 +303,12 @@ def run_simulation(
                     raise InsufficientEvidence()
                 source = pool[0]
             else:
-                source = evidence.get(customer.evidence_ref)
-                if source is None:
+                matched_source = evidence.get(customer.evidence_ref)
+                if matched_source is None:
                     event(logging.DEBUG, "reactions.citation", "failed", code="UNKNOWN_EVIDENCE_REF",
                           evidence_ref=customer.evidence_ref)
                     raise InvalidCitationOutput()
+                source = matched_source
             inputs.append({"position": position, "customer": customer, "source": source})
         return {"reaction_inputs": inputs, "reaction_started": started}
 
@@ -309,11 +316,11 @@ def run_simulation(
         return [Send("react_persona", reaction) for reaction in state["reaction_inputs"]]
 
     @timed_step("graph.reactions.persona")
-    def react_persona(reaction: ReactionInput) -> dict[str, list[tuple[int, Customer]]]:
-        source = reaction["source"]
+    def react_persona(state: ReactionInput) -> dict[str, list[tuple[int, Customer]]]:
+        source = state["source"]
         event(logging.DEBUG, "reactions.citation", "bound", evidence_ref=source.ref)
         return {"reactions_by_position": [
-            (reaction["position"], bind_citation(reaction["customer"], source)),
+            (state["position"], bind_citation(state["customer"], source)),
         ]}
 
     def collect_reactions(state: SimulationState) -> dict[str, list[Customer]]:
@@ -372,11 +379,11 @@ def run_simulation(
         progress("report", 95)
         return {"result": build_result(state["customers"], state["debate_rounds"], state.get("summary"))}
 
-    graph = StateGraph(SimulationState)
+    graph = StateGraph(SimulationState, input_schema=SimulationInput)
     graph.add_node("research", find_evidence)
     graph.add_node("personas", personas)
     graph.add_node("prepare_reactions", prepare_reactions)
-    graph.add_node("react_persona", react_persona)
+    graph.add_node("react_persona", react_persona, input_schema=ReactionInput)
     graph.add_node("collect_reactions", collect_reactions)
     graph.add_node("debate", debate)
     graph.add_node("report", report)
@@ -392,7 +399,9 @@ def run_simulation(
     status = "failed"
     try:
         with tracing_context(enabled=False):
-            result = graph.compile().invoke({"idea": idea}, config={"max_concurrency": 5})["result"]
+            initial: SimulationInput = {"idea": idea}
+            config: RunnableConfig = {"max_concurrency": 5}
+            result = graph.compile().invoke(initial, config=config)["result"]
         status = "succeeded"
         return result
     finally:

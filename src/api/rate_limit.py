@@ -78,7 +78,7 @@ class UpstashRateLimiter:
         if not url.startswith("https://") or not token:
             raise RateLimitUnavailable()
         user_key = hmac.new(token.encode(), user_id.bytes, hashlib.sha256).hexdigest()
-        command = ["EVAL", CHECK_WINDOW, 1, f"crowdmind:admissions:{user_key}", now_ms]
+        command: list[str | int] = ["EVAL", CHECK_WINDOW, 1, f"crowdmind:admissions:{user_key}", now_ms]
         for run_id, admitted_ms in admissions:
             command.extend((str(run_id), admitted_ms))
         retry_after = self.eval_command(url, token, command, WINDOW_MS // 1000)
@@ -91,7 +91,7 @@ class UpstashRateLimiter:
         token = os.environ.get("UPSTASH_REDIS_REST_TOKEN", "")
         if not url.startswith("https://") or not token:
             raise RateLimitUnavailable()
-        command = ["EVAL", RESERVE_LIVE_RUN, 1, "crowdmind:live-run-budget:v1", now_ms, str(run_id)]
+        command: list[str | int] = ["EVAL", RESERVE_LIVE_RUN, 1, "crowdmind:live-run-budget:v1", now_ms, str(run_id)]
         retry_after = self.eval_command(url, token, command, LIVE_WINDOW_MS // 1000)
         if retry_after:
             raise ProviderBudgetExhausted(retry_after)
