@@ -76,8 +76,10 @@ Use a Python `TypedDict` for graph state and strict Pydantic v2 models at graph 
 flowchart LR
     Start([Start]) --> R["research · fetch, clean, and index category comments"]
     R --> P["personas · generate five simulated customers"]
-    P --> I["reactions · retrieve per persona and verify citations"]
-    I --> D["debate · validated round and proposed offer"]
+    P --> I["reactions · prepare verified evidence"]
+    I --> J["Send · bind five citations in parallel"]
+    J --> K["join · restore panel order"]
+    K --> D["debate · validated round and proposed offer"]
     D -->|"Round one completed or a vote changed in round two"| D
     D -->|"Stable after round two or round three completed"| A["report · tally final votes and assemble"]
     A --> Done([Succeeded])
@@ -87,7 +89,7 @@ flowchart LR
 | --- | --- |
 | `research` | Resolve an explicit category or infer a sanitized two-to-five-word search phrase with the live model, which never includes the idea's own brand name. The same live call returns the Indian city named in the target customer or description, or null. When a city is named, search `<phrase> <city>` first. If that finds fewer than five relevant comments, fall back to the India-wide `<phrase>` search. Store an evidence summary in the result: search phrase used, city, whether the city search was used, video and comment counts, and how many evidence comments mention the city as a whole word in any case. The UI shows this as an honest evidence-scope label. Append `review price` to the category query and search for up to four YouTube videos with India and English relevance hints, and fetch up to 25 relevance-ordered top-level comments per video. Redact and deduplicate excerpts, embed with Cloudflare Workers AI, and index them in a shared Qdrant collection with batch, category and expiry filters. Reuse a fresh Postgres category batch via its Upstash TTL manifest on warm runs. |
 | `personas` | Batch five distinct persona drafts with candidate initial votes and reasons grounded in five different comments from the idea’s top retrieved evidence. Validate each reason’s evidence reference. |
-| `reactions` (initial) | Bind each persona to the idea-level evidence comment its reason was written from (`evidence_ref`). Copy that comment's exact text and video URL server-side as the citation, so the model never retypes quotes. Reject a missing, duplicate, or unknown evidence reference before freezing the votes. No second retrieval or citation model call is made. |
+| `reactions` (initial) | Bind each persona to the idea-level evidence comment its reason was written from (`evidence_ref`). Copy that comment's exact text and video URL server-side as the citation, so the model never retypes quotes. Reject a missing, duplicate, or unknown evidence reference before freezing the votes. Use LangGraph Send to bind each citation in a separate branch, then join in panel order. Live reactions require zero additional retrieval or model calls. |
 | `debate` | Batch each round with five brief turns, provisional votes on the original offer, objection labels, and one concrete revised offer. Use the compact, evidence-based initial reasons and the previous turns. Complete two valid rounds, and start a third only when an individual vote changed from round one to round two. The third round is the hard cap. Validate exactly one turn per persona and a concrete price or plan. |
 | `report` | Assemble locally from validated data. Use the last round's votes and offer, preserve the original reasons and verified citations, and count distinct personas per objection across rounds. Normalize the objection keys by whitespace and case, then sort by descending count and key. Compute each buy percentage as `100 × buy_count / 5` and the Wilson confidence range from final votes. |
 
@@ -97,7 +99,7 @@ The preview makes one model call for the search phrase and city, one for the per
 
 - On a cold category, search YouTube once and read up to four comment pages, each capped at 25 top-level comments. Redact and deduplicate excerpts, and drop short or emoji-heavy comments before embedding. Cloudflare Workers AI uses `@cf/baai/bge-small-en-v1.5` with mean pooling and 384 dimensions. Batch up to 20 excerpts at a time. [Workers AI embedding model](https://developers.cloudflare.com/workers-ai/models/bge-small-en-v1.5/)
 - Keep redacted excerpts and canonical video links in a private Postgres category cache. Upstash stores only a category-scoped batch ID with a TTL of up to 24 hours, or five minutes for an empty batch. On a missing or stale Redis pointer, confirm freshness in Postgres and republish the remaining TTL. A Postgres advisory lock coalesces concurrent refreshes for the same category. Publish the pointer only after Qdrant indexing and the Postgres transaction succeed.
-- Use one versioned Qdrant cosine collection. The indexing run's UUID identifies the shared batch. Every query filters by that batch UUID, exact category, and point expiry. Each new run still embeds a bounded query per persona and retrieves three candidates. It skips YouTube and corpus embedding on a warm hit. Hydrate the result IDs using the same Postgres source batch and reject out-of-set citations. [Qdrant filtering](https://qdrant.tech/documentation/search-design/vector-search-filtering/)
+- Use one versioned Qdrant cosine collection. The indexing run's UUID identifies the shared batch. Every query filters by that batch UUID, exact category, and point expiry. Live research retrieves idea-level evidence once per attempted category scope. A warm corpus skips YouTube and corpus embedding. Repeated exact query vectors are reused in a bounded per-process cache scoped to embedding namespace and category. Hydrate the result IDs using the same Postgres source batch and reject out-of-set citations. [Qdrant filtering](https://qdrant.tech/documentation/search-design/vector-search-filtering/)
 - A warm batch lasts up to 24 hours. Refresh transactions prune expired Postgres cache rows and expired Qdrant vectors. An interrupted unpublished index is cleaned up when possible, and a successful query that finds its points missing invalidates the corresponding cache batch. Saved reports age out by the original source expiry. A scheduled cleanup independent of API traffic remains a release check.
 - Mock uses synthetic category fixtures, deterministic fake embeddings, and an in-memory cosine search. The UI labels mock quotes as demo fixtures.
 
@@ -292,6 +294,8 @@ Terminal run failures include `INSUFFICIENT_EVIDENCE`, `CITATION_INVALID`, `MODE
 
 1. **Wake.** On live entry, poll `/readyz` and show “Waking up server” during Render start-up. Redirect to sign-in as needed. Use a 60-second readiness allowance and a retry action when exhausted. Once ready, start the separate warm run clock on admission. The dashboard demo can run throughout.
 2. **Admit.** Validate input and identity, then serialize requests for the same user with a per-user Postgres transaction lock. Under the lock, reconcile the Upstash rolling limit from committed admissions. If Redis is unavailable, return a retryable 503 without admitting a run. After the Redis check, take a short global Postgres admission lock, count queued and running rows with a future deadline, enforce five slots and provider budgets, and insert the run and admission in one transaction. Only committed admissions count, including runs subsequently deleted. Invalid requests and capacity rejections consume no user quota. [Upstash Lua scripts](https://upstash.com/docs/redis/sdks/ts/commands/scripts/eval)
+
+   The current single-process preview enforces the five slots in the API process and releases a slot only after the background worker exits. It atomically reserves up to 20 live runs per rolling 24 hours in shared Upstash before committing admission. A database rollback may leave a shared reservation until expiry. Multi-process admission and provider-specific reservations remain design work. The preview rejects simulation bodies over 32 KiB before JSON validation. See the [security review](security-review.md).
 3. **Execute.** Run one ASGI process on the Render free service. Dispatch a supervised async task after commit and return 202. Store a fixed deadline of 85 seconds after admission. The task records progress in Postgres and can continue after the browser disconnects. A process crash loses in-memory work and leaves the saved steps available. A run committed just before a crash is handled the same way.
 4. **Poll.** Poll detail about every two seconds until terminal status. Back off during network loss and resume polling the same run ID on reconnect. Disable repeated clicks while submission is pending. If the create response is lost before the client knows the run ID, show that it may have been accepted and direct the user to history before offering a fresh submission. Suppress automatic POST retries. A second explicit submission can create a separate run and count toward the hourly limit.
 5. **Finalize or recover.** Lock the parent run in each progress or final-write transaction. Write only if the row exists, is active, and is within its deadline. Finalize the report and status together. Delete cascades to artifacts, and in-flight work cannot recreate a deleted run. The supervisor marks known timeouts `RUN_TIMEOUT`. On restart, leave active rows until their fixed deadline, then reconcile unfinished rows as `RUN_INTERRUPTED` on startup, a periodic sweep, or the next admission or read. Expired rows stop holding capacity at their deadline. Preserve completed steps and offer an explicit retry or demo. Release unused budget reservations on terminal state or cleanup and keep the usage charge for calls already dispatched.
@@ -359,7 +363,35 @@ Published reference limits checked 27 November 2026. Account dashboards are the 
 
 **Five-run Groq sizing.** Five overlapping runs now require 20 calls with two rounds each, up to 25 when all need a third, and up to 30 with one regeneration per run. At the design target of 1,400 metered tokens per call, five calls in one phase consume up to 7,000 tokens. The phases can overlap within the same provider window. M19 must measure the four- and five-call paths against the configured account's rate limits and verify five overlapping runs under 90 seconds with realistic inputs. If this gate cannot be met at ₹0, record a release blocker and leave the demo available.
 
-## 7. STRIDE summary
+## 7. Performance
+
+| Metric | Before (`6e44f5c`) | After |
+| --- | ---: | ---: |
+| Research, serial p95 | 0.54 ms | 0.54 ms |
+| Personas, serial p95 | 0.61 ms | 0.53 ms |
+| Initial reactions, serial p95 | 0.70 ms | 1.46 ms |
+| Debate, serial p95, all rounds | 1.36 ms | 1.42 ms |
+| Report, serial p95 | 0.14 ms | 0.25 ms |
+| Graph end to end, serial p50 / p95 | 5.65 / 6.28 ms | 7.18 / 8.20 ms |
+| Graph end to end, five concurrent p50 / p95 | 5.63 / 11.55 ms | 23.88 / 40.13 ms |
+| Repeated identical query on a warm category, Cloudflare calls | 1 | 0 |
+| Simultaneous lookups of the same uncached query in one process | Up to 5 Cloudflare calls | 1 Cloudflare call across 5 callers in the test |
+| Live Groq attempts, planned | 4–5 plus at most 1 shared retry | Same. Reaction workers make zero calls. |
+| Groq tokens per run | No aggregate | Provider-reported input, output, and total tokens logged. Stub test observed 140 across two replies. |
+
+Local keyless graph benchmark using Python 3.13.18, 8 warmups, 40 serial samples and 40 samples across 8 waves of five. Node rows are progress-to-progress timings, so they include transitions. Graph totals include compilation and cleanup. No HTTP, Postgres, or external providers are timed in those rows. The cache rows use provider doubles. One cold 100-comment batch still takes five corpus embedding calls, plus one query embedding call. A repeated warm category and query skips both, while Qdrant still applies category, batch, and expiry filters.
+
+The reaction fan-out adds scheduling overhead to this CPU-light benchmark. It preserves panel order and the original verified citation for every persona. The measured improvement is fewer embedding requests for warm or overlapping searches. No hosted latency improvement is inferred from the mock numbers.
+
+Structured `[CM]` logs report graph-node durations, each debate round, and a per-run model usage summary even when graph execution fails. Model attempts include local fake calls and invalid-output retries. The Groq count excludes fake calls. Compare `llm_responses_with_usage` with `llm_calls` before interpreting token totals, especially after failed requests. Prompt JSON uses compact UTF-8 serialization. No prompt, quote, or reasoning text is logged.
+
+The shared Postgres, Upstash, and Qdrant corpus cache retains its existing freshness rules. The process-local query vector cache keeps up to 256 entries for one hour and coalesces simultaneous misses by exact query digest, category, and embedding namespace. A cold process rebuilds those query entries as needed. It still reads the authoritative corpus and queries Qdrant for current evidence.
+
+Five admitted keyless HTTP runs completed together locally and a sixth received `503 CAPACITY_REACHED`. The single-process limit stays at five, with three admissions per hour per user and a shared cap of 20 live admissions per rolling 24 hours. The deployed Render free-instance cold start, five-run p95, actual Groq token use, and provider rate-limit headroom remain unmeasured. Published limits are planning inputs. [Render free instances](https://render.com/docs/free) · [Groq rate limits](https://console.groq.com/docs/rate-limits)
+
+Reproduce the local timings with `python -m scripts.benchmark_simulation`. See the [benchmark evidence](../codex/06-code-review.md#performance).
+
+## 8. STRIDE summary
 
 | Threat | Control |
 | --- | --- |

@@ -205,3 +205,47 @@ def test_insufficient_evidence_is_saved_with_category_guidance(
     assert run["failure_code"] == "INSUFFICIENT_EVIDENCE"
     assert run["failure_message"] == "Not enough relevant comments. Try adding a category."
     assert run["result"] is None
+
+
+def test_persona_reactions_run_in_parallel_and_keep_panel_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    from threading import Barrier
+
+    from src.api import simulation_graph
+
+    baseline = run_simulation(IDEA, mock_chat(IDEA))
+    workers = Barrier(5)
+    original = simulation_graph.bind_citation
+
+    def overlap(customer, source):
+        workers.wait(timeout=3)
+        return original(customer, source)
+
+    monkeypatch.setattr(simulation_graph, "bind_citation", overlap)
+    assert run_simulation(IDEA, mock_chat(IDEA)) == baseline
+
+
+def test_logs_model_attempts_and_reported_groq_usage_including_retries(caplog: pytest.LogCaptureFixture) -> None:
+    from types import SimpleNamespace
+
+    from langchain_groq import ChatGroq
+
+    from src.api import simulation_graph
+
+    drafts = iter(('{"customers":[]}', mock_panel(Decimal(IDEA.price_inr)).model_dump_json()))
+
+    def create(**kwargs):
+        assert kwargs["messages"][0]["role"] == "system"
+        return {
+            "choices": [{"message": {"role": "assistant", "content": next(drafts)}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 40, "completion_tokens": 30, "total_tokens": 70},
+        }
+
+    caplog.set_level("INFO", logger="src.api")
+    model = ChatGroq(api_key="test", model="openai/gpt-oss-20b", client=SimpleNamespace(create=create))
+    result = run_simulation(IDEA, simulation_graph.live_structured(model, PersonaPanel))
+    assert result.buyPercent == 60
+    assert ("model_attempts=4 llm_calls=2 llm_responses_with_usage=2 "
+            "input_tokens=80 output_tokens=60 total_tokens=140") in caplog.text
+    for step in ("research", "personas", "reactions", "debate", "report"):
+        assert f"step=graph.{step} status=succeeded duration_ms=" in caplog.text
+    assert "Lunchbox Club" not in caplog.text

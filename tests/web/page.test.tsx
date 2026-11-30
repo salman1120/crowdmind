@@ -110,6 +110,28 @@ describe("account changes", () => {
     expect(screen.getByText("Your runs will appear here.")).toBeTruthy();
   });
 
+  it("ignores a successful submission response after the active account changes", async () => {
+    const previous = Promise.withResolvers<Response>();
+    const post = vi.fn((_request: RequestInit) => previous.promise);
+    const poll = vi.fn();
+    stubFetch((path, request) => {
+      if (path === "/simulate") return post(request);
+      if (path === `/runs/${runId}`) {
+        poll();
+        return Response.json(completeRun);
+      }
+    });
+    await renderWorkspace();
+    await submitIdea();
+    expect(post).toHaveBeenCalledOnce();
+    await changeSession(bob);
+    expect(post.mock.calls[0][0].signal?.aborted).toBe(true);
+    expect(screen.getByLabelText("Idea name")).toHaveProperty("value", "");
+    await act(async () => previous.resolve(Response.json({ runId }, { status: 202 })));
+    expect(poll).not.toHaveBeenCalled();
+    expect(screen.queryByRole("heading", { name: "Purchase intent" })).toBeNull();
+  });
+
   it("aborts and ignores delayed history and poll responses on account change", async () => {
     const oldHistory = Promise.withResolvers<Response>();
     const oldPoll = Promise.withResolvers<Response>();

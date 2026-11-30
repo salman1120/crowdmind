@@ -14,7 +14,8 @@ from urllib.request import Request, urlopen
 from uuid import UUID, uuid5
 
 from .category_cache import CategoryBatch, CategoryCache, PostgresCategoryCache
-from .research import TOP_K, Comment, InsufficientEvidence, ResearchUnavailable, clean_comment, clean_text
+from .query_embeddings import QueryEmbeddingCache
+from .research import TOP_K, Comment, InsufficientEvidence, ResearchUnavailable, clean_comment
 from .telemetry import event, timed_step
 
 YOUTUBE = "https://www.googleapis.com/youtube/v3"
@@ -25,6 +26,7 @@ COMMENTS_PER_VIDEO = 25
 EMBED_BATCH = 20
 MIN_COMMENT_SIMILARITY = 0.58
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
+QUERY_EMBEDDINGS = QueryEmbeddingCache()
 logger = logging.getLogger(__name__)
 
 
@@ -194,7 +196,7 @@ class LiveResearch:
         self.qdrant_base = f"{qdrant_url}/collections/{collection}"
         self.cloudflare_url = cloudflare_model_url(account)
         self.cache = cache if cache is not None else PostgresCategoryCache(
-            f"{self.qdrant_base}/{EMBEDDING_MODEL}/mean/review-price-v3"
+            f"{self.qdrant_base}/{EMBEDDING_MODEL}/mean/review-price-v4-redacted"
         )
         self.category = ""
         self.batch_id = run_id
@@ -249,10 +251,15 @@ class LiveResearch:
             {"key": "category", "match": {"value": self.category}},
             {"key": "expires_at", "range": {"gt": int(time())}},
         ]
+        vectors, embedded = QUERY_EMBEDDINGS.get(
+            self.cloudflare_url, self.category, queries, self.embed,
+        )
+        event(logging.DEBUG, "research.query_embeddings", "succeeded",
+              metrics={"queries": len(queries), "embedded": embedded})
         searches = [
             {"query": vector, "filter": {"must": restrictions}, "limit": limit,
              "with_payload": False, "with_vector": False}
-            for vector in self.embed(queries)
+            for vector in vectors
         ]
         try:
             response = self.qdrant("/points/query/batch", "POST", {"searches": searches})
@@ -265,7 +272,7 @@ class LiveResearch:
         if not isinstance(batches, list) or len(batches) != len(queries):
             raise ResearchUnavailable()
         matches = []
-        for persona_index, (query, batch) in enumerate(zip(queries, batches, strict=True), 1):
+        for persona_index, batch in enumerate(batches, 1):
             points = batch.get("points") if isinstance(batch, dict) else None
             if not isinstance(points, list):
                 raise ResearchUnavailable()
@@ -283,9 +290,8 @@ class LiveResearch:
                 if score >= MIN_COMMENT_SIMILARITY:
                     relevant.append(replace(self.comments[point_id], similarity=score))
             logger.debug(
-                "[CM] step=research.retrieve run_id=%s scope=%s persona_index=%d query=%s top_scores=%s passed=%d",
+                "[CM] step=research.retrieve run_id=%s scope=%s persona_index=%d top_scores=%s passed=%d",
                 self.run_id, "idea" if limit != TOP_K else "persona", persona_index,
-                json.dumps(clean_text(query)[:120] if limit != TOP_K else "[cleaned reason omitted]"),
                 scores[:TOP_K], len(relevant),
             )
             if not relevant:

@@ -24,7 +24,7 @@ class MemoryRunStore(RunStore):
     def is_disposable(self, user_id: UUID, email: str) -> bool:
         return False
 
-    def enqueue(self, user_id: UUID, idea: IdeaInput, limiter: UpstashRateLimiter) -> UUID:
+    def enqueue(self, user_id: UUID, idea: IdeaInput, limiter: UpstashRateLimiter, *, live: bool = False) -> UUID:
         with self.lock:
             rows = self.rows.setdefault(user_id, {})
             now = datetime.now(UTC)
@@ -37,6 +37,8 @@ class MemoryRunStore(RunStore):
                 id=uuid4(), idea_name=idea.name, status="queued", created_at=now,
                 expires_at=now + timedelta(days=30), idea=idea,
             )
+            if live:
+                limiter.reserve_live_run(run.id, int(now.timestamp() * 1000))
             rows[run.id] = run
             return run.id
 
