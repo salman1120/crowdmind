@@ -11,10 +11,16 @@ The first audience is early-stage founders, students, and product managers in In
 | Path | Purpose |
 | --- | --- |
 | `src/web/` | Next.js App Router frontend in TypeScript |
-| `src/api/` | Python 3.12 API with FastAPI, Pydantic v2, LangChain, LangGraph, and Groq for live LLM calls |
-| `tests/api/` | API tests |
-| `tests/web/` | Web tests |
-| `docs/` | Architecture, project decisions, and the SDLC checklist |
+| `src/api/` | Python 3.12 FastAPI service, LangGraph simulation, provider integration, and storage |
+| `src/api/migrations/` | Ordered SQL applied on API startup when a database URL is set |
+| `src/api/migrations_later/` | Staged migrations excluded from startup |
+| `tests/api/` | pytest suites, disposable Postgres integration cases, and the loopback mock launcher |
+| `tests/web/` | Vitest component and hook tests in a separate npm package |
+| `tests/web/automation/` | Playwright smoke tests and native Safari WebDriver checks |
+| `scripts/` | Simulation benchmarks and isolated provider smoke checks |
+| `.github/workflows/` | Pull request and main-branch checks |
+| `docs/` | Architecture, deployment runbook, security review, and SDLC checklist |
+| `codex/` | Stage evidence, model-usage log, and screenshots |
 
 The MVP uses Supabase for Auth and authoritative Postgres run state, Upstash Redis for per-user rate limiting and category cache TTLs, Cloudflare Workers AI for embeddings, and Qdrant Cloud for category-filtered semantic comment retrieval.
 
@@ -24,34 +30,37 @@ See [docs/architecture.md](docs/architecture.md) for service boundaries, the Lan
 
 ## Commands
 
-Run commands from the repository root. See [README.md](README.md#run-locally) for environment setup and [the API contract](docs/architecture.md#http-api) for health and future live endpoints.
+Run commands from the repository root. Python commands assume the Python 3.12 virtual environment is active. See [README.md](README.md#run-locally) for the five-command keyless setup and [the API contract](docs/architecture.md#http-api) for preview and target endpoints.
 
 | Task | Command |
 | --- | --- |
 | Create the Python environment | `python3.12 -m venv .venv` and `. .venv/bin/activate` |
 | Install API and test dependencies | `python -m pip install -r src/api/requirements-dev.txt` |
-| Install web dependencies | `(cd src/web && npm ci)` |
+| Install web dependencies | `npm ci --prefix src/web` |
 | Run the API locally | `FRONTEND_ORIGIN=http://localhost:3000 python -m uvicorn src.api.main:app --reload --no-access-log` |
-| Run the web app locally | `(cd src/web && NEXT_PUBLIC_API_URL=http://localhost:8000 npm run dev)` |
+| Run the web app locally | `NEXT_PUBLIC_API_URL=http://localhost:8000 npm --prefix src/web run dev` |
 | Run the keyless mock locally | See the loopback-only launcher in [README.md](README.md#local-keyless-mock). |
-| Run the API test | `python -m pytest tests/api` |
+| Run API tests | `AI_MODE=mock APP_ENV=test python -m pytest -q tests/api`. Set `CROWDMIND_TEST_DATABASE_URL` for the [disposable database cases](codex/05-testing.md#api-tests). |
 | Lint and typecheck the API | `python -m ruff check src/api tests/api` and `python -m mypy --explicit-package-bases src/api` |
-| Build the web app and check TypeScript | `(cd src/web && npm run build)` |
+| Typecheck the web app | `npm --prefix src/web exec -- tsc --noEmit -p src/web/tsconfig.json` |
+| Run web tests and typecheck them | `npm ci --prefix tests/web`, `npm --prefix tests/web run typecheck`, and `npm --prefix tests/web test` after installing app dependencies. |
+| Build the web app | `npm --prefix src/web run build` |
 | Run browser smoke tests | See [README.md](README.md#browser-automation). |
-| Run web Vitest tests with coverage | `npm ci --prefix tests/web` and `npm --prefix tests/web run test:coverage` after installing the web dependencies. See [Web tests](codex/05-testing.md#web-tests). |
+| Measure test coverage and graph performance | `npm --prefix tests/web run test:coverage` after test setup, or `python -m scripts.benchmark_simulation` for keyless graph timings. |
 | Prepare a deployment | See [the deployment runbook](docs/deployment.md). |
 
 ## Coding standards
 
-- Python uses Ruff and mypy. Add type hints and avoid bare `except` clauses.
-- TypeScript uses strict mode. Avoid `any`.
+- Python uses Ruff and mypy. Type public and provider-boundary functions, validate external payloads with Pydantic or explicit shape checks, and avoid bare `except` clauses.
+- TypeScript uses strict mode. Avoid `any`. Preserve keyboard focus through asynchronous retries and follow the established Playwright and native Safari verification paths.
 - Follow the [browser compatibility baseline](docs/architecture.md#browser-compatibility) for web changes.
-- Keep functions small and focused. Prefix application log lines with `[CM]`.
+- Keep functions small and focused. Prefix application log lines with `[CM]`. Keep idea text, source quotes, credentials, and tokens out of logs. Bind citations to retrieved evidence and tally votes server-side.
+- Keep new migrations ordered and transactional. Put each migration in its own file without an embedded `BEGIN` or `COMMIT` so the startup runner owns the transaction.
 
 ## Constraints
 
 - Deliver in five days. Use free tiers only and deploy the web app to Vercel and the API to Render.
-- Default to `AI_MODE=mock`. Mock mode must always work without API keys and return deterministic fake data.
+- Default to `AI_MODE=mock`. Preserve deterministic fake data and the keyless loopback demo. Authenticated mock runs still use the configured auth, database, and rate limiter.
 - Store secrets exclusively in environment variables. Never commit `.env` or local environment files. Keep only variable names in `.env.example`.
 
 ## Working rules for Codex
@@ -66,5 +75,5 @@ Run commands from the repository root. See [README.md](README.md#run-locally) fo
 
 - The current stage's acceptance criteria are met and the diff stays within the requested scope.
 - Relevant tests, linting, and type checks have been run where configured, with results or blockers recorded.
-- Changes affecting execution preserve deterministic, keyless mock mode. Release completion includes smoke-testing the deployed mock flow on Vercel and Render.
+- Changes affecting execution preserve deterministic, keyless mock mode. Release only a main commit whose API and web CI jobs passed, then smoke-test the deployed authenticated mock on Vercel and Render.
 - Affected docs and the SDLC checklist reflect the result, outstanding work, and next step.

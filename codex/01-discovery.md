@@ -1,6 +1,6 @@
 # 01 · Discovery
 
-**Status** · Stage 2 complete. Requirements recorded from the eight discovery answers.
+**Status** · Stage 2 complete. Requirements recorded from the eight discovery answers. See the [original discovery request](prompts.md#p02), the [question-count clarification](prompts.md#p03), and the [verbatim owner answers](prompts.md#p04).
 
 ## Decisions
 
@@ -31,4 +31,4 @@
 - Confirm the judging window, preflight procedure, and evidence to collect. The owner plans to add the uptime ping.
 - Keep payments, exports, offer comparisons, regional-language support, native mobile, fine-tuning, and non-YouTube sources out of scope. Defer Gemini and Langfuse until release gates pass.
 
-The acceptance criteria and release gates are in [MVP requirements](../docs/requirements.md). Stage status is tracked in the [SDLC checklist](../docs/sdlc.md).
+The acceptance criteria and release gates are in [MVP requirements](../docs/requirements.md). The initial requirements are tracked in [the foundation commit](https://github.com/salman1120/crowdmind/commit/a78454f). Stage status is tracked in the [SDLC checklist](../docs/sdlc.md).

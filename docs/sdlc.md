@@ -34,7 +34,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [x] Implement bounded YouTube research, run-filtered retrieval and per-customer citation validation. Verify the keyless mock and provider contracts with test doubles.
 - [ ] Enable disposable-domain blocking with the staged seed and Auth hook.
 - [ ] Verify OTP sign-in and persistence on the configured hosted project.
-- [ ] Build the standalone browser demo for the deployed release.
+- **Deferred for the hackathon.** Standalone public keyless demo, owner deletion, and scheduled retention cleanup. See the [scope decision](requirements.md#hackathon-scope-decision).
 - [x] Add shared category TTLs with Upstash and Postgres and verify warm reuse.
 - [x] Verify the real YouTube fetch and verify real Cloudflare, category-filtered Qdrant retrieval, Upstash TTL reuse, and Groq citation validation separately with synthetic excerpts.
 - [x] Verify five citations in one live run with cleared YouTube source data. The approved tiffin test saved five validated citations and verified the category TTL.
@@ -48,7 +48,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 ## Stage 5 · Verification
 
 - [x] Record citation grounding, Turnstile readiness, and loopback CORS fixes in the [bug write-up](../codex/05-testing.md#bugs-found-and-fixed).
-- [ ] Run the delayed Turnstile regression once the locked web test dependencies can be installed.
+- [x] Run the delayed Turnstile regression in the web suite. The locked dependencies blocked the local rerun. Vitest passed in [PR #25 CI](https://github.com/salman1120/crowdmind/actions/runs/46337128884).
 - [x] Record the [Codex Cloud workflow](../codex/codex-workflow.md), including the parallel tasks, PR evidence, and lessons learned.
 - [x] Run the API suite and measure `src/api` coverage. All 60 tests passed with disposable PostgreSQL. See [API tests](../codex/05-testing.md#api-tests) for results and remaining gaps.
 - [x] Run the web Vitest suite and check application and test TypeScript. Verified 13 tests with 92.32% line and 68.07% branch coverage. See [Web tests](../codex/05-testing.md#web-tests) for results and remaining paths.
@@ -61,7 +61,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 - [x] Complete the [repository security review](security-review.md) and add regressions for the high-severity fixes. Deployment controls and blocked test reruns remain tracked in the review.
 - [ ] Deploy the complete MVP to Vercel and Render on the free tiers by the end of day 5.
-- [x] Resolve the keyboard retry focus finding and verify it in Chrome, Edge, Firefox, and WebKit at desktop and mobile widths. The [code review](../codex/06-code-review.md) records blockers for the locked web test dependencies and the native Safari rerun.
+- [x] Resolve the keyboard retry focus finding and verify it in Chrome, Edge, Firefox, and WebKit at desktop and mobile widths. Mobile keyless run captured at 390 px with no horizontal scroll: [workspace](../codex/screenshots/mobile-workspace.png) · [report](../codex/screenshots/mobile-report.png). The [code review](../codex/06-code-review.md) records blockers for the locked web test dependencies and the native Safari rerun.
 - [ ] Complete the remaining code, security, and performance reviews and capture release evidence.
 - [x] Measure and instrument local graph performance, verify parallel reactions and category cache reuse, and exercise five overlapping mock runs. See the [performance evidence](../codex/06-code-review.md#performance).
 - [ ] Confirm hosted cold and warm throughput, Groq token usage, and quota headroom on the configured free tiers.
@@ -71,7 +71,10 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 ## Stage 7 · Deployment
 
 - [x] Add the pull-request and main-branch CI workflow and [deployment runbook](deployment.md).
-- [ ] Observe both GitHub Actions jobs passing and apply the branch protection and Render release gate.
+- [x] Observe both GitHub Actions jobs passing. Both passed on [PR #25](https://github.com/salman1120/crowdmind/pull/25) and [main at `79e03a4`](https://github.com/salman1120/crowdmind/actions/runs/46337337339). See the [screenshot](../codex/screenshots/ci-green-pr.png).
+- [x] Protect `main`: pull request required, **API checks** and **Web checks** required and up to date, no force pushes or deletions. Verified through the GitHub API on 2026-11-30. [Screenshot](../codex/screenshots/branch-protection-rule.png).
+- [ ] Turn on the Render release gate (deploy only after checks pass) and record it.
 - [ ] Release a green main commit and record the smoke checks in the [deployment evidence](../codex/07-deployment.md).
+- [x] Refresh the README and contributor commands against the current application, and verify the keyless demo screenshots and hosted landing URL.
 
 **Current status** · Architecture is documented. Provider prerequisites remain open. I1 health test and web build passed. The mock API simulation is verified. The web form is verified against the mock API. Web Vitest and TypeScript checks passed. The standalone browser demo and live workflow are pending.

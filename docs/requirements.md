@@ -60,6 +60,8 @@ As a founder, I want to describe my offer and price so the panel evaluates the i
 
 ### FR-02 · Run a public demo
 
+**Deferred for the hackathon.** Use the deterministic [keyless local mock](../README.md#local-keyless-mock) for this release. The original public-demo acceptance criteria below apply to a future release.
+
 As a judge or visitor, I want to try the full report without signing in.
 
 - **Given** a deployment with `AI_MODE=mock` or no mode configured and no API keys, **when** I submit the same valid input twice, **then** both runs produce the same report content with a visible demo label and no external dependency.
@@ -69,9 +71,9 @@ As a judge or visitor, I want to try the full report without signing in.
 
 As a founder, I want a private live run with a clear limit.
 
-- **Given** an anonymous visitor choosing live mode, **when** they submit their email with a valid Turnstile challenge and enter the six-digit code delivered to that address, **then** Supabase signs them in and the app allows access to live mode.
+- **Given** an anonymous visitor choosing live mode, **when** they submit their email and enter the six-digit code delivered to that address, **then** Supabase signs them in and the app allows access to live mode. Turnstile is required only when it is configured.
 - **Given** a requested code, **when** the visitor enters an incorrect or expired code, **then** the app rejects it, leaves them signed out, and offers a way to retry or request a new code.
-- **Given** an email domain on the disposable-domain list, **when** a visitor attempts to create an account, **then** the Auth hook blocks signup before the code is sent and the app asks for a non-disposable email address. If a verified account with a blocked domain calls a protected endpoint, the API returns HTTP 403 `DISPOSABLE_EMAIL` with the same guidance.
+- **Deferred signup-hook criterion.** **Given** an email domain on the disposable-domain list, **when** a visitor attempts to create an account, **then** the Auth hook blocks signup before the code is sent and the app asks for a non-disposable email address. If a verified account with a blocked domain calls a protected endpoint, the API returns HTTP 403 `DISPOSABLE_EMAIL` with the same guidance.
 - **Given** a signed-out user with saved history, **when** they verify a new code for the same email, **then** they sign in to the same account and see the same unexpired history.
 - **Given** a signed-in user with three admitted live runs in the past hour, **when** they attempt a fourth, **then** the app blocks it and shows when they can retry. A retry that starts a new run counts toward the limit. Invalid requests and requests rejected for capacity do not count. Use Upstash Redis for the atomic rolling per-user check, backed by the committed Postgres admission ledger for recovery. Reject new admissions when the Redis check is unavailable.
 - **Given** five live runs in progress, **when** a sixth eligible request arrives, **then** it receives a try-again-later message without starting a run.
@@ -102,23 +104,23 @@ As a founder, I want to know what failed and choose how to continue.
 
 ### FR-07 · View and delete private history
 
-As a returning founder, I want to revisit and remove my live ideas and reports.
+As a returning founder, I want to revisit my live ideas and reports. Owner-initiated deletion and scheduled physical cleanup are deferred for the hackathon.
 
 - **Given** a signed-in user, **when** they open history, **then** they can see only their own unexpired live ideas, reports, and failed-run status. Direct access attempts by another user are denied.
-- **Given** an owned saved run, **when** the user deletes it or 30 days elapse from creation, **then** the run and its associated idea, report, and progress are unavailable and removed by the retention workflow. Deletion during a run must prevent a late result from restoring the entry.
+- **Given** a saved run, **when** its 30-day visibility window expires, **then** it is hidden from history and direct reads. Expired source snapshots may become unavailable earlier. Physical deletion and the prevention of late writes after owner deletion remain future work.
 
 ## Non-functional requirements
 
 | Area | Requirement and verification |
 | --- | --- |
-| Mock latency | Under 2 seconds from valid submission to a displayed report on the deployed demo. Test with no provider keys and with Render asleep to verify the public demo can meet its target independently of API wake-up. |
+| Mock latency | Target under 2 seconds from valid submission to report in the keyless local demo. A hosted keyless demo and its independent cold-start test are deferred. |
 | Live latency | Under 90 seconds from admitted submission to a displayed report for five personas on a warm service. Show step progress. During cold start, show “Waking up server” while allowing up to 60 additional seconds for readiness. Record warm processing time and wake time separately. |
 | Concurrency | Verify five overlapping live runs using eligible accounts and configured provider quotas. Reject a sixth while all five slots are held. Release slots on completion, failure, and timeout. |
 | Cost | ₹0. Use free tiers only. Set usage limits and verify that exceeding any budget stops new live work without incurring charges. Check actual deployment settings and provider usage for release evidence. |
-| Availability | Both flows should work throughout the judging window. Verify deployed health and smoke-test both paths before judging. The project owner plans a free uptime ping. Record the judging window and confirm quota headroom before enabling the ping. |
-| Privacy | Keep history private and owner-deletable with 30-day retention. Send Groq only the minimum necessary idea fields and redacted comment text as user/source data. Never send account email, user ID, or credentials. From YouTube retain only redacted comment text and source video link as source content, with expiry metadata for retention. Send Cloudflare redacted excerpts and a bounded category query without raw idea or account fields. Qdrant stores approved embeddings, internal IDs, category and expiry. Redis stores category batch metadata and opaque per-user rate-limit keys. Discard author names and channel IDs. Mask emails and phone numbers before storing, sending, or displaying source text. Publish a privacy notice covering data sharing and deletion. |
+| Availability | The hosted authenticated flow should work throughout the judging window. Verify deployed health and smoke-test the configured hosted flow before judging. The project owner plans a free uptime ping. Record the judging window and confirm quota headroom before enabling the ping. |
+| Privacy | Keep history private with a 30-day read visibility limit. Owner deletion and scheduled physical cleanup are deferred. Send Groq only the minimum necessary idea fields and redacted comment text as user/source data. Never send account email, user ID, or credentials. From YouTube retain only redacted comment text and source video link as source content, with expiry metadata for retention. Send Cloudflare redacted excerpts and a bounded category query without raw idea or account fields. Qdrant stores approved embeddings, internal IDs, category and expiry. Redis stores category batch metadata and opaque per-user rate-limit keys. Discard author names and channel IDs. Mask emails and phone numbers before storing, sending, or displaying source text. Publish a privacy notice covering data sharing and deletion. |
 | Logging and secrets | Application logs contain run ID, step, timing, status, and error code. Retrieval debug logs additionally include the sanitized category query, persona index, top scores, and pass count. Reason-based query text stays out of logs because it may repeat a comment. Citation abstentions log the simulated customer name and evidence reference. Do not log idea text, comments, provider payloads, or personal data. Keep credentials in environment variables and test failure paths for log leakage. |
-| Data expiry | Expire cached source data earlier than the 30-day ceiling as needed for freshness. Track source age separately from report age so cached quotes never gain a new 30-day retention window just by appearing in a later report. Exclude retired or expired vectors from retrieval and delete them with the associated cached batch. |
+| Data expiry | Expire cached source data earlier than the 30-day ceiling as needed for freshness. Track source age separately from report age so cached quotes never gain a new 30-day retention window just by appearing in a later report. Exclude retired or expired vectors from retrieval. Independently scheduled cleanup of expired records and vectors is deferred. |
 
 ## Risks and mitigations
 
@@ -139,9 +141,13 @@ As a returning founder, I want to revisit and remove my live ideas and reports.
 | --- | --- |
 | End of day 3 | One end-to-end live run uses Cloudflare embeddings and category-filtered Qdrant retrieval to produce five valid persona citations with working video links. Verify a cold cache index and warm cache reuse through Upstash. A fabricated or mismatched quote is rejected in a negative test. |
 | End of day 4 | The complete live report meets FR-05, with verified votes, objection counts, debate, citations, and one concrete offer. |
-| End of day 5 | Public Vercel web app and Render API deployed. Keyless demo and authenticated live flow pass deployment smoke tests, including private history, deletion, progress, rate limits, citations, debate, failure recovery, and the final report. |
+| End of day 5 | Verify the public Vercel app and Render API, and smoke-test the authenticated flow, including private history, progress, rate limits, citations, debate, and failure recovery. Verify the keyless mock locally. |
 | Day-five quality | Tests and CI green. Code, security, and performance reviews completed. Record relevant results, timing and load evidence, privacy checks, deployed URLs, quota configuration, and known limits. Spend is ₹0. |
 | Product usefulness | In founder or judging feedback, capture whether one report helped the participant choose build, drop, or change the offer and name the next price or plan to test. Record the count and sample size. A numerical adoption target has yet to be set. |
+
+## Hackathon scope decision
+
+The owner deferred **owner-initiated run deletion**, the **standalone public keyless demo**, and **scheduled retention cleanup** to fit the five-day schedule. The deterministic keyless mock works locally. Hosted mock still requires sign-in and service configuration. Expiry controls read visibility and does not guarantee physical deletion. The [owner decision](../codex/prompts.md#p70) records the scope change.
 
 ## Out of scope
 

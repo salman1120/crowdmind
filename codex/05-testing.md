@@ -5,25 +5,25 @@
 ### Report citations did not match the evidence behind the reasoning
 
 - **Symptom.** A live Maggie Shop report cited comments about cars and delivery fraud. A later run found relevant evidence at the idea level but failed at citation selection because the comment behind the persona's reason was missing from the second retrieval's candidates.
-- **Root cause.** Relevance and source identity were separate checks. Finding a comment similar to a category or persona query did not establish that it was the comment used to generate that persona's reason. The current guard is in [simulation_graph.py:133](../src/api/simulation_graph.py#L133), with citation binding in [simulation_graph.py:254](../src/api/simulation_graph.py#L254). The earlier failing implementation is not in the available Git history. The first tracked implementation, `e35ff84`, already contains these guards.
+- **Root cause.** Relevance and source identity were separate checks. Finding a comment similar to a category or persona query did not establish that it was the comment used to generate that persona's reason. The current guard is in [simulation_graph.py:133](../src/api/simulation_graph.py#L133), with citation binding in [simulation_graph.py:254](../src/api/simulation_graph.py#L254). The earlier failing implementation is not in the available Git history. The first tracked implementation, [`e35ff84`](https://github.com/salman1120/crowdmind/commit/e35ff84), already contains these guards.
 - **Fix.** Filter irrelevant evidence before generation, require each live persona to reference a distinct retrieved comment, and copy that comment's exact quote and video URL server-side. Reject unknown or missing references. A live run with insufficient relevant evidence fails instead of emitting an off-topic citation.
 - **Regression tests.** [`test_off_topic_comments_fail_before_personas`](../tests/api/test_research.py#L267), [`test_grounded_citation_is_the_exact_comment_behind_each_reason`](../tests/api/test_research.py#L307), and [`test_grounded_run_rejects_unknown_or_missing_evidence_refs`](../tests/api/test_research.py#L328).
 
 ### Safari sign-in could get stuck before the Turnstile challenge appeared
 
 - **Symptom.** The reported Safari failure left the email form without a usable challenge, so the user could not request an OTP.
-- **Root cause.** The reported failure was a script and widget mount ordering race. The current code identifies both prerequisites in [auth.tsx:40](../src/web/app/auth.tsx#L40) and records script readiness with `onReady` in [auth.tsx:112](../src/web/app/auth.tsx#L112). Git's first tracked auth implementation (`e35ff84`) already uses this sequence, so history does not establish the precise pre-fix event order or a Safari-specific cause.
+- **Root cause.** The reported failure was a script and widget mount ordering race. The current code identifies both prerequisites in [auth.tsx:40](../src/web/app/auth.tsx#L40) and records script readiness with `onReady` in [auth.tsx:112](../src/web/app/auth.tsx#L112). Git's first tracked auth implementation ([integration commit](https://github.com/salman1120/crowdmind/commit/e35ff84)) already uses this sequence, so history does not establish the precise pre-fix event order or a Safari-specific cause.
 - **Fix.** Render Turnstile explicitly from a React effect once the script is ready, the email step is active, and the container is mounted. Remove the widget when leaving that step. Keep OTP submission disabled until a challenge token arrives. The regular email form remains available when Turnstile has no configured site key.
 - **Regression test.** Added [`mounts the attached challenge after a delayed script becomes ready`](../tests/web/auth.test.tsx). The test controls `onReady`, verifies rendering into an attached DOM element, and checks that sending a code stays disabled until a token arrives. This covers the readiness contract in jsdom. The previous native Safari smoke run used the keyless mock and did not exercise Turnstile.
 
 ### Loopback simulation requests failed browser preflight
 
 - **Symptom.** The browser reported `SUBMISSION_UNCONFIRMED` while a direct API submission returned 202. The backend logs showed a 400 preflight response.
-- **Root cause.** A hostname mismatch between `localhost` and `127.0.0.1` produced different origins. The affected origin selection is in [main.py:61](../src/api/main.py#L61). The first tracked API implementation in `e35ff84` already contains the loopback allowance.
+- **Root cause.** A hostname mismatch between `localhost` and `127.0.0.1` produced different origins. The affected origin selection is in [main.py:61](../src/api/main.py#L61). The first tracked API implementation in [`e35ff84`](https://github.com/salman1120/crowdmind/commit/e35ff84) already contains the loopback allowance.
 - **Fix.** Accept both known loopback origins when local development is configured with either one. Keep the configured origin restriction outside that case.
 - **Regression test.** [`test_simulate_preflight`](../tests/api/test_cors.py#L20) checks both loopback directions, an unrelated origin, and the production restriction.
 
-**Verification on 2026-11-29.** The new test passed a TypeScript syntax check. Running Vitest locally remains blocked because the configured npm mirror returned 404 for the locked `ws@8.23.1` tarball and the direct registry connection failed. The existing API regressions are included in the Stage 5 suite recorded below.
+**Verification on 2026-11-29.** The new test passed a TypeScript syntax check. Running Vitest locally remains blocked because the configured npm mirror returned 404 for the locked `ws@8.23.1` tarball and the direct registry connection failed. The existing API regressions are included in the Stage 5 suite recorded below. The locked web dependencies installed and Vitest passed in CI on [PR #25](https://github.com/salman1120/crowdmind/pull/25). [PR #25 CI](https://github.com/salman1120/crowdmind/actions/runs/46337128884) · [main CI at `79e03a4`](https://github.com/salman1120/crowdmind/actions/runs/46337337339).
 
 ## API tests
 
@@ -36,6 +36,8 @@
 5. **Stale Redis manifest.** Redis can reference a superseded category batch. The test checks that the API uses the current Postgres batch and replaces the hint using the batch's remaining TTL.
 
 ### Coverage results
+
+The API coverage report and added cases are recorded in [PR #21](https://github.com/salman1120/crowdmind/pull/21) and [b79d672](https://github.com/salman1120/crowdmind/commit/b79d672). The raw local coverage output is not archived separately.
 
 Measured with Python 3.12, pytest 8.4.2, and coverage.py 7.13.1. Coverage is scoped to `src/api`. Combined coverage weights each measured statement and branch equally.
 
@@ -109,7 +111,7 @@ Vitest runs the tests, V8 instruments the application, jsdom provides browser AP
 
 ### Results
 
-All 13 tests across three files passed. The web app and test TypeScript checks passed. A standalone web lint command is pending.
+All 13 tests across three files passed for the earlier web milestone. See [PR #22](https://github.com/salman1120/crowdmind/pull/22) and [997b5a5](https://github.com/salman1120/crowdmind/commit/997b5a5). The web app and test TypeScript checks passed. A standalone web lint command is pending.
 
 | Metric | Coverage | Covered / total |
 | --- | ---: | ---: |
@@ -122,7 +124,7 @@ Coverage includes all six TypeScript and TSX application modules under `src/web/
 
 ### Mutation spot check
 
-On 2026-11-29, a Codex cloud verification task re-ran the suite on `main` at `adab91a`, with the same 13 passing tests and coverage. It then flipped `nextAt == null` to `nextAt != null` in `src/web/app/run-quota.tsx:64`. Two tests failed:
+The recorded mutation experiment is in [24d9c81](https://github.com/salman1120/crowdmind/commit/24d9c81). On 2026-11-29, a Codex cloud verification task re-ran the suite on `main` at `adab91a`, with the same 13 passing tests and coverage. It then flipped `nextAt == null` to `nextAt != null` in `src/web/app/run-quota.tsx:64`. Two tests failed:
 
 - `run-quota.test.tsx`, "keeps the server-enforced cooldown when a stale quota response arrives": expected 1 second remaining, got 3.
 - `page.test.tsx`, "points to history and refreshes quota after losing the response without retrying the POST": expected 2 quota calls, got 4.
@@ -133,7 +135,7 @@ After the comparison was restored, all 13 tests passed again. The API suite on t
 
 On 2026-11-29, Edge 158.0.4370.45 passed controlled slow and failed requests at 375 px and 1280 px. The checks covered keyboard focus and activation, touch input, reduced motion, pending sign-in and simulation requests, allowance and history retries, saved-run selection, and sign-out failure followed by a successful retry. The sign-out button kept its width in both states. The production web build and TypeScript checks passed.
 
-The work Mac could not resolve the npm package feed for Vitest, and the local Python 3.12 virtual environment points to a missing interpreter. The Vitest rerun, live keyless mock check, and remaining browser coverage are pending.
+The work Mac's npm mirror blocked the local Vitest rerun, and the local Python 3.12 environment was unavailable for this pass. The feedback changes are in [103b450](https://github.com/salman1120/crowdmind/commit/103b450). Raw Edge output for this pass is not archived. The later verification is in [code-review evidence](06-code-review.md#verification), and Vitest passed on [PR #25](https://github.com/salman1120/crowdmind/pull/25) in CI. [PR #25 CI](https://github.com/salman1120/crowdmind/actions/runs/46337128884) · [main CI at `79e03a4`](https://github.com/salman1120/crowdmind/actions/runs/46337337339).
 
 ### Open checks
 
