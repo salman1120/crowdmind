@@ -28,7 +28,7 @@ Each milestone is one PR with its own checks. Dependencies below are merge gates
 
 ### M3 · Bootstrap the Next.js web app and idea form
 
-- Stage `implementation` · Dependencies M1 · Risk medium. Client/server validation can drift. · Effort medium because the form shares edge cases with the API contract.
+- Stage `implementation` · Dependencies M1 · Risk medium. Client/server validation can drift. · Effort low under the current milestone classification.
 - [x] Set up strict TypeScript and Next.js App Router. Build a labeled form accepting required idea name, description, target customer and positive INR price, plus optional category. [Workspace](screenshots/mock-workspace.png) · [e35ff84](https://github.com/salman1120/crowdmind/commit/e35ff84).
 - [ ] Test missing fields, the 500-character text limit, Hinglish, invalid INR prices, and blank category. Document web commands.
 
@@ -106,13 +106,13 @@ Each milestone is one PR with its own checks. Dependencies below are merge gates
 
 ### M15 · Ship private history and deletion UI
 
-- Stage `implementation` · Dependencies M6, M7, M12 · Risk high. Stale client data can expose history after sign-out or deletion. · Effort medium because the server owns access and expiry while the UI manages state transitions.
+- Stage `implementation` · Dependencies M6, M7, M12 · Risk high. Stale client data can expose history after sign-out or deletion. · Effort low under the current milestone classification.
 - [x] List only the signed-in user's unexpired ideas, reports, and failed runs with their saved progress. Verify refresh and account switching. [Auth tests](../tests/api/test_auth_runs.py) · [PR #21](https://github.com/salman1120/crowdmind/pull/21) · [PR #22](https://github.com/salman1120/crowdmind/pull/22).
 - [ ] Support deleting an owned run and immediately removing it from history. Test cross-account access, expiry, and deletion during an active run.
 
 ### M16 · Integrate and verify the complete live report UI
 
-- Stage `implementation` · Dependencies M12, M14, M15 · Risk medium. Presentation can obscure provenance or imply certainty. · Effort medium because report data already has a validated contract.
+- Stage `implementation` · Dependencies M12, M14, M15 · Risk medium. Presentation can obscure provenance or imply certainty. · Effort low under the current milestone classification.
 - [x] Render and safely escape buy percentages and counts, the labeled confidence range and disclaimer, objections, revised offer, debate, exact quotes, and source links. [Mock report](screenshots/mock-report.png) · [6e44f5c](https://github.com/salman1120/crowdmind/commit/6e44f5c).
 - [ ] Demonstrate the complete live report on the preview and reopen it from history. Verify all live progress steps, including initial and final votes and report validation.
 
@@ -144,7 +144,7 @@ Each milestone is one PR with its own checks. Dependencies below are merge gates
 
 The owner [deferred deletion, the public keyless demo, and scheduled cleanup](../docs/requirements.md#hackathon-scope-decision). Checkboxes reflect the evidence for individual criteria. A milestone stays open when any criterion remains unverified or deferred.
 
-M17 is closed with an [evidence comment](https://github.com/salman1120/crowdmind/issues/17#issuecomment-7266733596). Other milestones retain their open criteria.
+The milestone tracker records the delivered initial version. M1–M5, M8–M11, M13–M14, M16, and M17 are closed. M5 closes on the keyless local demo. M8 closes on single-instance admission with process-local slots. The original acceptance boxes remain evidence-based. M6, M7, M12, M15, and M18–M20 track remaining work.
 
 ## GitHub issue mapping
 
