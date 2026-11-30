@@ -17,19 +17,19 @@ Each milestone is one PR with its own checks. Dependencies below are merge gates
 ### M1 · Freeze the MVP contracts and verify provider prerequisites
 
 - Stage `architecture` · Dependencies none · Risk high. Provider terms, quota, or OTP delivery can block live release. · Effort high because lifecycle, provenance, and free-tier sizing drive all subsequent interfaces.
-- [ ] Publish architecture with idea/report schemas, run states and errors, auth and ownership rules, expiry, citation binding, independent mock path, and the confidence range calculation and wording.
+- [x] Publish architecture with idea/report schemas, run states and errors, auth and ownership rules, expiry, citation binding, independent mock path, and the confidence range calculation and wording. [Architecture](../docs/architecture.md) · [e35ff84](https://github.com/salman1120/crowdmind/commit/e35ff84).
 - [ ] Record actual account limits and a five-run request/token budget, check fixture/live quote attribution, reuse, transfer to Groq and Cloudflare, and retention of vectors in Qdrant, check Vercel Hobby eligibility and ₹0 safeguards, and verify email OTP delivery with an external test inbox or flag a blocker. Assign judging preflight ownership.
 
 ### M2 · Bootstrap the FastAPI service
 
 - Stage `implementation` · Dependencies M1 · Risk low. Python or dependency setup may differ between local and Render. · Effort low because this is a conventional service skeleton.
 - [ ] Run a Python 3.12 FastAPI service with Pydantic v2 health/readiness, environment settings defaulting to mock, and an API smoke test without secrets.
-- [ ] Configure Ruff and mypy, document commands and dependency reasons, and ensure logs use the approved fields with a `[CM]` prefix.
+- [x] Configure Ruff and mypy, document commands and dependency reasons, and ensure logs use the approved fields with a `[CM]` prefix. [Commands](../AGENTS.md#commands) · [431c2a2](https://github.com/salman1120/crowdmind/commit/431c2a2).
 
 ### M3 · Bootstrap the Next.js web app and idea form
 
 - Stage `implementation` · Dependencies M1 · Risk medium. Client/server validation can drift. · Effort medium because the form shares edge cases with the API contract.
-- [ ] Set up strict TypeScript and Next.js App Router. Build a labeled form accepting required idea name, description, target customer and positive INR price, plus optional category.
+- [x] Set up strict TypeScript and Next.js App Router. Build a labeled form accepting required idea name, description, target customer and positive INR price, plus optional category. [Workspace](screenshots/mock-workspace.png) · [e35ff84](https://github.com/salman1120/crowdmind/commit/e35ff84).
 - [ ] Test missing fields, the 500-character text limit, Hinglish, invalid INR prices, and blank category. Document web commands.
 
 ### M4 · Stand up free deployment previews
@@ -55,13 +55,13 @@ Each milestone is one PR with its own checks. Dependencies below are merge gates
 ### M7 · Add private run storage and retention
 
 - Stage `implementation` · Dependencies M1, M2 · Risk high. Cross-account reads and late writes can expose or restore deleted data. · Effort high because lifecycle and ownership must hold across requests and worker updates.
-- [ ] Define Supabase migrations and server operations for run state, progress, report, and ownership. Verify direct and list access with two distinct users.
+- [x] Define Supabase migrations and server operations for run state, progress, report, and ownership. Verify direct and list access with two distinct users. [Ownership tests](../tests/api/test_auth_runs.py) · [PR #21](https://github.com/salman1120/crowdmind/pull/21).
 - [ ] Test 30-day expiry and owner deletion, including concurrent deletion during a run. Purge expired records and enforce source age independently so saved quotes cannot extend source retention.
 
 ### M8 · Enforce live admission with Upstash and Postgres
 
 - Stage `implementation` · Dependencies M6, M7 · Risk high. Redis eviction, ambiguous responses, or concurrent submissions can skew quota. · Effort high because Redis enforcement must reconcile with durable Postgres admissions and run deadlines.
-- [ ] Enforce three admitted runs per rolling hour with an atomic Upstash check, expiring per-user keys, and Redis reconstruction from committed Postgres admissions under a per-user lock. Return retry timing on the fourth run and a retryable 503 when Redis is unavailable.
+- [x] Enforce three admitted runs per rolling hour with an atomic Upstash check, expiring per-user keys, and Redis reconstruction from committed Postgres admissions under a per-user lock. Return retry timing on the fourth run and a retryable 503 when Redis is unavailable. [Rate-limit tests](../tests/api/test_rate_limit.py) · [5bc259f](https://github.com/salman1120/crowdmind/commit/5bc259f).
 - [ ] Keep the five global slots and run state in Postgres using active statuses and fixed deadlines. Reject the sixth concurrent run without consuming user quota. Test simultaneous requests, Redis eviction/timeout, crash between gate and commit, slot release on completion/failure/deadline, restart recovery, and explicit retries.
 
 ## Day 3 · Live grounding and verified citations
@@ -69,13 +69,13 @@ Each milestone is one PR with its own checks. Dependencies below are merge gates
 ### M9 · Retrieve category evidence with Cloudflare, Qdrant, and Upstash
 
 - Stage `implementation` · Dependencies M1, M2, M4, M7 · Risk high. Three provider integrations add credential, cold-cache latency and expiry failure modes. · Effort high because indexing, filtering, cache TTL and canonical source checks span services.
-- [ ] Normalize category and reuse the Upstash TTL cache. On a cold batch, fetch up to 100 YouTube comments using category terms only, discard author/channel data, mask contacts, and retain canonical redacted text and video links in Postgres. Batch Cloudflare embeddings, upsert Qdrant points, and publish the active batch after indexing succeeds.
+- [x] Normalize category and reuse the Upstash TTL cache. On a cold batch, fetch up to 100 YouTube comments using category terms only, discard author/channel data, mask contacts, and retain canonical redacted text and video links in Postgres. Batch Cloudflare embeddings, upsert Qdrant points, and publish the active batch after indexing succeeds. [Provider tests](../tests/api/test_research.py) · [e35ff84](https://github.com/salman1120/crowdmind/commit/e35ff84).
 - [ ] Embed a bounded redacted category query and search Qdrant by category, active batch and expiry. Hydrate ranked IDs from Postgres. Test semantic matching across different wording, category isolation, cold/warm cache calls, sparse results, quota and outage handling, partial writes, and expiry/withdrawal across Redis, Qdrant and Postgres.
 
 ### M10 · Generate five personas from retrieved evidence and verify citations
 
 - Stage `implementation` · Dependencies M1, M2, M5 · Risk high. Model output can quote the wrong hit, invent a quote or expose invalid source data. · Effort high because provenance must survive ranking and structured generation.
-- [ ] Generate exactly five personas through Groq from M9’s ranked evidence with bounded calls and only approved user/source data. Use a stubbed ranked-evidence contract to work in parallel with M9. Preserve the retrieval run’s evidence IDs and expiry.
+- [x] Generate exactly five personas through Groq from M9’s ranked evidence with bounded calls and only approved user/source data. Use a stubbed ranked-evidence contract to work in parallel with M9. Preserve the retrieval run’s evidence IDs and expiry. [Graph tests](../tests/api/test_simulation_graph.py) · [e35ff84](https://github.com/salman1120/crowdmind/commit/e35ff84).
 - [ ] Bind every exact redacted quote or excerpt to an unexpired retrieved record and attach its video link server-side. Reject fabricated, altered, stale, wrong-category, non-retrieved or misattributed citations. Test malformed and instruction-like model output and explicit insufficient-evidence failure.
 
 ### M11 · Run the live citation workflow end to end
@@ -95,25 +95,25 @@ Each milestone is one PR with its own checks. Dependencies below are merge gates
 ### M13 · Implement the panel debate and vote workflow
 
 - Stage `implementation` · Dependencies M11 · Risk high. Multi-step generation can exceed token and latency budgets. · Effort high because LangChain/LangGraph must enforce ordered, bounded transitions.
-- [ ] Record one initial vote per persona, the debate, and one final vote per persona, retaining cited persona identity across steps.
+- [x] Record one initial vote per persona, the debate, and one final vote per persona, retaining cited persona identity across steps. [Graph tests](../tests/api/test_simulation_graph.py) · [5bc259f](https://github.com/salman1120/crowdmind/commit/5bc259f).
 - [ ] Persist and expose each step, validate model output, and bound calls, tokens, and timeouts. Cover malformed votes and incomplete debates with fake providers.
 
 ### M14 · Assemble and validate the live report
 
 - Stage `implementation` · Dependencies M13 · Risk medium. Incorrect counts or claims of market confidence undermine the result. · Effort medium because aggregation should be deterministic against the agreed method.
-- [ ] Derive before/after percentages and counts from recorded votes, rank objections by distinct personas, compute the agreed confidence range, and validate one concrete INR price or revised plan.
+- [x] Derive before/after percentages and counts from recorded votes, rank objections by distinct personas, compute the agreed confidence range, and validate one concrete INR price or revised plan. [Graph tests](../tests/api/test_simulation_graph.py) · [5bc259f](https://github.com/salman1120/crowdmind/commit/5bc259f).
 - [ ] Include the debate and five verified citations. Test arithmetic, deduplication, schema failures, and simulation disclaimer copy using five-person examples.
 
 ### M15 · Ship private history and deletion UI
 
 - Stage `implementation` · Dependencies M6, M7, M12 · Risk high. Stale client data can expose history after sign-out or deletion. · Effort medium because the server owns access and expiry while the UI manages state transitions.
-- [ ] List only the signed-in user's unexpired ideas, reports, and failed runs with their saved progress. Verify refresh and account switching.
+- [x] List only the signed-in user's unexpired ideas, reports, and failed runs with their saved progress. Verify refresh and account switching. [Auth tests](../tests/api/test_auth_runs.py) · [PR #21](https://github.com/salman1120/crowdmind/pull/21) · [PR #22](https://github.com/salman1120/crowdmind/pull/22).
 - [ ] Support deleting an owned run and immediately removing it from history. Test cross-account access, expiry, and deletion during an active run.
 
 ### M16 · Integrate and verify the complete live report UI
 
 - Stage `implementation` · Dependencies M12, M14, M15 · Risk medium. Presentation can obscure provenance or imply certainty. · Effort medium because report data already has a validated contract.
-- [ ] Render and safely escape buy percentages and counts, the labeled confidence range and disclaimer, objections, revised offer, debate, exact quotes, and source links.
+- [x] Render and safely escape buy percentages and counts, the labeled confidence range and disclaimer, objections, revised offer, debate, exact quotes, and source links. [Mock report](screenshots/mock-report.png) · [6e44f5c](https://github.com/salman1120/crowdmind/commit/6e44f5c).
 - [ ] Demonstrate the complete live report on the preview and reopen it from history. Verify all live progress steps, including initial and final votes and report validation.
 
 ## Day 5 · Verification and release
@@ -121,8 +121,8 @@ Each milestone is one PR with its own checks. Dependencies below are merge gates
 ### M17 · Make CI and regression evidence green
 
 - Stage `verification` · Dependencies M2, M3, M5, M8, M11, M16 · Risk medium. Network-dependent tests could make CI unreliable. · Effort medium because several existing suites need a reliable combined gate.
-- [ ] Run Ruff, mypy, strict TypeScript checks, API/web tests, and a production web build in CI without provider secrets. Document commands in AGENTS.md.
-- [ ] Verify keyless deterministic mock, positive and negative citation paths, rate and capacity limits, and failure recovery with test doubles. Record the passing CI run.
+- [x] Run Ruff, mypy, strict TypeScript checks, API/web tests, and a production web build in CI without provider secrets. Document commands in AGENTS.md. [Commands](../AGENTS.md#commands) · [PR #25 CI](https://github.com/salman1120/crowdmind/actions/runs/46337128884) · [main CI at `79e03a4`](https://github.com/salman1120/crowdmind/actions/runs/46337337339).
+- [x] Verify keyless deterministic mock, positive and negative citation paths, rate and capacity limits, and failure recovery with test doubles. Record the passing CI run. [API regression tests](../tests/api) · [PR #25 CI](https://github.com/salman1120/crowdmind/actions/runs/46337128884) · [main CI at `79e03a4`](https://github.com/salman1120/crowdmind/actions/runs/46337337339).
 
 ### M18 · Close security and privacy review
 
@@ -141,6 +141,10 @@ Each milestone is one PR with its own checks. Dependencies below are merge gates
 - Stage `release` · Dependencies M4, M17, M18, M19 · Risk high. A working preview can differ from the public deployment. · Effort medium because prior evidence provides clear sign-off checks.
 - [ ] Deploy the public Vercel web app and Render API. Smoke-test the keyless demo and full authenticated live path with a fresh user, including history, deletion, progress, rate limits, debate, and citations.
 - [ ] Record URLs, judging window and preflight, owner uptime-ping handoff, review and CI links, latency and quota evidence, known limits, and ₹0 spend. Capture decision usefulness and the next price or plan to test from available judging/founder feedback.
+
+The owner [deferred deletion, the public keyless demo, and scheduled cleanup](../docs/requirements.md#hackathon-scope-decision). Checkboxes reflect the evidence for individual criteria. A milestone stays open when any criterion remains unverified or deferred.
+
+M17 is closed with an [evidence comment](https://github.com/salman1120/crowdmind/issues/17#issuecomment-7266733596). Other milestones retain their open criteria.
 
 ## GitHub issue mapping
 

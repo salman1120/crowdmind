@@ -8,3 +8,10 @@
 | [ci-green-pr.png](ci-green-pr.png) | 2026-11-30 | PR #25 with both GitHub Actions jobs green (API checks 51 s, Web checks 39 s) and no conflicts, before merge. See [07-deployment.md](../07-deployment.md). |
 | [mock-workspace.png](mock-workspace.png) | 2026-11-30 | Fresh keyless Chromium session with the idea form, allowance, and progress tracker. |
 | [mock-report.png](mock-report.png) | 2026-11-30 | Completed keyless fixture run showing purchase intent, the confidence range, objections, and a suggested offer. |
+| [vercel-production-deploy.png](vercel-production-deploy.png) | 2026-11-30 | Vercel production deployment `DifKSK4Bx` is Ready on `crowdmind-ruby.vercel.app`, built from `main` at `f9edfe5` (merge of PR #24). |
+| [render-health.png](render-health.png) | 2026-11-30 | Hosted API `https://crowdmind-cxen.onrender.com/health` returns `{"status":"ok"}`. |
+| [branch-protection-main.png](branch-protection-main.png) | 2026-11-30 | Classic branch protection rule on `main`, applying to 1 branch. |
+| [branch-protection-rule.png](branch-protection-rule.png) | 2026-11-30 | The rule settings: pull request required, status checks required and up to date, with **API checks** and **Web checks** from GitHub Actions. |
+| [mobile-workspace.png](mobile-workspace.png) | 2026-11-30 | Keyless demo in Edge 158 at an iPhone-sized 390 × 844 viewport (2× scale, touch) with the form filled in. |
+| [mobile-report.png](mobile-report.png) | 2026-11-30 | The same mobile run after completion: purchase intent, confidence range, top objection, better offer, and the customer panel. Page width stayed at 390 px with no console errors. |
+| [render-deploy.png](render-deploy.png) | 2026-11-30 | Render deploy of `79e03a4` (merge of PR #25): Auto-Deploy, succeeded and Live in 2 m 27 s, with health checks returning 200 in the logs. |

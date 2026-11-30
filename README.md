@@ -18,6 +18,13 @@ A five-person simulated panel reacts, debates, and produces purchase intent befo
 
 ![Crowd Mind mock report showing purchase intent, objections, and an offer](codex/screenshots/mock-report.png)
 
+**On mobile** (390 px wide), the same form and report fit the screen without sideways scrolling.
+
+<p>
+  <img src="codex/screenshots/mobile-workspace.png" alt="Crowd Mind keyless workspace on a mobile screen" width="240">
+  <img src="codex/screenshots/mobile-report.png" alt="Crowd Mind mock report on a mobile screen" width="240">
+</p>
+
 ## How it works
 
 ```mermaid
@@ -110,6 +117,12 @@ In another terminal, run `npm --prefix tests/web/automation run test:keyboard`.
 | Retrieval-augmented generation (RAG) | YouTube supplies source material. Cloudflare Workers AI embeds redacted text, and Qdrant filters semantic search by category, batch, and expiry. Verified source references become citations. |
 | Structured generation and orchestration | LangChain requests Pydantic-shaped replies from Groq. LangGraph coordinates research, personas, parallel citation binding with `Send`, debate, and report assembly. |
 | Aggregation and uncertainty | Application code tallies the before and after votes, deduplicates objections per persona, and computes a Wilson confidence range from the final simulated votes. |
+
+## Privacy
+
+Signed-in runs store the submitted idea, audience, INR price, run status, and generated report so the account owner can reopen their history. Supabase Auth handles the sign-in email. The app scopes run reads to the signed-in owner, and authorized operators manage the service and storage. The keyless local demo keeps its runs in memory until the process stops.
+
+Live providers receive the data needed for their step, including redacted category excerpts and the relevant idea fields for inference. Account email, tokens, and credentials stay out of those model inputs. Shared research caches support source retrieval, and Redis tracks quota and cache metadata. Run history stops being readable after its 30-day window. Owner deletion and scheduled physical cleanup are deferred for the hackathon. See the [scope decision](docs/requirements.md#hackathon-scope-decision) and [security review](docs/security-review.md).
 
 ## Logging and verification tools
 
