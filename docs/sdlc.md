@@ -68,4 +68,10 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [ ] Smoke-test the deployed mock flow and document the deployment URLs and known limits.
 - [ ] Record post-release feedback and follow-up work.
 
+## Stage 7 · Deployment
+
+- [x] Add the pull-request and main-branch CI workflow and [deployment runbook](deployment.md).
+- [ ] Observe both GitHub Actions jobs passing and apply the branch protection and Render release gate.
+- [ ] Release a green main commit and record the smoke checks in the [deployment evidence](../codex/07-deployment.md).
+
 **Current status** · Architecture is documented. Provider prerequisites remain open. I1 health test and web build passed. The mock API simulation is verified. The web form is verified against the mock API. Web Vitest and TypeScript checks passed. The standalone browser demo and live workflow are pending.

@@ -16,7 +16,7 @@ def migrate(directory: Path = MIGRATIONS) -> None:
         return
 
     try:
-        if "6543" in conninfo_to_dict(dsn).get("port", "").split(","):
+        if "6543" in str(conninfo_to_dict(dsn).get("port") or "").split(","):
             raise RuntimeError("Use a direct or session-mode database URL for migrations.")
         with psycopg.connect(dsn, autocommit=True, connect_timeout=5) as conn:
             conn.execute("SELECT pg_advisory_lock(%s)", (LOCK_ID,))

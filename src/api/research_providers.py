@@ -284,7 +284,7 @@ class LiveResearch:
                 point_id, score = point.get("id"), point.get("score")
                 if not isinstance(point_id, str) or point_id not in self.comments:
                     raise ResearchUnavailable()
-                if type(score) not in (int, float) or not math.isfinite(score):
+                if not isinstance(score, (int, float)) or isinstance(score, bool) or not math.isfinite(score):
                     raise ResearchUnavailable()
                 scores.append(round(score, 3))
                 if score >= MIN_COMMENT_SIMILARITY:
