@@ -88,6 +88,7 @@ def research_provider_config(monkeypatch: pytest.MonkeyPatch) -> None:
     }.items():
         monkeypatch.setenv(key, value)
     monkeypatch.setattr(research_providers, "prepare_collection", lambda base, key: None)
+    monkeypatch.setattr(research_providers, "QUERY_EMBEDDINGS", research_providers.QueryEmbeddingCache())
 
 
 def test_live_provider_flow_caps_youtube_and_filters_qdrant(
@@ -162,7 +163,7 @@ def test_live_provider_flow_caps_youtube_and_filters_qdrant(
             assert warm.index("tiffin") == comments
             assert [hit.similarity for hit in warm.retrieve(["tiffin price"])[0]] == [0.9, 0.58]
             assert len(videos) == 4
-            assert batch_sizes == [20, 20, 20, 20, 20, 2, 1]
+            assert batch_sizes == [20, 20, 20, 20, 20, 2]
         finally:
             warm.close()
     finally:
@@ -349,3 +350,34 @@ def test_comment_guard_drops_instruction_overrides_and_masks_obfuscated_contact(
     assert "Delivery was reliable" in cleaned
     assert "[email removed]" in cleaned
     assert "alice" not in cleaned and "example" not in cleaned
+
+
+def test_query_embeddings_coalesce_scoped_entries_and_expire(monkeypatch: pytest.MonkeyPatch) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from src.api import query_embeddings
+
+    clock = [0.0]
+    monkeypatch.setattr(query_embeddings, "monotonic", lambda: clock[0])
+    cache = query_embeddings.QueryEmbeddingCache(ttl_seconds=10)
+    requests: list[list[str]] = []
+    start = Barrier(5)
+
+    def embed(texts: list[str]) -> list[list[float]]:
+        requests.append(texts)
+        return [[float(len(text))] for text in texts]
+
+    def lookup() -> tuple[list[tuple[float, ...]], int]:
+        start.wait(timeout=3)
+        return cache.get("model", "tiffin", ["price", "price"], embed)
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        results = [job.result() for job in [pool.submit(lookup) for _ in range(5)]]
+    assert all(vectors == [(5.0,), (5.0,)] for vectors, _ in results)
+    assert sum(count for _, count in results) == 1
+    assert requests == [["price"]]
+    assert cache.get("model", "fitness", ["price"], embed)[1] == 1
+    assert cache.get("other-model", "tiffin", ["price"], embed)[1] == 1
+    clock[0] = 10
+    assert cache.get("model", "tiffin", ["price"], embed)[1] == 1

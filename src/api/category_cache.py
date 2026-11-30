@@ -1,5 +1,6 @@
 import hashlib
 import json
+import logging
 import os
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -14,7 +15,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 from .research import Comment, ResearchUnavailable
-from .telemetry import timed_step
+from .telemetry import event, timed_step
 
 
 @dataclass(frozen=True)
@@ -95,6 +96,7 @@ class PostgresCategoryCache:
                         WHERE cache_key = %s AND batch_id = %s AND expires_at > clock_timestamp()
                         """, (key, hinted_batch)).fetchone()
                 if row is not None:
+                    event(logging.DEBUG, "category_cache.lookup", "redis_hint_hit")
                     return read_batch(row)
 
         with self.connection() as conn:
@@ -105,6 +107,7 @@ class PostgresCategoryCache:
                 WHERE cache_key = %s AND expires_at > clock_timestamp()
                 """, (key,)).fetchone()
             if row is not None:
+                event(logging.DEBUG, "category_cache.lookup", "database_hit")
                 batch = read_batch(row)
             else:
                 conn.execute("""
@@ -114,6 +117,7 @@ class PostgresCategoryCache:
                         ORDER BY expires_at LIMIT 100 FOR UPDATE SKIP LOCKED
                     )
                     """)
+                event(logging.DEBUG, "category_cache.lookup", "refresh")
                 batch = refresh()
                 conn.execute("""
                     INSERT INTO private.youtube_category_cache (cache_key, batch_id, comments, expires_at)

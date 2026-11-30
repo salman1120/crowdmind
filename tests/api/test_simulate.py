@@ -132,3 +132,44 @@ def test_fourth_run_returns_retry_after(mock_identity: None, monkeypatch: pytest
         assert denied.json()["error"]["retry_after_seconds"] == int(denied.headers["Retry-After"])
         assert abs(quota["next_slot_in_seconds"] - int(denied.headers["Retry-After"])) <= 1
         assert len(client.get("/runs").json()["items"]) == 3
+
+
+def test_five_runs_overlap_and_sixth_is_rejected(monkeypatch: pytest.MonkeyPatch, mock_identity: None) -> None:
+    from threading import Barrier
+    from uuid import UUID
+
+    from fastapi import Request
+
+    from src.api.auth import require_user
+
+    ready, release = Barrier(6), Event()
+    original = main.run_simulation
+    monkeypatch.setenv("AI_MODE", "mock")
+
+    def require_test_user(request: Request) -> UUID:
+        return UUID(request.headers["X-Test-User"])
+
+    def blocked_graph(idea, chat, on_node):
+        ready.wait(timeout=5)
+        assert release.wait(5)
+        return original(idea, chat, on_node)
+
+    monkeypatch.setitem(app.dependency_overrides, require_user, require_test_user)
+    monkeypatch.setattr(main, "run_simulation", blocked_graph)
+    with TestClient(app) as client:
+        try:
+            submissions = []
+            for number in range(1, 6):
+                headers = {"X-Test-User": str(UUID(int=number))}
+                response = client.post("/simulate", headers=headers, json=IDEA)
+                assert response.status_code == 202
+                submissions.append((response.json()["runId"], headers))
+            ready.wait(timeout=5)
+            rejected = client.post("/simulate", headers={"X-Test-User": str(UUID(int=6))}, json=IDEA)
+            assert rejected.status_code == 503
+            assert rejected.json()["error"]["code"] == "CAPACITY_REACHED"
+        finally:
+            release.set()
+        results = [wait_for_run(client, identifier, headers) for identifier, headers in submissions]
+        assert all(result["status"] == "succeeded" for result in results)
+        assert all(result["result"] == results[0]["result"] for result in results[1:])

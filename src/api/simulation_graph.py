@@ -4,7 +4,9 @@ import os
 import re
 from collections.abc import Callable
 from decimal import Decimal
-from typing import Literal, NotRequired, TypedDict, TypeVar
+from operator import add
+from time import monotonic
+from typing import Annotated, Literal, NotRequired, TypedDict, TypeVar
 
 from groq import BadRequestError
 from langchain_core.exceptions import OutputParserException
@@ -14,9 +16,11 @@ from langchain_core.output_parsers import PydanticOutputParser
 from langchain_core.runnables import Runnable
 from langchain_groq import ChatGroq
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import Send
 from langsmith import tracing_context
 from pydantic import BaseModel, ValidationError
 
+from .model_usage import RunModelUsage
 from .prompts import CATEGORY_V1, DEBATE_RETRY_V1, DEBATE_V1, PERSONAS_V1, RETRY_V1
 from .research import (
     Comment,
@@ -57,6 +61,12 @@ class InvalidCitationOutput(InvalidPanelOutput):
     """A customer could not be bound to the evidence comment behind its reason."""
 
 
+class ReactionInput(TypedDict):
+    position: int
+    customer: CustomerDraft
+    source: Comment
+
+
 class SimulationState(TypedDict):
     idea: IdeaInput
     category: NotRequired[str]
@@ -64,12 +74,19 @@ class SimulationState(TypedDict):
     summary: NotRequired[EvidenceSummary]
     panel: NotRequired[PersonaPanel]
     customers: NotRequired[list[Customer]]
+    reaction_inputs: NotRequired[list[ReactionInput]]
+    reaction_started: NotRequired[float]
+    reactions_by_position: Annotated[list[tuple[int, Customer]], add]
     debate_rounds: NotRequired[list[DebateRound]]
     result: NotRequired[SimulationResult]
 
 
 Model = TypeVar("Model", bound=BaseModel)
 Messages = list[BaseMessage]
+
+
+def prompt_json(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
 def fake_chat(output: Model, schema: type[Model]) -> Runnable[Messages, Model]:
@@ -150,6 +167,11 @@ def run_simulation(
 ) -> SimulationResult:
     index = research if research is not None else MockResearch()
     retry_available = True
+    usage = RunModelUsage()
+
+    def call_model(model: Runnable[Messages, Model], messages: Messages) -> Model:
+        usage.model_attempts += 1
+        return model.invoke(messages, config={"callbacks": [usage]})
 
     @timed_step("model.structured_output")
     def invoke(
@@ -190,6 +212,7 @@ def run_simulation(
             raise InsufficientEvidence()
         return corpus, evidence_batches[0]
 
+    @timed_step("graph.research", level=logging.INFO)
     def find_evidence(state: SimulationState) -> dict[str, object]:
         progress("research", 0)
         input_idea = state["idea"]
@@ -198,8 +221,8 @@ def run_simulation(
             category = resolve_category(input_idea)
         else:
             phrase = invoke(
-                lambda messages: SearchPhrase.model_validate(category_chat.invoke(messages)),
-                [SystemMessage(content=CATEGORY_V1), HumanMessage(content=json.dumps({
+                lambda messages: SearchPhrase.model_validate(call_model(category_chat, messages)),
+                [SystemMessage(content=CATEGORY_V1), HumanMessage(content=prompt_json({
                     "name": clean_text(input_idea.name), "description": clean_text(input_idea.description),
                     "target_customer": clean_text(input_idea.target_customer),
                 }))],
@@ -230,6 +253,7 @@ def run_simulation(
             comment_count=len(evidence), city_mentions=city_mentions,
         )}
 
+    @timed_step("graph.personas", level=logging.INFO)
     def personas(state: SimulationState) -> dict[str, PersonaPanel]:
         progress("personas", 33)
         idea_data = state["idea"].model_dump(exclude={"category"})
@@ -237,12 +261,12 @@ def run_simulation(
                      for key, value in idea_data.items()}
         idea_data["category"] = state["category"]
         def generate(messages: Messages) -> PersonaPanel:
-            panel = PersonaPanel.model_validate(chat.invoke(messages))
+            panel = PersonaPanel.model_validate(call_model(chat, messages))
             return validate_reason_evidence(panel, state["evidence"]) if grounded else panel
 
         panel = invoke(
             generate,
-            [SystemMessage(content=PERSONAS_V1), HumanMessage(content=json.dumps({
+            [SystemMessage(content=PERSONAS_V1), HumanMessage(content=prompt_json({
                 "idea": idea_data, "evidence": [{"source_ref": source.ref, "text": source.text}
                                         for source in state["evidence"]],
             }))],
@@ -251,19 +275,22 @@ def run_simulation(
         )
         return {"panel": panel}
 
-    def reactions(state: SimulationState) -> dict[str, list[Customer]]:
+    @timed_step("graph.reactions.prepare")
+    def prepare_reactions(state: SimulationState) -> dict[str, object]:
+        started = monotonic()
         progress("initial_votes", 66)
         panel = state["panel"]
         evidence = {comment.ref: comment for comment in state["evidence"]}
-        # The citation is the comment each reason was written from, copied server-side.
         unanchored = [customer for customer in panel.customers if customer.evidence_ref is None]
         if grounded and unanchored:
             raise InvalidCitationOutput()
+        # Keep the mock fallback as one batched retrieval. Live reactions use the
+        # already verified evidence, with no concurrent access to the research client.
         fallback = iter(index.retrieve([
             reason_query(customer.reason) or state["category"] for customer in unanchored
         ]) if unanchored else [])
-        customers = []
-        for customer in panel.customers:
+        inputs: list[ReactionInput] = []
+        for position, customer in enumerate(panel.customers):
             if customer.evidence_ref is None:
                 pool = next(fallback, [])
                 if not pool:
@@ -272,18 +299,29 @@ def run_simulation(
             else:
                 source = evidence.get(customer.evidence_ref)
                 if source is None:
-                    event(
-                        logging.DEBUG, "reactions.citation", "failed", code="UNKNOWN_EVIDENCE_REF",
-                        evidence_ref=customer.evidence_ref,
-                    )
+                    event(logging.DEBUG, "reactions.citation", "failed", code="UNKNOWN_EVIDENCE_REF",
+                          evidence_ref=customer.evidence_ref)
                     raise InvalidCitationOutput()
-            event(
-                logging.DEBUG, "reactions.citation", "bound",
-                evidence_ref=source.ref,
-            )
-            customers.append(bind_citation(customer, source))
+            inputs.append({"position": position, "customer": customer, "source": source})
+        return {"reaction_inputs": inputs, "reaction_started": started}
+
+    def fan_out(state: SimulationState) -> list[Send]:
+        return [Send("react_persona", reaction) for reaction in state["reaction_inputs"]]
+
+    @timed_step("graph.reactions.persona")
+    def react_persona(reaction: ReactionInput) -> dict[str, list[tuple[int, Customer]]]:
+        source = reaction["source"]
+        event(logging.DEBUG, "reactions.citation", "bound", evidence_ref=source.ref)
+        return {"reactions_by_position": [
+            (reaction["position"], bind_citation(reaction["customer"], source)),
+        ]}
+
+    def collect_reactions(state: SimulationState) -> dict[str, list[Customer]]:
+        customers = [customer for _, customer in sorted(state["reactions_by_position"], key=lambda item: item[0])]
+        event(logging.INFO, "graph.reactions", "succeeded", started=state["reaction_started"])
         return {"customers": customers}
 
+    @timed_step("graph.debate", level=logging.INFO)
     def debate(state: SimulationState) -> dict[str, list[DebateRound]]:
         rounds = state.get("debate_rounds", [])
         progress("debate", 78 + 5 * len(rounds))
@@ -309,14 +347,14 @@ def run_simulation(
         }
 
         def generate(messages: Messages) -> DebateRound:
-            output = DebateRound.model_validate(chat_model.invoke(messages))
+            output = DebateRound.model_validate(call_model(chat_model, messages))
             offer = output.better_offer
             if offer.kind == "price" and Decimal(offer.price_inr or "0") == Decimal(input_idea.price_inr):
                 raise InvalidPanelOutput()
             return output
 
         validated = invoke(
-            generate, [SystemMessage(content=DEBATE_V1), HumanMessage(content=json.dumps(context))],
+            generate, [SystemMessage(content=DEBATE_V1), HumanMessage(content=prompt_json(context))],
             DEBATE_RETRY_V1, InvalidPanelOutput,
         )
         return {"debate_rounds": [*rounds, validated]}
@@ -329,6 +367,7 @@ def run_simulation(
             return "debate"
         return "report"
 
+    @timed_step("graph.report", level=logging.INFO)
     def report(state: SimulationState) -> dict[str, SimulationResult]:
         progress("report", 95)
         return {"result": build_result(state["customers"], state["debate_rounds"], state.get("summary"))}
@@ -336,17 +375,28 @@ def run_simulation(
     graph = StateGraph(SimulationState)
     graph.add_node("research", find_evidence)
     graph.add_node("personas", personas)
-    graph.add_node("reactions", reactions)
+    graph.add_node("prepare_reactions", prepare_reactions)
+    graph.add_node("react_persona", react_persona)
+    graph.add_node("collect_reactions", collect_reactions)
     graph.add_node("debate", debate)
     graph.add_node("report", report)
     graph.add_edge(START, "research")
     graph.add_edge("research", "personas")
-    graph.add_edge("personas", "reactions")
-    graph.add_edge("reactions", "debate")
+    graph.add_edge("personas", "prepare_reactions")
+    graph.add_conditional_edges("prepare_reactions", fan_out, ["react_persona"])
+    graph.add_edge("react_persona", "collect_reactions")
+    graph.add_edge("collect_reactions", "debate")
     graph.add_conditional_edges("debate", after_debate)
     graph.add_edge("report", END)
+    started = monotonic()
+    status = "failed"
     try:
         with tracing_context(enabled=False):
-            return graph.compile().invoke({"idea": idea})["result"]
+            result = graph.compile().invoke({"idea": idea}, config={"max_concurrency": 5})["result"]
+        status = "succeeded"
+        return result
     finally:
-        index.close()
+        try:
+            index.close()
+        finally:
+            event(logging.INFO, "simulation.model_usage", status, started=started, metrics=usage.metrics())

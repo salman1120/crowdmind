@@ -14,6 +14,7 @@ from urllib.request import Request, urlopen
 from uuid import UUID, uuid5
 
 from .category_cache import CategoryBatch, CategoryCache, PostgresCategoryCache
+from .query_embeddings import QueryEmbeddingCache
 from .research import TOP_K, Comment, InsufficientEvidence, ResearchUnavailable, clean_comment
 from .telemetry import event, timed_step
 
@@ -25,6 +26,7 @@ COMMENTS_PER_VIDEO = 25
 EMBED_BATCH = 20
 MIN_COMMENT_SIMILARITY = 0.58
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
+QUERY_EMBEDDINGS = QueryEmbeddingCache()
 logger = logging.getLogger(__name__)
 
 
@@ -249,10 +251,15 @@ class LiveResearch:
             {"key": "category", "match": {"value": self.category}},
             {"key": "expires_at", "range": {"gt": int(time())}},
         ]
+        vectors, embedded = QUERY_EMBEDDINGS.get(
+            self.cloudflare_url, self.category, queries, self.embed,
+        )
+        event(logging.DEBUG, "research.query_embeddings", "succeeded",
+              metrics={"queries": len(queries), "embedded": embedded})
         searches = [
             {"query": vector, "filter": {"must": restrictions}, "limit": limit,
              "with_payload": False, "with_vector": False}
-            for vector in self.embed(queries)
+            for vector in vectors
         ]
         try:
             response = self.qdrant("/points/query/batch", "POST", {"searches": searches})
