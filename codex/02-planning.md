@@ -144,7 +144,7 @@ Each milestone is one PR with its own checks. Dependencies below are merge gates
 
 The owner [deferred deletion, the public keyless demo, and scheduled cleanup](../docs/requirements.md#hackathon-scope-decision). Checkboxes reflect the evidence for individual criteria. A milestone stays open when any criterion remains unverified or deferred.
 
-The milestone tracker records the delivered initial version. M1–M5, M8–M11, M13–M14, M16, and M17 are closed. M5 closes on the keyless local demo. M8 closes on single-instance admission with process-local slots. The original acceptance boxes remain evidence-based. M6, M7, M12, M15, and M18–M20 track remaining work.
+The milestone tracker records the delivered initial version. M1–M5, M8–M14, M16, and M17 are closed. M5 closes on the keyless local demo. M8 closes on single-instance admission with process-local slots. The original acceptance boxes remain evidence-based. M6, M7, M15, and M18–M20 track remaining work.
 
 ## GitHub issue mapping
 
