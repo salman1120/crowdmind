@@ -71,7 +71,9 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 ## Stage 7 · Deployment
 
 - [x] Add the pull-request and main-branch CI workflow and [deployment runbook](deployment.md).
-- [ ] Observe both GitHub Actions jobs passing and apply the branch protection and Render release gate.
+- [x] Observe both GitHub Actions jobs passing. Both passed on [PR #25](https://github.com/salman1120/crowdmind/pull/25). See the [screenshot](../codex/screenshots/ci-green-pr.png).
+- [ ] Apply the branch protection and Render release gate.
 - [ ] Release a green main commit and record the smoke checks in the [deployment evidence](../codex/07-deployment.md).
+- [x] Refresh the README and contributor commands against the current application, and verify the keyless demo screenshots and hosted landing URL.
 
 **Current status** · Architecture is documented. Provider prerequisites remain open. I1 health test and web build passed. The mock API simulation is verified. The web form is verified against the mock API. Web Vitest and TypeScript checks passed. The standalone browser demo and live workflow are pending.

@@ -36,3 +36,4 @@
 | 40 | 2026-11-30 | Documentation | Backfill model and effort and renumber architecture headings | GPT-6.2 Sol | High | Session setting while checking prior turn metadata and heading links | Not available | Yes | No |
 | 41 | 2026-11-30 | Deployment | Add GitHub CI and document the release gate | GPT-6.2 Sol | Medium | Verify linting, typing, database bootstrap, frontend build, and release instructions | Not available | Partial. Hosted CI and local Vitest pending | No |
 | 42 | 2026-11-30 | Documentation | Move deployment evidence under codex | Not available | Not available | Verify the new path and update inbound links | Not available | Yes | No |
+| 43 | 2026-11-30 | Documentation | Refresh the README and contributor guide | GPT-6.2 Sol | Medium | Cross-check repo commands and validate the hosted landing page, keyless demo, and screenshots | Not available | Yes | No |

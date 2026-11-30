@@ -1,184 +1,96 @@
 # Crowd Mind
 
-Crowd Mind helps founders, students, and product managers in India explore demand before building. A simulated panel grounded in YouTube comments debates an idea and price, then reports estimated purchase intent, top objections, and a better offer.
+[![CI](https://github.com/salman1120/crowdmind/actions/workflows/ci.yml/badge.svg)](https://github.com/salman1120/crowdmind/actions/workflows/ci.yml)
 
-Iteration I1 runs the FastAPI health endpoint and the Next.js status page without API keys.
+Founders can spend weeks building something customers won’t buy. Surveys take time to recruit and run, and generic chatbot feedback can lack sources. Crowd Mind gives early-stage founders, students, and product managers in India a quick way to explore an idea, an audience, and a price in INR before testing the offer with real customers.
+
+A five-person simulated panel reacts, debates, and produces purchase intent before and after the debate, a confidence range, ranked objections, and one revised offer. Live runs include a source quote and video link for each persona. The confidence range describes uncertainty within the simulated panel. Use the report to decide what to test next with real customers.
+
+**Demo** · [Hosted Crowd Mind preview](https://crowdmind-ruby.vercel.app) · [Keyless local demo](http://127.0.0.1:3000) after setup below. The hosted page was reachable on 30 November 2026. End-to-end hosted checks are tracked in the [deployment evidence](codex/07-deployment.md).
+
+## Screenshots
+
+**New simulation** with the idea form, hourly allowance, and progress steps.
+
+![Crowd Mind keyless mock workspace before a run](codex/screenshots/mock-workspace.png)
+
+**Completed report** with purchase intent, confidence range, top objections, and a better offer.
+
+![Crowd Mind mock report showing purchase intent, objections, and an offer](codex/screenshots/mock-report.png)
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["Idea, customer and INR price"] --> B["FastAPI admits run and returns run ID"]
+    B --> R["Research category and retrieve evidence"]
+    R --> P["Generate five persona drafts"]
+    P --> C["Bind each persona's source in parallel"]
+    C --> D["Debate the original offer for two rounds"]
+    D -->|"Second round changed a vote"| D
+    D -->|"Votes stable or third round complete"| E["Tally votes and assemble report"]
+    B -.-> W["Web polls progress and result"]
+    E --> W
+```
+
+In live mode, research resolves the category, tries a city-specific search when applicable, and filters YouTube comments before embedding. Postgres stores the redacted category corpus. Upstash tracks the category cache and rolling quotas. Qdrant retrieves relevant excerpts within a category and batch. The graph binds exact quotes from the retrieved set, runs two debate rounds and a third if votes changed in round two, then calculates the report server-side. See the [architecture](docs/architecture.md#2-langgraph-design).
 
 ## Run locally
 
-Use Python 3.12 and Node.js 24 with npm. Start the API from the repository root.
+### Local keyless mock
+
+Install Python 3.12 and Node.js 24, then run these five commands from the repository root. Start command 5 in a second terminal while command 4 is running.
 
 ```bash
 python3.12 -m venv .venv
-. .venv/bin/activate
-python -m pip install -r src/api/requirements-dev.txt
-FRONTEND_ORIGIN=http://localhost:3000 python -m uvicorn src.api.main:app --reload --no-access-log
+.venv/bin/python -m pip install -r src/api/requirements-dev.txt
+npm ci --prefix src/web
+APP_ENV=test FRONTEND_ORIGIN=http://127.0.0.1:3000 .venv/bin/python -m tests.api.local_mock
+NEXT_PUBLIC_SUPABASE_URL= NEXT_PUBLIC_SUPABASE_ANON_KEY= NEXT_PUBLIC_TURNSTILE_SITE_KEY= NEXT_PUBLIC_API_URL=http://127.0.0.1:8000 npm --prefix src/web run dev -- --hostname 127.0.0.1
 ```
 
-In a second terminal, start the web app from the repository root.
+Open <http://127.0.0.1:3000>, enter an idea and select **Run simulation**. The loopback launcher supplies a local identity, in-memory history, and deterministic fixtures. Restart it to reset the demo history and allowance.
+
+### Mock versus live
+
+| Mode | Data and inference | Sign-in and storage |
+| --- | --- | --- |
+| Local keyless mock | Synthetic comments, fake embeddings, and deterministic fake model replies | Dev-only loopback launcher with in-memory runs |
+| Hosted or authenticated mock, `AI_MODE=mock` | Same fixture and fake-model pipeline | Supabase email OTP, Postgres, and Upstash admission |
+| Live, `AI_MODE=live` | Redacted YouTube comments, Cloudflare embeddings, Qdrant retrieval, and Groq structured replies | Same authenticated admission and persisted history |
+
+For authenticated local development, put the public Supabase URL and browser key in `src/web/.env.local`, and configure the API variables in `src/api/.env`. Set `FRONTEND_ORIGIN` to the running web origin. Start the API with `.venv/bin/python -m uvicorn src.api.main:app --reload --no-access-log` and the web with `npm --prefix src/web run dev`. Startup applies pending migrations when `DATABASE_URL` is present. Use a direct or session-mode database connection. For email OTP, live provider credentials, and release checks, follow the [deployment runbook](docs/deployment.md).
+
+## Tests
+
+Run these from the repository root after local setup.
 
 ```bash
-cd src/web
-npm ci
-NEXT_PUBLIC_API_URL=http://localhost:8000 npm run dev
+.venv/bin/python -m ruff check src/api tests/api
+.venv/bin/python -m mypy --explicit-package-bases src/api
+AI_MODE=mock APP_ENV=test .venv/bin/python -m pytest -q tests/api
+npm ci --prefix tests/web
+npm --prefix src/web exec -- tsc --noEmit -p src/web/tsconfig.json
+npm --prefix tests/web run typecheck
+npm --prefix tests/web test
+npm --prefix src/web run build
 ```
 
-Open <http://localhost:3000>. The page displays **API ok** when it receives `{"status":"ok"}` from `/health`, and **API down** after an unsuccessful check. The check runs when the page loads.
-
-On local development, a port-3000 loopback `FRONTEND_ORIGIN` allows both `localhost` and `127.0.0.1`. Other origins, including production, must match exactly. `NEXT_PUBLIC_API_URL` is the API base URL and must be set before starting dev or building when it differs from the local default.
-
-## Verify I1
-
-From the repository root with the Python environment activated and dependencies installed:
-
-```bash
-python -m pytest tests/api
-(cd src/web && npm run build)
-```
-
-See [AGENTS.md](AGENTS.md) for project conventions and [the SDLC checklist](docs/sdlc.md) for progress.
-See the [Codex Cloud workflow](codex/codex-workflow.md) for the parallel testing, PR, and review record.
-
-## Logging in watch mode
-
-Use the development commands above for Python reload and Next.js Fast Refresh.
-Set `LOG_LEVEL=DEBUG` on the API and `NEXT_PUBLIC_LOG_LEVEL=debug` on the web
-when tracing a problem. Both default to info and also accept warn and error.
-API events go to the terminal and to `logs/api.log` at the repository root.
-The file rotates at 5 MiB and keeps three backups. Set `LOG_FILE` to use
-another path, or set it to an empty value for terminal-only logging. Restart
-the API after changing log settings. Frontend events go to the browser console.
-Enable Verbose in browser DevTools to see debug output.
-
-Look for `[CM]` and the run ID to correlate admission, node timing, provider
-calls, storage, and browser polling. Auth and validation failures have stable
-error codes. Application logs omit request text, comments, OTPs, JWTs, and
-provider payloads. The API command disables Uvicorn's raw access log.
-
-## Email OTP and private run history
-
-Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` in
-`src/web/.env.local`. Set `SUPABASE_URL`
-and `DATABASE_URL` in the API process environment. Use the HTTPS Supabase
-project URL and a PostgreSQL connection URL from Supabase Connect. Replace
-the password placeholder including its brackets and URL-encode special
-characters in the password. The database login must be able to
-`SET ROLE authenticated`. Keep the database URL server-side. Set `UPSTASH_REDIS_REST_URL` and
-`UPSTASH_REDIS_REST_TOKEN` in the API environment for the rolling limit of
-three admitted simulations per user per hour.
-
-The API loads `src/api/.env` automatically in local development. Exported
-environment variables take precedence. On Render or with `APP_ENV=production`,
-configure settings through the process environment.
-
-Migrations run automatically on API start when `DATABASE_URL` is set. Use a
-direct or session-mode PostgreSQL connection with privileges to run the
-migrations and to `SET ROLE authenticated`. The API takes a Postgres advisory
-lock, applies pending files in `src/api/migrations/` in filename order and
-records them in `public.schema_migrations`. Each file and its tracking row
-commit together. Write migration SQL without `BEGIN` or `COMMIT`. A failure
-rolls back that file and stops startup. Startup skips migrations when
-`DATABASE_URL` is unset. The disposable-domain seed is staged in
-`src/api/migrations_later/` for a later release.
-
-Keep the `private` schema outside the Supabase Data API. Configure email OTP
-with the six-digit token template, custom SMTP, and an asymmetric JWT signing
-key. Disposable-email blocking and enabling
-`private.before_user_created` are deferred. See [ADR-003](docs/architecture.md#adr-003--email-otp-login-instead-of-google-oauth).
-
-For a local preview at `http://127.0.0.1:3000`, start the API with the matching
-`FRONTEND_ORIGIN=http://127.0.0.1:3000`. Set the optional `NEXT_PUBLIC_TURNSTILE_SITE_KEY` when CAPTCHA is enabled
-in Supabase Auth. With an empty key, the email form omits the widget in
-every environment.
-
-### Live comment retrieval
-
-The API defaults to `AI_MODE=mock`, using synthetic comment fixtures and local
-fake embeddings. For live retrieval, confirm permitted source use as described
-in [the architecture](docs/architecture.md#preview-retrieval-and-cache-design).
-Set `AI_MODE=live`, `GROQ_API_KEY`, an active `GROQ_MODEL` such as
-`openai/gpt-oss-20b`, `YOUTUBE_API_KEY`, `CLOUDFLARE_ACCOUNT_ID`,
-`CLOUDFLARE_API_TOKEN`, `QDRANT_URL`, and `QDRANT_API_KEY` on the API.
-The optional `QDRANT_COLLECTION` defaults to `crowdmind_comments_v1`.
-The Qdrant key must allow collection and index setup and point cleanup.
-Upstash stores a category batch pointer for up to 24 hours. Postgres owns
-the redacted source data. Warm runs reuse the corpus index and only embed
-the per-persona queries.
-
-### Isolated research smoke checks
-
-Keep the API in `AI_MODE=mock`. From the repository root with the API
-environment activated, run either command. They read credentials from the
-process environment or `src/api/.env`.
-
-```bash
-AI_MODE=mock python -m scripts.smoke_research --fetch-only
-AI_MODE=mock python -m scripts.smoke_research --synthetic-index
-```
-
-- `--fetch-only` uses `YOUTUBE_API_KEY` to search for tiffin and home food
-  delivery. It requests comment IDs only, prints counts per video, and
-  discards the responses.
-- `--synthetic-index` uses the Cloudflare and Qdrant credentials listed above.
-  It embeds the checked-in `FIXTURES`, indexes them in
-  `crowdmind_research_smoke_v1` under a fresh run ID, retrieves three matches,
-  deletes that run's points, and checks the remaining count is zero.
-
-The smoke commands run independently of the application. Live YouTube comment
-processing waits on [M1](https://github.com/salman1120/crowdmind/issues/1).
-
-### Local keyless mock
-
-Run the dedicated test launcher from the repo root instead of the production
-ASGI entry point. It binds to loopback, forces mock mode, and stores runs
-only in memory. Its local rate limiter needs no Redis credentials.
-
-```bash
-FRONTEND_ORIGIN=http://127.0.0.1:3000 python -m tests.api.local_mock
-```
-
-In a second terminal, run the Next.js development server with Supabase
-variables explicitly empty if you have a populated `.env.local`.
-
-```bash
-cd src/web
-NEXT_PUBLIC_SUPABASE_URL= NEXT_PUBLIC_SUPABASE_ANON_KEY= \
-  NEXT_PUBLIC_API_URL=http://127.0.0.1:8000 npm run dev -- --hostname 127.0.0.1
-```
-
-Open <http://127.0.0.1:3000>. The production ASGI app always requires a
-verified bearer token on simulation and history routes. It has no
-environment flag for bypassing auth, and the production Next.js build
-disables the local demo branch.
+Set `CROWDMIND_TEST_DATABASE_URL` to a disposable database with the test roles to include PostgreSQL tests. The [API testing notes](codex/05-testing.md#api-tests) include the bootstrap SQL. For web coverage, run `npm --prefix tests/web run test:coverage`. [GitHub Actions](.github/workflows/ci.yml) runs the API and web checks on PRs and `main`.
 
 ### Browser automation
 
-Start the [local keyless mock](#local-keyless-mock), then run these commands
-from the repository root.
+With the keyless demo running, install Playwright and run a smoke suite.
 
 ```bash
-cd tests/web/automation
-npm ci
-npx playwright install chromium firefox webkit
-npm run test:compat
+npm ci --prefix tests/web/automation
+npm --prefix tests/web/automation exec -- playwright install chromium firefox webkit
+npm --prefix tests/web/automation run test:compat
 ```
 
-The compatibility suite uses Chrome for Testing, Firefox, WebKit, and locally
-installed Microsoft Edge. Pass browser names after `--` to select a subset.
-Restart the mock API before running `npm run test:quota`, and again before
-running the native Safari test. Each suite uses the mock user's rolling
-allowance. `CROWDMIND_WEB_URL` and `CROWDMIND_API_URL` override the local URLs.
+The compatibility suite covers Chrome for Testing, Firefox, WebKit, and locally installed Edge. Restart the mock API before the quota suite (`npm --prefix tests/web/automation run test:quota`) or native Safari suite so each has all three runs available. For native Safari on macOS, run `safaridriver --enable`, start `safaridriver -p 43517` in another terminal, and run `.venv/bin/python tests/web/automation/native-safari-quota.py`. The [testing evidence](codex/05-testing.md) covers regression checks and [the code review](codex/06-code-review.md) records browser verification.
 
-For native Safari on macOS, stop any existing Safari WebDriver process and
-run `safaridriver --enable` once in Terminal. Complete the macOS authentication
-prompt if shown. Then start `safaridriver -p 43517` in a separate terminal and
-run `python native-safari-quota.py` from the automation folder. If session
-startup times out after enabling **Allow remote automation** in Safari’s
-Developer Settings, the terminal enable step resolved that timeout on Safari
-27.2. This test uses Python’s standard library and the system Safari browser.
-
-For the keyboard failure-and-retry suite, stop the keyless Next.js server and
-start it with the settings below. Playwright intercepts the auth and API calls.
+The keyboard retry suite intercepts auth and API calls. Stop the regular web server and start its isolated preview before running the test.
 
 ```bash
 NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:8125 \
@@ -187,5 +99,25 @@ NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:8125 \
   npm --prefix src/web run dev -- --hostname 127.0.0.1 --port 3124
 ```
 
-From the repo root, run `npm --prefix tests/web/automation run test:keyboard`.
-The suite checks sign-out, history, and allowance at 1280 px and 375 px.
+In another terminal, run `npm --prefix tests/web/automation run test:keyboard`.
+
+## Tech and AI concepts
+
+| Area | Implementation |
+| --- | --- |
+| Web and API | Next.js App Router, React, and TypeScript on Vercel. FastAPI and Pydantic on Render. |
+| Identity and data | Supabase email OTP and JWT verification. Postgres row-level security isolates run history. Upstash Redis enforces rolling admission quotas. |
+| Retrieval-augmented generation (RAG) | YouTube supplies source material. Cloudflare Workers AI embeds redacted text, and Qdrant filters semantic search by category, batch, and expiry. Verified source references become citations. |
+| Structured generation and orchestration | LangChain requests Pydantic-shaped replies from Groq. LangGraph coordinates research, personas, parallel citation binding with `Send`, debate, and report assembly. |
+| Aggregation and uncertainty | Application code tallies the before and after votes, deduplicates objections per persona, and computes a Wilson confidence range from the final simulated votes. |
+
+## Logging and verification tools
+
+- The authenticated API command supports reload, and Next.js dev uses Fast Refresh. Set `LOG_LEVEL=DEBUG` and `NEXT_PUBLIC_LOG_LEVEL=debug` when tracing a run. Use `[CM]` and a run ID to follow node timing, model usage, and polling. The API logs to the terminal and a rotating `logs/api.log` by default. Set `LOG_FILE=` for terminal-only output.
+- Run `.venv/bin/python -m scripts.benchmark_simulation` for keyless graph timings. See [Performance](docs/architecture.md#7-performance) for the benchmark scope and results.
+
+### Isolated research smoke checks
+
+Run `AI_MODE=mock .venv/bin/python -m scripts.smoke_research --fetch-only` for YouTube counts. Use `--synthetic-index` to exercise Cloudflare and Qdrant on fixtures and clean up the test points. The two modes use separate configured provider credentials.
+
+See [AGENTS.md](AGENTS.md) for repository conventions, [the security review](docs/security-review.md) for findings, and [the SDLC checklist](docs/sdlc.md) for release status.
