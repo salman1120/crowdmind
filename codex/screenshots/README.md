@@ -9,6 +9,7 @@
 | [mock-workspace.png](mock-workspace.png) | 2026-11-30 | Fresh keyless Chromium session with the idea form, allowance, and progress tracker. |
 | [mock-report.png](mock-report.png) | 2026-11-30 | Completed keyless fixture run showing purchase intent, the confidence range, objections, and a suggested offer. |
 | [vercel-production-deploy.png](vercel-production-deploy.png) | 2026-11-30 | Vercel production deployment `DifKSK4Bx` is Ready on `crowdmind-ruby.vercel.app`, built from `main` at `f9edfe5` (merge of PR #24). |
+| [vercel-deployment-checks.png](vercel-deployment-checks.png) | Pending | Vercel settings for required **API checks** and **Web checks**, with automatic production domain assignment enabled. |
 | [render-health.png](render-health.png) | 2026-11-30 | Hosted API `https://crowdmind-cxen.onrender.com/health` returns `{"status":"ok"}`. |
 | [branch-protection-main.png](branch-protection-main.png) | 2026-11-30 | Classic branch protection rule on `main`, applying to 1 branch. |
 | [branch-protection-rule.png](branch-protection-rule.png) | 2026-11-30 | The rule settings: pull request required, status checks required and up to date, with **API checks** and **Web checks** from GitHub Actions. |
