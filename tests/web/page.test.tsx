@@ -101,7 +101,7 @@ describe("account changes", () => {
       if (path === `/runs/${runId}`) return Response.json(completeRun);
     });
     await renderWorkspace();
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Alice’s report/ })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Alice’s report/ })); });
     expect(screen.getByRole("heading", { name: "Purchase intent" })).toBeTruthy();
 
     await changeSession(bob);
@@ -155,12 +155,12 @@ describe("account changes", () => {
       }
     });
     const view = await renderWorkspace();
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Alice’s report/ })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Alice’s report/ })); });
     expect(screen.getByRole("heading", { name: "Purchase intent" })).toBeTruthy();
 
     await changeSession({ ...alice, access_token: "refreshed-alice-token" });
     expect(screen.getByRole("heading", { name: "Purchase intent" })).toBeTruthy();
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Alice’s other run/ })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Alice’s other run/ })); });
     expect(requests).toHaveLength(2);
     expect(requests.every(({ signal }) => signal?.aborted === false)).toBe(true);
 
@@ -170,7 +170,7 @@ describe("account changes", () => {
       oldHistory.resolve(Response.json({ items: [savedRun("late", "Alice’s delayed history")] }));
       oldPoll.resolve(Response.json(completeRun));
     });
-    expect(screen.getByRole("button", { name: /Bob’s run/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Bob’s run/ })).toBeTruthy();
     expect(screen.queryByText(/Alice’s/)).toBeNull();
     expect(screen.queryByRole("heading", { name: "Purchase intent" })).toBeNull();
     expect(screen.getByRole("heading", { name: "Ready when you are" })).toBeTruthy();
@@ -271,7 +271,7 @@ describe("run polling", () => {
       if (path === `/runs/${runId}`) return poll();
     });
     await renderWorkspace();
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Past idea/ })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Past idea/ })); });
     expect(screen.getByRole("alert").textContent).toContain(message);
     expect(screen.getByRole("button", { name: "Run simulation" })).toHaveProperty("disabled", false);
     await act(() => vi.advanceTimersByTimeAsync(30000));
