@@ -3,6 +3,7 @@ import logging
 import os
 import re
 from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from decimal import Decimal
 from operator import add
 from time import monotonic
@@ -121,12 +122,13 @@ def mock_debate_round(idea: IdeaInput, customers: list[Customer], round_number: 
     })
 
 
-def live_model() -> ChatGroq:
+def live_model(model_name: str | None = None) -> ChatGroq:
     return ChatGroq(
-        model=os.environ.get("GROQ_MODEL") or "openai/gpt-oss-20b",
+        model=model_name or os.environ.get("GROQ_MODEL") or "openai/gpt-oss-20b",
         temperature=0,
         timeout=MODEL_TIMEOUT_SECONDS,
         max_retries=0,
+        reasoning_effort="low",
     )
 
 
@@ -153,6 +155,7 @@ def run_simulation(
     grounded: bool = False,
     category_chat: Runnable[Messages, SearchPhrase] | None = None,
     debate_chat: Runnable[Messages, DebateRound] | None = None,
+    step_scope: Callable[[str], AbstractContextManager[None]] | None = None,
 ) -> SimulationResult:
     index = research if research is not None else MockResearch()
     retry_available = True
@@ -164,28 +167,33 @@ def run_simulation(
 
     @timed_step("model.structured_output")
     def invoke(
+        step: str,
         operation: Callable[[Messages], Model],
         messages: Messages,
         correction: str,
         error: type[InvalidPanelOutput],
     ) -> Model:
         nonlocal retry_available
-        while True:
-            try:
-                return operation(messages)
-            except (OutputParserException, ValidationError, InvalidPanelOutput):
-                pass
-            except BadRequestError as exc:
-                body = exc.body
-                details = body.get("error", body) if isinstance(body, dict) else None
-                code = details.get("code") if isinstance(details, dict) else None
-                if code not in ("tool_use_failed", "json_validate_failed"):
-                    raise
-            if not retry_available:
-                raise error() from None
-            event(logging.WARNING, "model.structured_output", "retrying", code="INVALID_MODEL_OUTPUT")
-            retry_available = False
-            messages = [*messages, HumanMessage(content=correction)]
+        can_retry = retry_available if step_scope is None else True
+        with step_scope(step) if step_scope is not None else nullcontext():
+            while True:
+                try:
+                    return operation(messages)
+                except (OutputParserException, ValidationError, InvalidPanelOutput):
+                    pass
+                except BadRequestError as exc:
+                    body = exc.body
+                    details = body.get("error", body) if isinstance(body, dict) else None
+                    code = details.get("code") if isinstance(details, dict) else None
+                    if code not in ("tool_use_failed", "json_validate_failed"):
+                        raise
+                if not can_retry:
+                    raise error() from None
+                event(logging.WARNING, "model.structured_output", "retrying", code="INVALID_MODEL_OUTPUT")
+                if step_scope is None:
+                    retry_available = False
+                can_retry = False
+                messages = [*messages, HumanMessage(content=correction)]
 
     def progress(step: str, value: int) -> None:
         if on_node is not None:
@@ -210,6 +218,7 @@ def run_simulation(
             category = resolve_category(input_idea)
         else:
             phrase = invoke(
+                "category",
                 lambda messages: SearchPhrase.model_validate(call_model(category_chat, messages)),
                 [SystemMessage(content=CATEGORY_V1), HumanMessage(content=prompt_json({
                     "name": clean_text(input_idea.name), "description": clean_text(input_idea.description),
@@ -254,6 +263,7 @@ def run_simulation(
             return validate_reason_evidence(panel, state["evidence"]) if grounded else panel
 
         panel = invoke(
+            "personas",
             generate,
             [SystemMessage(content=PERSONAS_V1), HumanMessage(content=prompt_json({
                 "idea": idea_data, "evidence": [{"source_ref": source.ref, "text": source.text}
@@ -344,6 +354,7 @@ def run_simulation(
             return output
 
         validated = invoke(
+            f"debate_round_{round_number}",
             generate, [SystemMessage(content=DEBATE_V1), HumanMessage(content=prompt_json(context))],
             DEBATE_RETRY_V1, InvalidPanelOutput,
         )

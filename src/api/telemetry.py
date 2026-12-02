@@ -11,6 +11,7 @@ from typing import Literal
 from uuid import UUID
 
 run_context: ContextVar[UUID | None] = ContextVar("log_run_id", default=None)
+model_call_context: ContextVar[tuple[str, int] | None] = ContextVar("model_call_context", default=None)
 logger = logging.getLogger("src.api")
 ROOT = Path(__file__).resolve().parents[2]
 FORMAT = logging.Formatter("%(asctime)s %(levelname)s %(message)s")
@@ -50,6 +51,7 @@ def event(
     customer_name: str | None = None, evidence_ref: str | None = None,
     metrics: dict[str, int] | None = None,
     provider: Literal["groq", "gemini"] | None = None,
+    model: str | None = None,
 ) -> None:
     fields = ["[CM]", f"step={step}", f"status={status}"]
     bound_run_id = run_id or run_context.get()
@@ -61,6 +63,8 @@ def event(
         fields.append(f"error_code={code}")
     if provider is not None:
         fields.append(f"provider={provider}")
+    if model is not None:
+        fields.append(f"model={model}")
     if customer_name is not None:
         fields.append(f"customer_name={json.dumps(customer_name)}")
     if evidence_ref is not None:

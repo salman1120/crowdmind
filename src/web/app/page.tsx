@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, ArrowRight, CircleAlert, ClipboardList, Clock3, FlaskConical, History, LogOut, PanelsTopLeft, Play, Sparkles } from "lucide-react";
+import { Activity, ArrowRight, CircleAlert, ClipboardList, Clock3, FlaskConical, History, LogOut, PanelsTopLeft, Play, Sparkles, Trash2 } from "lucide-react";
 import { Report, Stepper, type Simulation, steps } from "./run-view";
 import { LastRunDialog, QuotaCard, shortWait, useRunQuota } from "./run-quota";
 import type { Session } from "@supabase/supabase-js";
@@ -548,18 +548,21 @@ export default function Home() {
                         {{ succeeded: "Complete", failed: "Failed", queued: "Queued", running: "Running" }[run.status]}
                       </span>
                     </button>
-                    <button className="button secondary history-delete" type="button" disabled={submitting}
-                      aria-label={`Delete ${run.idea_name}`} onClick={() => {
+                    <button className="button history-delete" type="button" disabled={submitting}
+                      aria-label={`Delete ${run.idea_name}`} title="Delete simulation" onClick={() => {
                         setDeleteError("");
                         setDeleteTarget(run);
-                      }}>Delete</button></li>
+                      }}><Trash2 size={17} aria-hidden="true" /></button></li>
                   ))}</ul>}
                 <dialog className="card delete-dialog" ref={deleteDialog} aria-labelledby="delete-run-heading"
                   aria-describedby="delete-run-description" onCancel={(event) => {
                     event.preventDefault();
                     if (!deletingRun) setDeleteTarget(null);
                   }}>
-                  <h2 id="delete-run-heading">Delete this simulation?</h2>
+                  <div className="section-heading">
+                    <span className="icon-tile"><CircleAlert size={19} aria-hidden="true" /></span>
+                    <h2 id="delete-run-heading">Delete this simulation?</h2>
+                  </div>
                   <p id="delete-run-description">
                     This permanently removes {deleteTarget?.idea_name} and its saved report.
                   </p>
@@ -569,7 +572,8 @@ export default function Home() {
                       onClick={() => setDeleteTarget(null)}>Cancel</button>
                     <PendingButton className="button danger" pending={deletingRun}
                       onClick={() => { void deleteRun(); }}>
-                      {deletingRun ? "Deleting…" : "Delete simulation"}
+                      <Trash2 size={15} aria-hidden="true" />
+                      {deletingRun ? "Deleting…" : <span>Delete<span className="sr-only"> simulation</span></span>}
                     </PendingButton>
                   </div>
                 </dialog>

@@ -18,7 +18,9 @@ from langchain_core.runnables import Runnable, RunnableConfig, RunnableLambda
 from langchain_groq import ChatGroq
 from pydantic import BaseModel
 
-from .telemetry import event
+from .groq_budget import ModelCapacityError
+from .rate_limit import RateLimitUnavailable
+from .telemetry import event, model_call_context
 
 Model = TypeVar("Model", bound=BaseModel)
 Messages = list[BaseMessage]
@@ -73,6 +75,7 @@ class GeminiProvider:
         response_schema = schema.model_json_schema()
 
         def invoke(messages: Messages) -> Model:
+            step, completion = model_call_context.get() or ("model.request", 2048)
             system = []
             contents = []
             for message in messages:
@@ -90,7 +93,7 @@ class GeminiProvider:
                     "responseMimeType": "application/json",
                     "responseJsonSchema": response_schema,
                     "temperature": 0,
-                    "maxOutputTokens": 2048,
+                    "maxOutputTokens": completion,
                     "thinkingConfig": {"thinkingLevel": "MINIMAL"},
                 },
             }
@@ -102,7 +105,8 @@ class GeminiProvider:
                 headers={"Content-Type": "application/json"},
             )
             request.add_unredirected_header("X-goog-api-key", self.api_key)
-            event(logging.INFO, "model.request", "started", provider="gemini")
+            started = monotonic()
+            event(logging.INFO, step, "started", provider="gemini", model=self.model)
             try:
                 with urlopen(request, timeout=MODEL_TIMEOUT_SECONDS) as response:
                     payload = json.load(response)
@@ -116,6 +120,13 @@ class GeminiProvider:
                 if isinstance(exc, TimeoutError):
                     raise
                 raise GeminiRequestError() from None
+            metadata = payload.get("usageMetadata") if isinstance(payload, dict) else None
+            if isinstance(metadata, dict):
+                counts = {key: value for key, value in metadata.items() if type(value) is int and value >= 0}
+                event(logging.INFO, step, "model_usage", started=started, provider="gemini", model=self.model,
+                      metrics={"prompt_tokens": counts.get("promptTokenCount", 0),
+                               "completion_tokens": counts.get("candidatesTokenCount", 0) + counts.get("thoughtsTokenCount", 0),
+                               "total_tokens": counts.get("totalTokenCount", 0)})
             try:
                 parts = payload["candidates"][0]["content"]["parts"]
                 text = "".join(part["text"] for part in parts if not part.get("thought"))
@@ -174,6 +185,38 @@ class LiveProvider:
             self.using_fallback = True
             event(logging.WARNING, "model.failover", "switching", provider="gemini")
             return fallback.invoke(messages, config)
+
+        return RunnableLambda(invoke)
+
+    def ordered(self, schema: type[Model], primary: StructuredProvider,
+                other: StructuredProvider | None) -> Runnable[Messages, Model]:
+        groq_models = [primary.structured(schema)]
+        if other is not None:
+            groq_models.append(other.structured(schema))
+        gemini = self.fallback.structured(schema) if self.fallback is not None else None
+
+        def invoke(messages: Messages, config: RunnableConfig) -> Model:
+            failure: Exception = ModelCapacityError()
+            for model in groq_models:
+                if monotonic() >= self.deadline:
+                    raise TimeoutError
+                try:
+                    try:
+                        return model.invoke(messages, config)
+                    except APIStatusError as exc:
+                        if not self.wait_for_retry(exc):
+                            raise
+                        return model.invoke(messages, config)
+                except APIStatusError as exc:
+                    if exc.status_code != 429 and not 500 <= exc.status_code < 600:
+                        raise
+                    failure = exc
+                except (ModelCapacityError, RateLimitUnavailable) as exc:
+                    failure = exc
+            if gemini is not None and monotonic() + MODEL_TIMEOUT_SECONDS < self.deadline:
+                event(logging.WARNING, "model.failover", "switching", provider="gemini")
+                return gemini.invoke(messages, config)
+            raise failure
 
         return RunnableLambda(invoke)
 

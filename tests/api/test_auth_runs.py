@@ -18,7 +18,7 @@ from jwt import PyJWKClient
 from jwt.exceptions import PyJWKClientConnectionError
 from langchain_groq import ChatGroq
 
-from src.api import category_cache, main, model_providers, research_providers
+from src.api import category_cache, groq_routing, main, model_providers, research_providers
 from src.api.main import app
 from src.api.migrate import migrate
 from src.api.runs import RunStore, get_store
@@ -302,9 +302,14 @@ def test_live_provider_failure_quota(
     monkeypatch.setenv("AI_MODE", "live")
     monkeypatch.setenv("GROQ_API_KEY", "test")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setenv("GROQ_FAST_MODEL", groq_routing.FAST_MODEL)
+    monkeypatch.setenv("GROQ_REASONING_MODEL", groq_routing.FAST_MODEL)
+    monkeypatch.setattr(main.GroqBudget, "command", lambda *_args, **_kwargs: 0)
+    monkeypatch.setattr(groq_routing.tiktoken, "get_encoding",
+                        lambda _name: SimpleNamespace(encode_ordinary=lambda _text: []))
     monkeypatch.setattr(main, "SIMULATION_TIMEOUT_SECONDS", timeout)
     monkeypatch.setattr(main, "LiveResearch", lambda _run_id, **_kwargs: MockResearch())
-    monkeypatch.setattr(main, "live_model", lambda: ChatGroq(
+    monkeypatch.setattr(main, "live_model", lambda _name: ChatGroq(
         api_key="test", model="openai/gpt-oss-20b", client=SimpleNamespace(create=create), max_retries=0,
     ))
     monkeypatch.setattr(model_providers, "sleep", delays.append)

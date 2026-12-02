@@ -1,0 +1,151 @@
+"""Q1 structured Groq routing, bounded completion and usage accounting."""
+
+import json
+import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
+from time import monotonic
+from typing import Any
+
+import tiktoken
+from groq import APIStatusError
+from langchain_core.runnables import Runnable, RunnableLambda
+from langchain_groq import ChatGroq
+
+from .groq_budget import GroqBudget, ModelCapacityError, Reservation
+from .model_providers import GroqProvider, LiveProvider, Messages, Model, StructuredProvider
+from .rate_limit import RateLimitUnavailable
+from .telemetry import event, model_call_context
+
+FAST_MODEL = "openai/gpt-oss-20b"
+REASONING_MODEL = "openai/gpt-oss-120b"
+# (maximum prompt + completion, maximum completion including reasoning)
+STEP_LIMITS = {"category": (600, 160), "personas": (2200, 750),
+               "debate_round_1": (1500, 640), "debate_round_2": (1750, 640), "debate_round_3": (1750, 640)}
+PROVIDER_FRAMING_ALLOWANCE = 80
+
+
+@dataclass
+class StepReservation:
+    name: str
+    budget: GroqBudget
+    deadline: float
+    attempts: int = 0
+    validation: bool = False
+    held: dict[str, Reservation] = field(default_factory=dict)
+
+
+_step: ContextVar[StepReservation | None] = ContextVar("groq_step", default=None)
+
+
+class MeteredGroqClient:
+    def __init__(self, client: Any, model: str) -> None:
+        self.client = client
+        self.model = model
+
+    def create(self, **kwargs: Any) -> Any:
+        step = _step.get()
+        assert step is not None
+        total, completion = STEP_LIMITS[step.name]
+        # Count the same messages and schema that LangChain passes to the SDK.
+        payload = json.dumps([kwargs["messages"], kwargs.get("response_format"), kwargs.get("tools")],
+                             ensure_ascii=False, separators=(",", ":"))
+        try:
+            encoding = tiktoken.get_encoding("o200k_harmony")
+        except (OSError, ValueError):
+            raise RateLimitUnavailable() from None
+        prompt = len(encoding.encode_ordinary(payload)) + PROVIDER_FRAMING_ALLOWANCE
+        completion = min(completion, total - prompt)
+        if completion <= 0:
+            raise ModelCapacityError()
+
+        held = step.held.get(self.model)
+        if step.validation and held is not None:
+            reservation = step.budget.claim_validation(held, total)
+            del step.held[self.model]
+        else:
+            reservation = step.budget.reserve(self.model, total, validation=not step.validation and held is None)
+            if reservation.validation is not None:
+                step.held[self.model] = reservation
+        if monotonic() >= step.deadline:
+            step.budget.release_validation(reservation)
+            raise TimeoutError
+        kwargs["max_completion_tokens"] = completion
+        kwargs.pop("max_tokens", None)
+        response_headers = None
+        usage = None
+        started = monotonic()
+        try:
+            if hasattr(self.client, "with_raw_response"):
+                raw = self.client.with_raw_response.create(**kwargs)
+                response_headers = raw.headers
+                result = raw.parse()
+            else:
+                result = self.client.create(**kwargs)
+            usage = result.get("usage") if isinstance(result, dict) else result.usage
+            if usage is not None and not isinstance(usage, dict):
+                usage = usage.model_dump()
+            return result
+        except APIStatusError as exc:
+            response_headers = exc.response.headers
+            raise
+        finally:
+            numeric = {}
+            actual = None
+            if isinstance(usage, dict):
+                for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+                    value = usage.get(key)
+                    if type(value) is int and value >= 0:
+                        numeric[key] = value
+                actual = numeric.get("total_tokens")
+            event(logging.INFO, step.name, "model_usage" if numeric else "model_usage_unavailable",
+                  started=started, provider="groq", model=self.model,
+                  metrics={"reserved_tokens": total, "max_completion_tokens": completion, **numeric})
+            headers = response_headers if response_headers is not None else {}
+            try:
+                step.budget.settle(reservation, actual, headers.get("x-ratelimit-remaining-tokens"),
+                                   headers.get("x-ratelimit-reset-tokens"), headers.get("x-ratelimit-limit-tokens"))
+            except RateLimitUnavailable:
+                event(logging.WARNING, step.name, "budget_reconcile_unavailable", provider="groq", model=self.model)
+
+
+def metered_groq(model: ChatGroq) -> GroqProvider:
+    return GroqProvider(model.model_copy(update={"client": MeteredGroqClient(model.client, model.model_name)}))
+
+
+class GroqRouting:
+    def __init__(self, fast: ChatGroq, reasoning: ChatGroq, fallback: StructuredProvider | None,
+                 deadline: float, budget: GroqBudget) -> None:
+        self.budget = budget
+        self.deadline = deadline
+        self.fast = metered_groq(fast)
+        self.reasoning = metered_groq(reasoning)
+        self.provider = LiveProvider(self.fast, fallback, deadline)
+
+    @contextmanager
+    def step(self, name: str) -> Iterator[None]:
+        scope = StepReservation(name, self.budget, self.deadline)
+        token = _step.set(scope)
+        call_token = model_call_context.set((name, STEP_LIMITS[name][1]))
+        try:
+            yield
+        finally:
+            model_call_context.reset(call_token)
+            _step.reset(token)
+            for pending in scope.held.values():
+                self.budget.release_validation(pending)
+
+    def structured(self, schema: type[Model], *, reasoning: bool = False) -> Runnable[Messages, Model]:
+        primary, other = (self.reasoning, self.fast) if reasoning else (self.fast, self.reasoning)
+        model = self.provider.ordered(schema, primary, other if primary.model.model_name != other.model.model_name else None)
+
+        def mark_attempt(messages: Messages) -> Messages:
+            scope = _step.get()
+            assert scope is not None
+            scope.validation = scope.attempts > 0
+            scope.attempts += 1
+            return messages
+
+        return RunnableLambda(mark_attempt) | model

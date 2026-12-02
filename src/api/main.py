@@ -20,9 +20,11 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .auth import AuthFailure, require_user
 from .cleanup import cleanup_enabled, cleanup_loop
+from .groq_budget import GroqBudget, ModelCapacityError
+from .groq_routing import FAST_MODEL, REASONING_MODEL, GroqRouting
 from .migrate import migrate
 from .model_providers import (
-    DEFAULT_GEMINI_MODEL, GeminiProvider, GeminiRequestError, GroqProvider, LiveProvider, retry_after_seconds,
+    DEFAULT_GEMINI_MODEL, GeminiProvider, GeminiRequestError, retry_after_seconds,
 )
 from .rate_limit import (
     ProviderBudgetExhausted, RateLimitUnavailable, RunQuota, UpstashRateLimiter, UserRateLimited, get_rate_limiter,
@@ -239,15 +241,21 @@ async def complete_run(
         else:
             gemini_key = os.environ.get("GEMINI_API_KEY")
             gemini_model = os.environ.get("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL
-            provider = LiveProvider(
-                GroqProvider(live_model()), GeminiProvider(gemini_key, gemini_model) if gemini_key else None, deadline,
+            fast = os.environ.get("GROQ_FAST_MODEL") or os.environ.get("GROQ_MODEL") or FAST_MODEL
+            reasoning = os.environ.get("GROQ_REASONING_MODEL") or REASONING_MODEL
+            if {fast, reasoning} - {FAST_MODEL, REASONING_MODEL}:
+                raise RateLimitUnavailable()
+            provider = GroqRouting(
+                live_model(fast), live_model(reasoning),
+                GeminiProvider(gemini_key, gemini_model) if gemini_key else None, deadline, GroqBudget(),
             )
             result = run_simulation(
                 idea, provider.structured(PersonaPanel), on_node,
                 research=LiveResearch(run_id),
                 grounded=True,
                 category_chat=provider.structured(SearchPhrase),
-                debate_chat=provider.structured(DebateRound),
+                debate_chat=provider.structured(DebateRound, reasoning=True),
+                step_scope=provider.step,
             )
         if previous_node:
             event(logging.INFO, previous_node, "succeeded", started=node_started)
@@ -278,6 +286,11 @@ async def complete_run(
         failure = ("CITATION_INVALID", "A panel citation could not be verified.")
     except InvalidPanelOutput:
         failure = ("MODEL_OUTPUT_INVALID", "The model returned an invalid panel.")
+    except ModelCapacityError as exc:
+        retry_after = exc.retry_after
+        failure = ("MODEL_BUSY", "The AI model is busy right now. Please try again in about a minute.")
+    except RateLimitUnavailable:
+        failure = ("PROVIDER_UNAVAILABLE", "Could not reach the simulation model.")
     except (GroqError, GeminiRequestError) as exc:
         provider_status = exc.status if isinstance(exc, GeminiRequestError) else (
             exc.status_code if isinstance(exc, APIStatusError) else None
