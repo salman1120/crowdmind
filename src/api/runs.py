@@ -20,6 +20,17 @@ class RunStoreUnavailable(Exception):
     """Run storage is unavailable."""
 
 
+class RunNoLongerActive(Exception):
+    pass
+
+
+class RunInProgress(Exception):
+    pass
+
+
+REFUNDABLE_FAILURES = frozenset({"MODEL_BUSY", "PROVIDER_UNAVAILABLE"})
+
+
 class AcceptedRun(BaseModel):
     runId: UUID
 
@@ -29,7 +40,6 @@ class RunSummary(BaseModel):
     idea_name: str
     status: str
     created_at: datetime
-    expires_at: datetime
 
 
 class RunDetail(RunSummary):
@@ -39,6 +49,7 @@ class RunDetail(RunSummary):
     progress: int = 0
     failure_code: str | None = None
     failure_message: str | None = None
+    retry_after_seconds: int | None = None
 
 
 def require_row(row: dict[str, Any] | None) -> dict[str, Any]:
@@ -79,10 +90,6 @@ class RunStore:
             now_ms = require_row(conn.execute(
                 "SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS ms"
             ).fetchone())["ms"]
-            conn.execute("""
-                DELETE FROM private.admissions
-                WHERE user_id = %s AND admitted_at <= to_timestamp(%s / 1000.0) - interval '1 hour'
-                """, (user_id, now_ms))
             admissions = conn.execute("""
                 SELECT run_id, floor(extract(epoch FROM admitted_at) * 1000)::bigint AS ms
                 FROM private.admissions
@@ -104,6 +111,19 @@ class RunStore:
                 (run_id, user_id),
             )
         return run_id
+
+    def delete(self, user_id: UUID, run_id: UUID) -> bool:
+        with self.connection(user_id) as conn:
+            deleted = conn.execute(
+                "DELETE FROM private.runs WHERE id = %s AND user_id = %s RETURNING id", (run_id, user_id),
+            ).fetchone()
+            if deleted is not None:
+                return True
+            if conn.execute(
+                "SELECT 1 FROM private.runs WHERE id = %s AND user_id = %s", (run_id, user_id),
+            ).fetchone() is not None:
+                raise RunInProgress()
+            return False
 
     @timed_step("storage.run_quota")
     def quota(self, user_id: UUID) -> RunQuota:
@@ -130,14 +150,6 @@ class RunStore:
 
     @timed_step("storage.finalize")
     def finish(self, user_id: UUID, run_id: UUID, result: SimulationResult) -> bool:
-        source_expiry = min(
-            (
-                customer.citation.source_expires_at
-                for customer in result.customers
-                if customer.citation and customer.citation.source_expires_at is not None
-            ),
-            default=None,
-        )
         with self.connection(user_id) as conn:
             updated = conn.execute("""
                 UPDATE private.runs SET status = 'succeeded', current_step = 'done', progress = 100,
@@ -148,21 +160,32 @@ class RunStore:
             if updated:
                 conn.execute(
                     """
-                    INSERT INTO private.reports (run_id, payload, content_expires_at)
-                    SELECT id, %s, least(expires_at, coalesce(%s::timestamptz, expires_at))
-                    FROM private.runs WHERE id = %s
+                    INSERT INTO private.reports (run_id, payload) VALUES (%s, %s)
                     """,
-                    (Jsonb(result.model_dump(mode="json")), source_expiry, run_id),
+                    (run_id, Jsonb(result.model_dump(mode="json"))),
                 )
         return updated == 1
 
-    def fail(self, user_id: UUID, run_id: UUID, code: str, message: str) -> None:
+    def fail(
+        self, user_id: UUID, run_id: UUID, code: str, message: str, retry_after_seconds: int | None = None,
+    ) -> None:
         with self.connection(user_id) as conn:
-            conn.execute("""
-                UPDATE private.runs SET status = 'failed', failure_code = %s,
-                    failure_message = %s, finished_at = clock_timestamp()
-                WHERE id = %s AND user_id = %s AND status IN ('queued', 'running')
-                """, (code, message, run_id, user_id))
+            row = conn.execute("""
+                UPDATE private.runs SET status = 'failed',
+                    failure_code = CASE WHEN %(refund)s AND deadline_at <= statement_timestamp()
+                        THEN 'RUN_TIMEOUT' ELSE %(code)s END,
+                    failure_message = CASE WHEN %(refund)s AND deadline_at <= statement_timestamp()
+                        THEN 'The simulation took too long. Please try again.' ELSE %(message)s END,
+                    retry_after_seconds = CASE WHEN %(refund)s AND deadline_at <= statement_timestamp()
+                        THEN NULL ELSE %(retry_after)s::integer END,
+                    finished_at = clock_timestamp()
+                WHERE id = %(run_id)s AND user_id = %(user_id)s AND status IN ('queued', 'running')
+                RETURNING failure_code
+                """, {"refund": code in REFUNDABLE_FAILURES, "code": code, "message": message,
+                      "retry_after": retry_after_seconds, "run_id": run_id, "user_id": user_id}).fetchone()
+            if row is not None and row["failure_code"] in REFUNDABLE_FAILURES:
+                conn.execute("DELETE FROM private.admissions WHERE run_id = %s AND user_id = %s",
+                             (run_id, user_id))
 
     def reconcile(self, conn: psycopg.Connection[dict[str, Any]], user_id: UUID) -> None:
         conn.execute("""
@@ -179,7 +202,7 @@ class RunStore:
             self.reconcile(conn, user_id)
             rows = conn.execute(
                 """
-                SELECT id, idea_name, status, created_at, expires_at
+                SELECT id, idea_name, status, created_at
                 FROM private.runs WHERE user_id = %s
                 ORDER BY created_at DESC, id DESC LIMIT %s
                 """,
@@ -193,9 +216,9 @@ class RunStore:
             self.reconcile(conn, user_id)
             row = conn.execute(
                 """
-                SELECT r.id, r.idea_name, r.status, r.created_at, r.expires_at,
+                SELECT r.id, r.idea_name, r.status, r.created_at,
                        r.description, r.target_customer, r.price_inr, r.category_input,
-                       r.current_step, r.progress, r.failure_code, r.failure_message, p.payload
+                       r.current_step, r.progress, r.failure_code, r.failure_message, r.retry_after_seconds, p.payload
                 FROM private.runs AS r LEFT JOIN private.reports AS p ON p.run_id = r.id
                 WHERE r.id = %s AND r.user_id = %s
                 """,
@@ -212,6 +235,7 @@ class RunStore:
                          idea=idea,
                          current_step=row["current_step"], progress=row["progress"],
                          failure_code=row["failure_code"], failure_message=row["failure_message"],
+                         retry_after_seconds=row["retry_after_seconds"],
                          result=SimulationResult.model_validate(row["payload"]) if row["payload"] else None)
 
 

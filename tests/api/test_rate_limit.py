@@ -78,3 +78,24 @@ def test_live_provider_budget_rejects_before_charging_user(
         assert response.json()["error"]["code"] == "PROVIDER_QUOTA"
         assert client.get("/runs/quota").json()["remaining"] == 3
         assert client.get("/runs").json() == {"items": []}
+
+
+def test_delete_limiter_uses_only_the_separate_per_user_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("UPSTASH_REDIS_REST_URL", "https://redis.example.com")
+    monkeypatch.setenv("UPSTASH_REDIS_REST_TOKEN", "test-token")
+    commands = []
+
+    def redis(request: Request, timeout: int) -> BytesIO:
+        commands.append(json.loads(request.data or b""))
+        return BytesIO(b'{"result":42}')
+
+    monkeypatch.setattr(rate_limit, "urlopen", redis)
+    users = (uuid4(), uuid4())
+    for user in users:
+        with pytest.raises(rate_limit.UserRateLimited) as exc:
+            rate_limit.UpstashRateLimiter().check_delete(user)
+        assert exc.value.retry_after == 42
+    assert all(command[:3] == ["EVAL", rate_limit.CHECK_DELETE, 1] for command in commands)
+    assert all(command[3].startswith("crowdmind:delete:") for command in commands)
+    assert commands[0][3] != commands[1][3]
+    assert all(str(user) not in command[3] for user in users for command in commands)

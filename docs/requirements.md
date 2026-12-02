@@ -74,7 +74,7 @@ As a founder, I want a private live run with a clear limit.
 - **Given** an anonymous visitor choosing live mode, **when** they submit their email and enter the six-digit code delivered to that address, **then** Supabase signs them in and the app allows access to live mode. Turnstile is required only when it is configured.
 - **Given** a requested code, **when** the visitor enters an incorrect or expired code, **then** the app rejects it, leaves them signed out, and offers a way to retry or request a new code.
 - **Deferred signup-hook criterion.** **Given** an email domain on the disposable-domain list, **when** a visitor attempts to create an account, **then** the Auth hook blocks signup before the code is sent and the app asks for a non-disposable email address. If a verified account with a blocked domain calls a protected endpoint, the API returns HTTP 403 `DISPOSABLE_EMAIL` with the same guidance.
-- **Given** a signed-out user with saved history, **when** they verify a new code for the same email, **then** they sign in to the same account and see the same unexpired history.
+- **Given** a signed-out user with saved history, **when** they verify a new code for the same email, **then** they sign in to the same account and see the same private history.
 - **Given** a signed-in user with three admitted live runs in the past hour, **when** they attempt a fourth, **then** the app blocks it and shows when they can retry. A retry that starts a new run counts toward the limit. Invalid requests and requests rejected for capacity do not count. Use Upstash Redis for the atomic rolling per-user check, backed by the committed Postgres admission ledger for recovery. Reject new admissions when the Redis check is unavailable.
 - **Given** five live runs in progress, **when** a sixth eligible request arrives, **then** it receives a try-again-later message without starting a run.
 
@@ -104,23 +104,25 @@ As a founder, I want to know what failed and choose how to continue.
 
 ### FR-07 · View and delete private history
 
-As a returning founder, I want to revisit my live ideas and reports. Owner-initiated deletion and scheduled physical cleanup are deferred for the hackathon.
+As a returning founder, I want to revisit my ideas and reports and decide which runs to keep.
 
-- **Given** a signed-in user, **when** they open history, **then** they can see only their own unexpired live ideas, reports, and failed-run status. Direct access attempts by another user are denied.
-- **Given** a saved run, **when** its 30-day visibility window expires, **then** it is hidden from history and direct reads. Expired source snapshots may become unavailable earlier. Physical deletion and the prevention of late writes after owner deletion remain future work.
+- The owner can read their runs and reports until they delete them. A different user receives 404.
+- When the owner confirms deletion of a completed or failed run, Crowd Mind removes the run and report. The shared research cache and existing quota charge stay in place.
+- Shared comments and vectors stay fresh for 24 hours from creation. An empty category result is reused for five minutes. Admissions count for one hour. The background cleanup removes aged cache, vector, and quota records.
+- After 30 days from report creation, cleanup removes YouTube quote text from the report. The video link and the rest of the report stay available.
 
 ## Non-functional requirements
 
 | Area | Requirement and verification |
 | --- | --- |
 | Mock latency | Target under 2 seconds from valid submission to report in the keyless local demo. A hosted keyless demo and its independent cold-start test are deferred. |
-| Live latency | Under 90 seconds from admitted submission to a displayed report for five personas on a warm service. Show step progress. During cold start, show “Waking up server” while allowing up to 60 additional seconds for readiness. Record warm processing time and wake time separately. |
+| Live latency | Under 90 seconds from admitted submission to a displayed report for five personas on a warm service. Show step progress. The keep-alive prevents idle cold starts in normal use, so no wake-up screen was built. If the monitor stops and Render spins down, the first request can take up to about 60 seconds to wake the service. |
 | Concurrency | Verify five overlapping live runs using eligible accounts and configured provider quotas. Reject a sixth while all five slots are held. Release slots on completion, failure, and timeout. |
 | Cost | ₹0. Use free tiers only. Set usage limits and verify that exceeding any budget stops new live work without incurring charges. Check actual deployment settings and provider usage for release evidence. |
-| Availability | The hosted authenticated flow should work throughout the judging window. Verify deployed health and smoke-test the configured hosted flow before judging. The project owner plans a free uptime ping. Record the judging window and confirm quota headroom before enabling the ping. |
-| Privacy | Keep history private with a 30-day read visibility limit. Owner deletion and scheduled physical cleanup are deferred. Send Groq only the minimum necessary idea fields and redacted comment text as user/source data. Never send account email, user ID, or credentials. From YouTube retain only redacted comment text and source video link as source content, with expiry metadata for retention. Send Cloudflare redacted excerpts and a bounded category query without raw idea or account fields. Qdrant stores approved embeddings, internal IDs, category and expiry. Redis stores category batch metadata and opaque per-user rate-limit keys. Discard author names and channel IDs. Mask emails and phone numbers before storing, sending, or displaying source text. Publish a privacy notice covering data sharing and deletion. |
+| Availability | The hosted authenticated flow should work throughout the judging window. Verify deployed health and smoke-test the configured hosted flow before judging. Since about 27 Nov 2026, the free UptimeRobot keyword monitor `crowdmindhealth` has checked [Render /health](https://crowdmind-cxen.onrender.com/health) every five minutes and raises an incident if `ok` is missing. Record the judging window and verify quota headroom. |
+| Privacy | Keep run history private until owner deletion. Apply the retention windows in FR-07. Send Groq or the configured Gemini fallback only the minimum necessary idea fields and redacted comment text as user/source data. Never send account email, user ID, or credentials. From YouTube retain only redacted comment text and source video link as source content, with creation timestamps for retention. Send Cloudflare redacted excerpts and a bounded category query without raw idea or account fields. Qdrant stores approved embeddings, internal IDs, category and creation time. Redis stores category batch metadata and opaque per-user rate-limit keys. Discard author names and channel IDs. Mask emails and phone numbers before storing, sending, or displaying source text. Publish a privacy notice covering data sharing and deletion. |
 | Logging and secrets | Application logs contain run ID, step, timing, status, and error code. Retrieval debug logs additionally include the sanitized category query, persona index, top scores, and pass count. Reason-based query text stays out of logs because it may repeat a comment. Citation abstentions log the simulated customer name and evidence reference. Do not log idea text, comments, provider payloads, or personal data. Keep credentials in environment variables and test failure paths for log leakage. |
-| Data expiry | Expire cached source data earlier than the 30-day ceiling as needed for freshness. Track source age separately from report age so cached quotes never gain a new 30-day retention window just by appearing in a later report. Exclude retired or expired vectors from retrieval. Independently scheduled cleanup of expired records and vectors is deferred. |
+| Data retention | Filter shared research by creation age on reads. Run background cleanup for category cache, vectors, hourly admissions, and 30-day report quote text. Keep runs and report results available until the owner deletes them. |
 
 ## Risks and mitigations
 
@@ -131,7 +133,7 @@ As a returning founder, I want to revisit my live ideas and reports. Owner-initi
 | Retrieval and Redis dependency failures | Test Upstash outage and recovery, cold and warm cache runs, category isolation, Cloudflare quota, and Qdrant timeouts and expiry. Keep the keyless demo available and persist safe live failure progress. |
 | Hallucinated citations or overstated confidence | Attach links from verified source records, enforce exact quote matching, validate report structure and arithmetic, and label the confidence range and explain that it comes from simulated votes. |
 | Prompt injection in idea text or comments | Treat inputs as untrusted data. Keep secrets and external tool permissions out of model context, constrain outputs to expected schemas, render text safely, and test instructions embedded in source comments. |
-| Render sleep and restart | Surface wake-up status, keep the public demo functional during API sleep, and store live history and progress durably outside Render's ephemeral filesystem. Preflight before judging. [Render free services](https://render.com/docs/free) |
+| Render sleep and restart | Use the keep-alive to prevent idle spin-down in normal use and store live history and progress durably outside Render's ephemeral filesystem. Preflight before judging. [Render free services](https://render.com/docs/free) |
 | Login and hosting eligibility | Verify six-digit OTP delivery to external inboxes with Gmail app-password SMTP and test the Brevo fallback. Supabase’s default SMTP only sends to team addresses. Monitor sender limits and delayed or filtered delivery, use Turnstile and resend controls, and maintain the shared disposable-domain list. Confirm the judging deployment qualifies for Vercel Hobby personal, non-commercial use. [Supabase SMTP](https://supabase.com/docs/guides/auth/auth-smtp) · [Vercel Hobby](https://vercel.com/docs/plans/hobby) |
 | Five-day delivery | Build the keyless flow early and protect the day-three citation and day-four report checkpoints. Defer optional integrations. |
 
@@ -147,8 +149,8 @@ As a returning founder, I want to revisit my live ideas and reports. Owner-initi
 
 ## Hackathon scope decision
 
-The owner deferred **owner-initiated run deletion**, the **standalone public keyless demo**, and **scheduled retention cleanup** to fit the five-day schedule. The deterministic keyless mock works locally. Hosted mock still requires sign-in and service configuration. Expiry controls read visibility and does not guarantee physical deletion. The [owner decision](../codex/prompts.md#p70) records the scope change.
+The original five-day scope deferred **owner-initiated run deletion**, the **standalone public keyless demo**, and **scheduled retention cleanup**. The revised M5 includes manual run deletion and an internal retention loop. The standalone public demo remains deferred. The deterministic keyless mock works locally, and hosted mock requires sign-in and service configuration. The [owner decision](../codex/prompts.md#p70) records the scope change.
 
 ## Out of scope
 
-Payments, PDF or CSV export, side-by-side offer comparisons, regional-language support, a native mobile app, fine-tuning, and sources beyond YouTube. Gemini as a backup and Langfuse tracing are stretch work after the release gates are met. Any tracing must honor the existing logging and privacy requirements.
+Payments, PDF or CSV export, side-by-side offer comparisons, regional-language support, a native mobile app, fine-tuning, and sources beyond YouTube. Langfuse tracing is stretch work after the release gates are met. Any tracing must honor the existing logging and privacy requirements.

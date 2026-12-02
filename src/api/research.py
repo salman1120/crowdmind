@@ -3,7 +3,6 @@ import math
 import re
 import unicodedata
 from dataclasses import dataclass
-from datetime import datetime
 from html import unescape
 from html.parser import HTMLParser
 from typing import Protocol
@@ -138,7 +137,6 @@ class Comment:
     text: str
     video_url: str
     is_fixture: bool = False
-    source_expires_at: datetime | None = None
     similarity: float | None = None
 
 

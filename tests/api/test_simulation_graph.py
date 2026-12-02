@@ -229,7 +229,7 @@ def test_logs_model_attempts_and_reported_groq_usage_including_retries(caplog: p
 
     from langchain_groq import ChatGroq
 
-    from src.api import simulation_graph
+    from src.api.model_providers import GroqProvider
 
     drafts = iter(('{"customers":[]}', mock_panel(Decimal(IDEA.price_inr)).model_dump_json()))
 
@@ -242,7 +242,7 @@ def test_logs_model_attempts_and_reported_groq_usage_including_retries(caplog: p
 
     caplog.set_level("INFO", logger="src.api")
     model = ChatGroq(api_key="test", model="openai/gpt-oss-20b", client=SimpleNamespace(create=create))
-    result = run_simulation(IDEA, simulation_graph.live_structured(model, PersonaPanel))
+    result = run_simulation(IDEA, GroqProvider(model).structured(PersonaPanel))
     assert result.buyPercent == 60
     assert ("model_attempts=4 llm_calls=2 llm_responses_with_usage=2 "
             "input_tokens=80 output_tokens=60 total_tokens=140") in caplog.text

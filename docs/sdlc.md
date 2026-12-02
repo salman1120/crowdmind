@@ -34,7 +34,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [x] Implement bounded YouTube research, run-filtered retrieval and per-customer citation validation. Verify the keyless mock and provider contracts with test doubles.
 - [ ] Enable disposable-domain blocking with the staged seed and Auth hook.
 - [ ] Verify OTP sign-in and persistence on the configured hosted project.
-- **Deferred for the hackathon.** Standalone public keyless demo, owner deletion, and scheduled retention cleanup. See the [scope decision](requirements.md#hackathon-scope-decision).
+- **Deferred for the hackathon.** Standalone public keyless demo. See the [scope decision](requirements.md#hackathon-scope-decision).
 - [x] Add shared category TTLs with Upstash and Postgres and verify warm reuse.
 - [x] Verify the real YouTube fetch and verify real Cloudflare, category-filtered Qdrant retrieval, Upstash TTL reuse, and Groq citation validation separately with synthetic excerpts.
 - [x] Verify five citations in one live run with cleared YouTube source data. The approved tiffin test saved five validated citations and verified the category TTL.
@@ -47,6 +47,9 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 ## Stage 5 · Verification
 
+- [x] Verify revised M5 owner deletion and internal retention. All 90 API tests passed with disposable PostgreSQL and fake providers. Web typecheck and build passed. Playwright compatibility, keyboard retry, quote links, deletion, and privacy checks passed on Chrome, Firefox, Edge, and WebKit. Hosted cleanup remains pending.
+- [x] Verify Gemini Flash-Lite structured output with the configured key, then force a Groq 503 locally and validate a live Gemini debate response. Keyless failover tests passed in the API suite. A deployed run and the free-tier data-use review remain release checks.
+- [x] Verify bounded Groq retry and atomic hourly-quota refunds with fake providers and disposable PostgreSQL. All 78 API tests passed, including the deterministic keyless mock. Web application typecheck and build passed. Edge verified the busy message, wait, and quota refresh. The Vitest and test TypeScript reruns remain pending because the locked test dependencies could not be fetched.
 - [x] Record citation grounding, Turnstile readiness, and loopback CORS fixes in the [bug write-up](../codex/05-testing.md#bugs-found-and-fixed).
 - [x] Run the delayed Turnstile regression in the web suite. The locked dependencies blocked the local rerun. Vitest passed in [PR #25 CI](https://github.com/salman1120/crowdmind/actions/runs/46337128884).
 - [x] Record the [Codex Cloud workflow](../codex/codex-workflow.md), including the parallel tasks, PR evidence, and lessons learned.
@@ -64,7 +67,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [x] Resolve the keyboard retry focus finding and verify it in Chrome, Edge, Firefox, and WebKit at desktop and mobile widths. Mobile keyless run captured at 390 px with no horizontal scroll: [workspace](../codex/screenshots/mobile-workspace.png) · [report](../codex/screenshots/mobile-report.png). The [code review](../codex/06-code-review.md) records blockers for the locked web test dependencies and the native Safari rerun.
 - [ ] Complete the remaining code, security, and performance reviews and capture release evidence.
 - [x] Measure and instrument local graph performance, verify parallel reactions and category cache reuse, and exercise five overlapping mock runs. See the [performance evidence](../codex/06-code-review.md#performance).
-- [ ] Confirm hosted cold and warm throughput, Groq token usage, and quota headroom on the configured free tiers.
+- [ ] Confirm hosted warm throughput, Groq token usage, and quota headroom on the configured free tiers. The active keep-alive prevents idle cold starts in normal use. See [release evidence](../codex/07-deployment.md#release-evidence).
 - [ ] Smoke-test the deployed mock flow and document the deployment URLs and known limits.
 - [ ] Record post-release feedback and follow-up work.
 

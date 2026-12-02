@@ -58,7 +58,7 @@ def synthetic_index() -> None:
         {
             "id": str(uuid4()), "vector": vector,
             "payload": {
-                "run_id": run_id, "category": "synthetic-smoke", "expires_at": int(time()) + 3600,
+                "run_id": run_id, "category": "synthetic-smoke", "created_at": int(time()),
             },
         }
         for vector in vectors[:-1]

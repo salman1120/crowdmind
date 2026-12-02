@@ -14,7 +14,7 @@
 | Retrieval | The owner overrode lexical-only retrieval on 27 November. Semantic retrieval with Cloudflare and Qdrant is part of the day-three MVP gate. See [ADR-001](../docs/architecture.md#adr-001--semantic-retrieval-and-redis-in-the-mvp). |
 | Confidence range | The report computes a two-sided 95% Wilson confidence range from the final simulated buy count. |
 | Privacy and retention | Verified ownership and RLS protect history. Run, cache and source retention have separate clocks. A withdrawn or expired source can end report visibility before the 30-day history window. |
-| Operations | Upstash enforces three runs per rolling hour with reconciliation from Postgres committed admissions. Postgres owns run state and the per-user admission ledger. The API process enforces five active slots, and Upstash reserves the shared rolling live-run budget. Measure Render wake-up independently of warm processing. |
+| Operations | Upstash enforces three runs per rolling hour with reconciliation from Postgres committed admissions. Postgres owns run state and the per-user admission ledger. The API process enforces five active slots, and Upstash reserves the shared rolling live-run budget. |
 
 ## Design change: email OTP login
 
@@ -31,7 +31,7 @@ The integrated [simulation model](../src/api/simulation.py), [graph](../src/api/
 - [ ] **M1/M4 · Release lead.** Verify actual provider account limits, Vercel Hobby eligibility and no-overage settings. Provision Upstash, Cloudflare and Qdrant before day 3 and verify free-tier quotas. Check Groq Zero Data Retention, the model's actual token budget, and email OTP delivery and sign-in with an external inbox. Public plan values in the design are reference limits.
 - [ ] **M2–M4 · Service and web implementers.** Initialize tooling and update AGENTS.md commands. Expose health and readiness on the preview and keep the browser demo independent of Render sleep.
 - [ ] **M8–M16 · Feature implementers.** Prove admission, sources and failure boundaries with test doubles. Verify Redis admission, cold and warm semantic retrieval, and live citations by day 3 when provider prerequisites are met, then deliver the full report by day 4.
-- [ ] **M18–M20 · Review and release leads.** Complete the full threat review and verify the two-second keyless demo, wake-up allowance, and five concurrent warm live runs under 90 seconds at ₹0. The project owner confirms the judging window and configures the planned uptime ping after checking quota headroom.
+- [ ] **M18–M20 · Review and release leads.** Complete the full threat review and verify the two-second keyless demo and five concurrent warm live runs under 90 seconds at ₹0. The UptimeRobot keep-alive is active, so normal-use verification measures warm latency. The project owner confirms the judging window and quota headroom.
 
 The requested `x-evidence/02-planning.md` path was absent in this checkout. This design uses the repository's [delivery plan](02-planning.md).
 

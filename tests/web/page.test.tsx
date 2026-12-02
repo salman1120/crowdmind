@@ -181,6 +181,33 @@ describe("account changes", () => {
 });
 
 describe("run polling", () => {
+  it("shows the model wait and refreshes the refunded allowance on failure", async () => {
+    const poll = Promise.withResolvers<Response>();
+    let remaining = 3;
+    stubFetch((path) => {
+      if (path === "/runs/quota") return Response.json({ ...quota, remaining });
+      if (path === "/simulate") {
+        remaining = 2;
+        return Response.json({ runId }, { status: 202 });
+      }
+      if (path === `/runs/${runId}`) return poll.promise;
+    });
+    await renderWorkspace();
+    await submitIdea();
+    expect(screen.getByText("2 of 3 left")).toBeTruthy();
+
+    const message = "The AI model is busy right now. Please try again in about a minute.";
+    remaining = 3;
+    await act(async () => poll.resolve(Response.json({
+      status: "failed", current_step: "research", progress: 0, result: null,
+      failure_code: "MODEL_BUSY", failure_message: message, retry_after_seconds: 8,
+    })));
+
+    expect(screen.getByRole("alert").textContent).toContain(message);
+    expect(screen.getByText("Try again in 8 sec.")).toBeTruthy();
+    expect(screen.getByText("3 of 3 left")).toBeTruthy();
+  });
+
   it("backs off during outages, resets after progress, and stops at success", async () => {
     vi.useFakeTimers();
     const poll = vi.fn<() => Promise<Response>>()

@@ -1,0 +1,124 @@
+"""Periodic retention maintenance for shared research and stored quotes."""
+
+import asyncio
+import logging
+import os
+from datetime import timedelta
+from time import monotonic
+
+import psycopg
+
+from .research import ResearchUnavailable
+from .research_providers import ProviderHttpError, qdrant_settings, request_json
+from .telemetry import event
+
+CLEANUP_LOCK = 448_710_769_751
+BATCH_SIZE = 1000
+DEFAULT_INTERVAL = 900
+
+CACHE_DELETE = """
+WITH batch AS (
+    SELECT cache_key FROM private.youtube_category_cache WHERE created_at < %s
+    ORDER BY created_at LIMIT %s FOR UPDATE SKIP LOCKED
+)
+DELETE FROM private.youtube_category_cache AS cache USING batch WHERE cache.cache_key = batch.cache_key
+"""
+
+ADMISSIONS_DELETE = """
+WITH batch AS (
+    SELECT run_id FROM private.admissions WHERE admitted_at < %s
+    ORDER BY admitted_at LIMIT %s FOR UPDATE SKIP LOCKED
+)
+DELETE FROM private.admissions AS admissions USING batch WHERE admissions.run_id = batch.run_id
+"""
+
+REPORT_REDACT = """
+WITH batch AS (
+    SELECT run_id FROM private.reports WHERE created_at < %s
+      AND jsonb_path_exists(payload, '$.customers[*].citation.quote ? (@.type() == "string")')
+    ORDER BY created_at LIMIT %s FOR UPDATE SKIP LOCKED
+)
+UPDATE private.reports AS report
+SET payload = jsonb_set(report.payload, '{customers}', (
+    SELECT jsonb_agg(
+        CASE WHEN jsonb_typeof(customer -> 'citation' -> 'quote') = 'string'
+            THEN jsonb_set(customer, '{citation,quote}', 'null'::jsonb)
+            ELSE customer END ORDER BY position
+    )
+    FROM jsonb_array_elements(report.payload -> 'customers') WITH ORDINALITY AS item(customer, position)
+))
+FROM batch WHERE report.run_id = batch.run_id
+"""
+
+
+def cleanup_enabled() -> bool:
+    value = os.environ.get("CLEANUP_ENABLED")
+    return value.strip().lower() == "true" if value is not None else os.environ.get("AI_MODE") == "live"
+
+
+def cleanup_interval() -> int:
+    value = os.environ.get("CLEANUP_INTERVAL_SECONDS", str(DEFAULT_INTERVAL))
+    try:
+        seconds = int(value)
+    except ValueError:
+        return DEFAULT_INTERVAL
+    return seconds if seconds > 0 else DEFAULT_INTERVAL
+
+
+def cleanup_vectors(cutoff: int, now: int) -> None:
+    base, key = qdrant_settings()
+    try:
+        response = request_json(
+            f"{base}/points/delete?wait=true", {"api-key": key}, method="POST",
+            body={"filter": {"should": [
+                {"key": "created_at", "range": {"lt": cutoff}},
+                # Earlier indexes stored only the absolute expiry. Drain them with the same operation.
+                {"must": [{"is_empty": {"key": "created_at"}},
+                          {"key": "expires_at", "range": {"lte": now}}]},
+            ]}},
+        )
+    except ProviderHttpError as exc:
+        if exc.status == 404:
+            return
+        raise
+    result = response.get("result")
+    if not isinstance(result, dict) or result.get("status") != "completed":
+        raise ResearchUnavailable()
+
+
+def cleanup_once() -> None:
+    started = monotonic()
+    with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True, connect_timeout=5) as conn:
+        row = conn.execute("SELECT pg_try_advisory_lock(%s), clock_timestamp()", (CLEANUP_LOCK,)).fetchone()
+        if row is None or not row[0]:
+            event(logging.INFO, "retention.cleanup", "skipped", started=started)
+            return
+        now = row[1]
+        cutoff = now - timedelta(hours=24)
+        metrics: dict[str, int] = {}
+        for name, statement, before in (
+            ("cache_rows_deleted", CACHE_DELETE, cutoff),
+            ("admissions_deleted", ADMISSIONS_DELETE, now - timedelta(hours=1)),
+            ("reports_redacted", REPORT_REDACT, now - timedelta(days=30)),
+        ):
+            total = 0
+            while True:
+                count = conn.execute(statement, (before, BATCH_SIZE)).rowcount
+                total += count
+                if count < BATCH_SIZE:
+                    break
+            metrics[name] = total
+        if os.environ.get("AI_MODE") == "live" or os.environ.get("QDRANT_URL"):
+            cleanup_vectors(int(cutoff.timestamp()), int(now.timestamp()))
+            metrics["qdrant_delete_requests"] = 1
+        event(logging.INFO, "retention.cleanup", "succeeded", started=started, metrics=metrics)
+
+
+async def cleanup_loop() -> None:
+    while True:
+        started = monotonic()
+        try:
+            await asyncio.to_thread(cleanup_once)
+        except Exception:
+            event(logging.ERROR, "retention.cleanup", "failed", started=started, code="RETENTION_CLEANUP_FAILED")
+        await asyncio.sleep(cleanup_interval())

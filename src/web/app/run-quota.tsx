@@ -97,7 +97,7 @@ export function useRunQuota(apiUrl: string, enabled: boolean, token?: string) {
   return { quota, unavailable, refresh, retry, retrying, markExhausted, seconds };
 }
 
-function shortWait(seconds: number) {
+export function shortWait(seconds: number) {
   const minutes = Math.floor(seconds / 60);
   const remainder = seconds % 60;
   return minutes > 0 ? `${minutes} min ${remainder} sec` : `${remainder} sec`;

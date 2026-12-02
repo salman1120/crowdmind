@@ -5,7 +5,7 @@ import os
 import re
 from collections.abc import Iterator
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from functools import lru_cache
 from time import time
 from urllib.error import HTTPError
@@ -73,6 +73,15 @@ def comment_point_id(batch_id: UUID, category: str, ref: str) -> str:
     return str(uuid5(batch_id, f"{category}\0{ref}"))
 
 
+def qdrant_settings() -> tuple[str, str]:
+    url = os.environ.get("QDRANT_URL", "").rstrip("/")
+    key = os.environ.get("QDRANT_API_KEY", "")
+    if not url.startswith("https://") or not key:
+        raise ResearchUnavailable()
+    collection = quote(os.environ.get("QDRANT_COLLECTION") or "crowdmind_comments_v1", safe="")
+    return f"{url}/collections/{collection}", key
+
+
 def youtube_video_threads(
     category: str, key: str, *, include_text: bool
 ) -> Iterator[tuple[str, list[dict]]]:
@@ -112,7 +121,6 @@ def youtube_video_threads(
 
 @timed_step("provider.youtube.fetch")
 def youtube_comments(category: str, key: str) -> list[Comment]:
-    expires_at = datetime.now(UTC) + timedelta(days=30)
     seen_text: set[str] = set()
     comments: list[Comment] = []
     for video_id, threads in youtube_video_threads(category, key, include_text=True):
@@ -125,7 +133,6 @@ def youtube_comments(category: str, key: str) -> list[Comment]:
             seen_text.add(text.casefold())
             comments.append(Comment(
                 f"c{len(comments) + 1}", text, f"https://www.youtube.com/watch?v={video_id}",
-                source_expires_at=expires_at,
             ))
     return comments
 
@@ -175,7 +182,7 @@ def prepare_collection(base: str, key: str) -> None:
         except ProviderHttpError:
             # Another API process may have initialized the shared collection.
             request_json(base, headers)
-    for name, schema in (("run_id", "keyword"), ("category", "keyword"), ("expires_at", "integer")):
+    for name, schema in (("run_id", "keyword"), ("category", "keyword"), ("created_at", "integer")):
         request_json(
             f"{base}/index?wait=true", headers, method="PUT",
             body={"field_name": name, "field_schema": schema},
@@ -188,15 +195,12 @@ class LiveResearch:
         self.youtube_key = os.environ.get("YOUTUBE_API_KEY", "")
         account = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
         self.cloudflare_token = os.environ.get("CLOUDFLARE_API_TOKEN", "")
-        qdrant_url = os.environ.get("QDRANT_URL", "").rstrip("/")
-        self.qdrant_key = os.environ.get("QDRANT_API_KEY", "")
-        if not all((self.youtube_key, account, self.cloudflare_token, self.qdrant_key)) or not qdrant_url.startswith("https://"):
+        if not all((self.youtube_key, account, self.cloudflare_token)):
             raise ResearchUnavailable()
-        collection = quote(os.environ.get("QDRANT_COLLECTION") or "crowdmind_comments_v1", safe="")
-        self.qdrant_base = f"{qdrant_url}/collections/{collection}"
+        self.qdrant_base, self.qdrant_key = qdrant_settings()
         self.cloudflare_url = cloudflare_model_url(account)
         self.cache = cache if cache is not None else PostgresCategoryCache(
-            f"{self.qdrant_base}/{EMBEDDING_MODEL}/mean/review-price-v4-redacted"
+            f"{self.qdrant_base}/{EMBEDDING_MODEL}/mean/review-price-v5-created-at"
         )
         self.category = ""
         self.batch_id = run_id
@@ -218,7 +222,7 @@ class LiveResearch:
         batch = self.cache.load(category, self.refresh)
         self.batch_committed = True
         self.batch_id = batch.id
-        if not batch.comments or batch.expires_at <= datetime.now(UTC):
+        if not batch.comments:
             raise InsufficientEvidence()
         self.comments = {comment_point_id(batch.id, category, comment.ref): comment for comment in batch.comments}
         return batch.comments
@@ -227,29 +231,25 @@ class LiveResearch:
         observed_at = datetime.now(UTC)
         comments = youtube_comments(self.category, self.youtube_key)
         if not comments:
-            return CategoryBatch(self.run_id, [], observed_at + timedelta(minutes=5))
-        expiry = observed_at + timedelta(hours=24)
+            return CategoryBatch(self.run_id, [], observed_at)
         vectors = self.embed([comment.text for comment in comments])
         prepare_collection(self.qdrant_base, self.qdrant_key)
-        self.qdrant("/points/delete?wait=true", "POST", {
-            "filter": {"must": [{"key": "expires_at", "range": {"lte": int(time())}}]},
-        })
         payload = {
             "run_id": str(self.run_id), "category": self.category,
-            "expires_at": int(expiry.timestamp()),
+            "created_at": int(observed_at.timestamp()),
         }
         self.upsert_attempted = True
         self.qdrant("/points?wait=true", "PUT", {"points": [
             {"id": comment_point_id(self.run_id, self.category, comment.ref), "vector": vector, "payload": payload}
             for comment, vector in zip(comments, vectors, strict=True)
         ]})
-        return CategoryBatch(self.run_id, comments, expiry)
+        return CategoryBatch(self.run_id, comments, observed_at)
 
     def retrieve(self, queries: list[str], *, limit: int = TOP_K) -> list[list[Comment]]:
         restrictions = [
             {"key": "run_id", "match": {"value": str(self.batch_id)}},
             {"key": "category", "match": {"value": self.category}},
-            {"key": "expires_at", "range": {"gt": int(time())}},
+            {"key": "created_at", "range": {"gt": int(time()) - 24 * 3600}},
         ]
         vectors, embedded = QUERY_EMBEDDINGS.get(
             self.cloudflare_url, self.category, queries, self.embed,
