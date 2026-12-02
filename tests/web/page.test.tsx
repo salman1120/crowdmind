@@ -252,10 +252,10 @@ describe("run polling", () => {
       message: "Research failed.",
     },
     {
-      name: "expired evidence",
+      name: "a missing report",
       status: 200,
       body: { status: "succeeded", current_step: "report", progress: 100, result: null, failure_message: null },
-      message: "The source evidence for this run has expired.",
+      message: "This report is unavailable.",
     },
     {
       name: "a rejected history request",
