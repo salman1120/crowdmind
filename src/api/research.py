@@ -11,6 +11,7 @@ from .input_policy import contains_instruction_override
 from .simulation import IdeaInput
 
 MAX_COMMENT_BYTES = 240
+MAX_REVIEW_BYTES = 960
 TOP_K = 3
 CATEGORIES = {
     "tiffin and home food delivery": ("tiffin", "lunchbox", "lunch subscription", "meal", "food"),
@@ -76,7 +77,7 @@ def clean_text(raw: str) -> str:
     return " ".join(text.split())
 
 
-def clean_comment(raw: str) -> str:
+def clean_comment(raw: str, *, max_bytes: int = MAX_COMMENT_BYTES) -> str:
     text = clean_text(raw)
     if contains_instruction_override(text):
         return ""
@@ -85,7 +86,7 @@ def clean_comment(raw: str) -> str:
     symbols = sum(unicodedata.category(char) in {"So", "Sk"} for char in content)
     if len(words) < 5 or symbols > len(words):
         return ""
-    return text.encode()[:MAX_COMMENT_BYTES].decode(errors="ignore").rstrip()
+    return text.encode()[:max_bytes].decode(errors="ignore").rstrip()
 
 
 def resolve_category(idea: IdeaInput) -> str:
@@ -138,6 +139,7 @@ class Comment:
     video_url: str
     is_fixture: bool = False
     similarity: float | None = None
+    parent_ref: str | None = None
 
 
 class Research(Protocol):

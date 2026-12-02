@@ -21,7 +21,8 @@ from pydantic import ValidationError
 
 from .model_providers import MODEL_TIMEOUT_SECONDS, FakeProvider, Messages, Model
 from .model_usage import RunModelUsage
-from .prompts import CATEGORY_V1, DEBATE_RETRY_V1, DEBATE_V1, PERSONAS_V1, RETRY_V1
+from .hybrid_search import EVIDENCE_LIMIT, MIN_RELEVANT_SOURCES, source_ref
+from .prompts import CATEGORY_V1, DEBATE_RETRY_V1, DEBATE_V1, PERSONAS_BY_LENS, PERSONAS_V1, RETRY_BY_LENS, RETRY_V1
 from .research import (
     Comment,
     InsufficientEvidence,
@@ -74,6 +75,7 @@ class SimulationInput(TypedDict):
 class SimulationState(SimulationInput):
     category: NotRequired[str]
     evidence: NotRequired[list[Comment]]
+    persona_evidence: NotRequired[list[list[Comment]]]
     summary: NotRequired[EvidenceSummary]
     panel: NotRequired[PersonaPanel]
     customers: NotRequired[list[Customer]]
@@ -146,6 +148,24 @@ def validate_reason_evidence(panel: PersonaPanel, evidence: list[Comment]) -> Pe
     return panel
 
 
+PERSONA_LENSES = (
+    "price and affordability", "reliability and convenience", "quality and experience",
+    "flexibility and fit", "trust and support",
+)
+
+
+def validate_persona_evidence(panel: PersonaPanel, pools: list[list[Comment]]) -> PersonaPanel:
+    parents = set()
+    for customer, pool in zip(panel.customers, pools, strict=True):
+        source = next((comment for comment in pool if comment.ref == customer.evidence_ref), None)
+        if source is None:
+            raise InvalidPanelOutput()
+        parents.add(source_ref(source))
+    if len(parents) < MIN_RELEVANT_SOURCES:
+        raise InvalidPanelOutput()
+    return panel
+
+
 def run_simulation(
     idea: IdeaInput,
     chat: Runnable[Messages, PersonaPanel],
@@ -156,6 +176,7 @@ def run_simulation(
     category_chat: Runnable[Messages, SearchPhrase] | None = None,
     debate_chat: Runnable[Messages, DebateRound] | None = None,
     step_scope: Callable[[str], AbstractContextManager[None]] | None = None,
+    use_persona_pools: bool = False,
 ) -> SimulationResult:
     index = research if research is not None else MockResearch()
     retry_available = True
@@ -199,15 +220,23 @@ def run_simulation(
         if on_node is not None:
             on_node(step, value)
 
-    def search(category: str, description: str) -> tuple[list[Comment], list[Comment]]:
+    def search(category: str, description: str) -> tuple[list[Comment], list[Comment], list[list[Comment]]]:
         corpus = index.index(category)
-        evidence_batches = index.retrieve([persona_query(category, description)], limit=12)
+        base = persona_query(category, description)
+        if use_persona_pools:
+            pools = index.retrieve([f"{base} {lens}" for lens in PERSONA_LENSES], limit=EVIDENCE_LIMIT)
+            if len(pools) != len(PERSONA_LENSES) or any(
+                len({source_ref(comment) for comment in group}) < MIN_RELEVANT_SOURCES for group in pools
+            ):
+                raise InsufficientEvidence()
+            return corpus, list({comment.ref: comment for group in pools for comment in group}.values()), pools
+        evidence_batches = index.retrieve([base], limit=12)
         if not corpus or len(evidence_batches) != 1 or not evidence_batches[0]:
             raise InsufficientEvidence()
         if grounded and len(evidence_batches[0]) < 5:
             event(logging.DEBUG, "personas.evidence", "failed", code="TOO_FEW_DISTINCT_MATCHES")
             raise InsufficientEvidence()
-        return corpus, evidence_batches[0]
+        return corpus, evidence_batches[0], []
 
     @timed_step("graph.research", level=logging.INFO)
     def find_evidence(state: SimulationState) -> dict[str, object]:
@@ -237,18 +266,18 @@ def run_simulation(
                 search_phrase, city_search_used = f"{category} {city}", True
             except InsufficientEvidence:
                 event(logging.DEBUG, "research.city_search", "failed", code="CITY_EVIDENCE_TOO_THIN")
-        corpus, evidence = found if found is not None else search(category, input_idea.description)
+        corpus, evidence, pools = found if found is not None else search(category, input_idea.description)
         # Free-text comments often write the city in lowercase, so count whole-word mentions in any case.
         mention = re.compile(rf"\b{re.escape(city)}\b", re.IGNORECASE) if city else None
-        city_mentions = sum(bool(mention.search(comment.text)) for comment in evidence) if mention else 0
+        city_mentions = len({source_ref(comment) for comment in evidence if mention and mention.search(comment.text)})
         logger.debug(
             "[CM] step=research.evidence_scope city_search_used=%s city_mentions=%d evidence_count=%d",
             city_search_used, city_mentions, len(evidence),
         )
-        return {"category": search_phrase, "evidence": evidence, "summary": EvidenceSummary(
+        return {"category": search_phrase, "evidence": evidence, "persona_evidence": pools, "summary": EvidenceSummary(
             search_phrase=search_phrase, city=city, city_search_used=city_search_used,
             video_count=len({comment.video_url for comment in corpus}),
-            comment_count=len(evidence), city_mentions=city_mentions,
+            comment_count=len({source_ref(comment) for comment in evidence}), city_mentions=city_mentions,
         )}
 
     @timed_step("graph.personas", level=logging.INFO)
@@ -258,18 +287,29 @@ def run_simulation(
         idea_data = {key: clean_text(value) if key != "price_inr" else value
                      for key, value in idea_data.items()}
         idea_data["category"] = state["category"]
+        pools = state.get("persona_evidence", [])
+        evidence = state["evidence"]
+        payload: dict[str, object] = {
+            "idea": idea_data,
+            "evidence": [{"source_ref": source.ref, "text": source.text} for source in evidence],
+        }
+        if pools:
+            payload["evidence"] = {source.ref: [source_ref(source), source.text] for source in evidence}
+            payload["lenses"] = [[lens, [source.ref for source in pool]]
+                                 for lens, pool in zip(PERSONA_LENSES, pools, strict=True)]
+
         def generate(messages: Messages) -> PersonaPanel:
             panel = PersonaPanel.model_validate(call_model(chat, messages))
-            return validate_reason_evidence(panel, state["evidence"]) if grounded else panel
+            if pools:
+                return validate_persona_evidence(panel, pools)
+            return validate_reason_evidence(panel, evidence) if grounded else panel
 
         panel = invoke(
             "personas",
             generate,
-            [SystemMessage(content=PERSONAS_V1), HumanMessage(content=prompt_json({
-                "idea": idea_data, "evidence": [{"source_ref": source.ref, "text": source.text}
-                                        for source in state["evidence"]],
-            }))],
-            RETRY_V1,
+            [SystemMessage(content=PERSONAS_BY_LENS if pools else PERSONAS_V1),
+             HumanMessage(content=prompt_json(payload))],
+            RETRY_BY_LENS if pools else RETRY_V1,
             InvalidPanelOutput,
         )
         return {"panel": panel}

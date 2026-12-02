@@ -80,6 +80,27 @@ GRANT USAGE ON SCHEMA auth TO authenticated;
 - Malformed rate-limiter replies, disposable-email rejection, and Redis manifest fetch failure.
 - Qdrant collection initialization races, invalid embedding responses, and missing or malformed vector-search results.
 
+## Hybrid retrieval precision
+
+On 2 Dec 2026, mean precision at five rose from **70% (35/50)** to **72% (36/50)** on 10 hand-labelled queries. Five positions are scored for every query, and unfilled positions count as misses. Precision among returned results was **79.5% (35/44)** before and **80.0% (36/45)** after. Three queries improved, five tied, and two regressed.
+
+| Query | Vector only | Hybrid |
+| --- | ---: | ---: |
+| Tiffin subscription price | 3/5 | 4/5 |
+| On-time tiffin delivery | 4/5 | 4/5 |
+| Pausing tiffin meals | 3/5 | 4/5 |
+| Vegetarian tiffin variety and quality | 4/5 | 5/5 |
+| Fitness app subscription fees | 4/5 | 3/5 |
+| Short workouts without a gym | 4/5 | 4/5 |
+| Workout progress tracking | 3/5 | 3/5 |
+| Online course tuition | 4/5 | 4/5 |
+| Instructor feedback on assignments | 3/5 | 2/5 |
+| Flexible course timing | 3/5 | 3/5 |
+
+The labels identify relevant parent reviews in 52 synthetic reviews across three categories. Both runs used live Cloudflare embeddings. The baseline took the first five vector matches at the previous 0.58 cosine cutoff and used one 240-byte excerpt per review. The hybrid run used overlapping chunks, BM25, reciprocal rank fusion, live Cloudflare reranking, and the three-source gate with one broader search. The benchmark computed exact cosine similarity locally for both pipelines. The API tests verify the Qdrant request and filtering contract with a fake provider. [Labelled fixture](../tests/api/fixtures/hybrid_precision.json) · [Benchmark script](../scripts/evaluate_research.py)
+
+An initial 0.5 reranker cutoff yielded 3/50. After calibrating a lower cutoff on separate synthetic examples, reranking bare excerpts yielded 27/50. Examining candidate rankings on these ten queries led to prefixing passages with their category for the reranker. The benchmark measures that revision on the same fixture, so it does not estimate precision on unseen YouTube comments. Reproduce it with `python -m scripts.evaluate_research` using the configured Cloudflare credentials.
+
 ## Web tests
 
 The existing browser smoke tests cover the successful keyless simulation, report rendering, and the last-run confirmation and cooldown. Before this change, the web app had no Vitest suite or instrumented coverage baseline.

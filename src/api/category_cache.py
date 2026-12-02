@@ -53,6 +53,7 @@ def read_batch(row: dict) -> CategoryBatch:
         comments=[
             Comment(
                 ref=comment["ref"], text=comment["text"], video_url=comment["video_url"],
+                parent_ref=comment.get("parent_ref"),
             )
             for comment in row["comments"]
         ],
@@ -124,7 +125,7 @@ class PostgresCategoryCache:
                         created_at = excluded.created_at
                     """, (key, batch.id, Jsonb([
                         {
-                            "ref": c.ref, "text": c.text, "video_url": c.video_url,
+                            "ref": c.ref, "text": c.text, "video_url": c.video_url, "parent_ref": c.parent_ref,
                         }
                         for c in batch.comments
                     ]), batch.created_at))

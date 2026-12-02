@@ -4,9 +4,10 @@ import math
 import os
 import re
 from collections.abc import Iterator
-from dataclasses import replace
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from datetime import UTC, datetime
-from functools import lru_cache
+from functools import lru_cache, partial
 from time import time
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
@@ -14,17 +15,21 @@ from urllib.request import Request, urlopen
 from uuid import UUID, uuid5
 
 from .category_cache import CategoryBatch, CategoryCache, PostgresCategoryCache
+from .hybrid_search import (
+    BM25, CANDIDATE_LIMIT, EVIDENCE_LIMIT, MIN_RELEVANT_SOURCES, add_broader_sources,
+    choose_sources, chunk_corpus, fuse_rankings,
+)
 from .query_embeddings import QueryEmbeddingCache
-from .research import TOP_K, Comment, InsufficientEvidence, ResearchUnavailable, clean_comment
+from .research import MAX_REVIEW_BYTES, Comment, InsufficientEvidence, ResearchUnavailable, clean_comment
 from .telemetry import event, timed_step
 
 YOUTUBE = "https://www.googleapis.com/youtube/v3"
 EMBEDDING_MODEL = "@cf/baai/bge-small-en-v1.5"
+RERANK_MODEL = "@cf/baai/bge-reranker-base"
 VECTOR_DIMENSIONS = 384
 MAX_VIDEOS = 4
 COMMENTS_PER_VIDEO = 25
 EMBED_BATCH = 20
-MIN_COMMENT_SIMILARITY = 0.58
 VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 QUERY_EMBEDDINGS = QueryEmbeddingCache()
 logger = logging.getLogger(__name__)
@@ -127,7 +132,7 @@ def youtube_comments(category: str, key: str) -> list[Comment]:
         for thread in threads:
             snippet = thread.get("snippet", {}).get("topLevelComment", {}).get("snippet", {})
             raw = snippet.get("textOriginal") or snippet.get("textDisplay")
-            text = clean_comment(raw) if isinstance(raw, str) else ""
+            text = clean_comment(raw, max_bytes=MAX_REVIEW_BYTES) if isinstance(raw, str) else ""
             if not text or text.casefold() in seen_text:
                 continue
             seen_text.add(text.casefold())
@@ -137,10 +142,10 @@ def youtube_comments(category: str, key: str) -> list[Comment]:
     return comments
 
 
-def cloudflare_model_url(account: str) -> str:
+def cloudflare_model_url(account: str, model: str = EMBEDDING_MODEL) -> str:
     return (
         f"https://api.cloudflare.com/client/v4/accounts/{quote(account, safe='')}"
-        f"/ai/run/{EMBEDDING_MODEL}"
+        f"/ai/run/{model}"
     )
 
 
@@ -164,6 +169,32 @@ def embed_texts(url: str, token: str, texts: list[str]) -> list[list[float]]:
             raise ResearchUnavailable()
         vectors.extend(data)
     return vectors
+
+
+@timed_step("provider.cloudflare.rerank")
+def rerank_texts(url: str, token: str, query: str, passages: list[str]) -> list[tuple[int, float]]:
+    if not passages:
+        return []
+    response = request_json(
+        url, {"Authorization": f"Bearer {token}"}, method="POST",
+        body={"query": query, "contexts": [{"text": text} for text in passages], "top_k": len(passages)},
+    )
+    result = response.get("result")
+    hits = result.get("response") if isinstance(result, dict) else None
+    if not isinstance(hits, list) or len(hits) != len(passages):
+        raise ResearchUnavailable()
+    ranking = []
+    ids = set()
+    for hit in hits:
+        if not isinstance(hit, dict):
+            raise ResearchUnavailable()
+        index, score = hit.get("id"), hit.get("score")
+        if (type(index) is not int or not 0 <= index < len(passages) or index in ids
+                or isinstance(score, bool) or not isinstance(score, (int, float)) or not 0 <= score <= 1):
+            raise ResearchUnavailable()
+        ids.add(index)
+        ranking.append((index, float(score)))
+    return ranking
 
 
 @lru_cache(maxsize=4)
@@ -199,12 +230,14 @@ class LiveResearch:
             raise ResearchUnavailable()
         self.qdrant_base, self.qdrant_key = qdrant_settings()
         self.cloudflare_url = cloudflare_model_url(account)
+        self.rerank_url = cloudflare_model_url(account, RERANK_MODEL)
         self.cache = cache if cache is not None else PostgresCategoryCache(
-            f"{self.qdrant_base}/{EMBEDDING_MODEL}/mean/review-price-v5-created-at"
+            f"{self.qdrant_base}/{EMBEDDING_MODEL}/mean/review-price-v6-hybrid-chunks"
         )
         self.category = ""
         self.batch_id = run_id
         self.comments: dict[str, Comment] = {}
+        self.keyword_index = BM25(self.comments)
         self.upsert_attempted = False
         self.batch_committed = False
 
@@ -225,11 +258,12 @@ class LiveResearch:
         if not batch.comments:
             raise InsufficientEvidence()
         self.comments = {comment_point_id(batch.id, category, comment.ref): comment for comment in batch.comments}
+        self.keyword_index = BM25(self.comments)
         return batch.comments
 
     def refresh(self) -> CategoryBatch:
         observed_at = datetime.now(UTC)
-        comments = youtube_comments(self.category, self.youtube_key)
+        comments = chunk_corpus(youtube_comments(self.category, self.youtube_key))
         if not comments:
             return CategoryBatch(self.run_id, [], observed_at)
         vectors = self.embed([comment.text for comment in comments])
@@ -245,7 +279,44 @@ class LiveResearch:
         ]})
         return CategoryBatch(self.run_id, comments, observed_at)
 
-    def retrieve(self, queries: list[str], *, limit: int = TOP_K) -> list[list[Comment]]:
+    def retrieve(self, queries: list[str], *, limit: int = EVIDENCE_LIMIT) -> list[list[Comment]]:
+        if not queries:
+            return []
+        limit = min(limit, EVIDENCE_LIMIT)
+        results = self.rank_queries(queries, EVIDENCE_LIMIT)
+        needs_broadening = any(len(group) < MIN_RELEVANT_SOURCES and query != self.category
+                               for query, group in zip(queries, results, strict=True))
+        if needs_broadening:
+            event(logging.DEBUG, "research.evidence_gate", "broadening")
+            if self.category in queries:
+                broad = results[queries.index(self.category)]
+            else:
+                broad = self.rank_queries([self.category], EVIDENCE_LIMIT)[0]
+            results = [group if len(group) >= MIN_RELEVANT_SOURCES else add_broader_sources(group, broad, EVIDENCE_LIMIT)
+                       for group in results]
+        return [group[:limit] if len(group) >= MIN_RELEVANT_SOURCES else [] for group in results]
+
+    def rank_queries(self, queries: list[str], limit: int) -> list[list[Comment]]:
+        vector_rankings = self.vector_rankings(queries)
+        if not any(vector_rankings):
+            return [[] for _ in queries]
+        jobs = [
+            (query, [self.comments[key] for key in fuse_rankings(self.keyword_index.rank(query), vector)])
+            for query, vector in zip(queries, vector_rankings, strict=True)
+        ]
+
+        def rerank(query: str, candidates: list[Comment]) -> list[Comment]:
+            passages = [f"This is a review of {self.category}. {comment.text}" for comment in candidates]
+            ranking = rerank_texts(self.rerank_url, self.cloudflare_token, query, passages)
+            return choose_sources(candidates, ranking, limit)
+
+        if len(jobs) == 1:
+            return [rerank(*jobs[0])]
+        with ThreadPoolExecutor(max_workers=min(5, len(jobs))) as workers:
+            futures = [workers.submit(copy_context().run, partial(rerank, *job)) for job in jobs]
+            return [future.result() for future in futures]
+
+    def vector_rankings(self, queries: list[str]) -> list[list[str]]:
         restrictions = [
             {"key": "run_id", "match": {"value": str(self.batch_id)}},
             {"key": "category", "match": {"value": self.category}},
@@ -257,7 +328,7 @@ class LiveResearch:
         event(logging.DEBUG, "research.query_embeddings", "succeeded",
               metrics={"queries": len(queries), "embedded": embedded})
         searches = [
-            {"query": vector, "filter": {"must": restrictions}, "limit": limit,
+            {"query": vector, "filter": {"must": restrictions}, "limit": CANDIDATE_LIMIT,
              "with_payload": False, "with_vector": False}
             for vector in vectors
         ]
@@ -271,35 +342,24 @@ class LiveResearch:
         batches = response.get("result")
         if not isinstance(batches, list) or len(batches) != len(queries):
             raise ResearchUnavailable()
-        matches = []
-        for persona_index, batch in enumerate(batches, 1):
+        rankings = []
+        for batch in batches:
             points = batch.get("points") if isinstance(batch, dict) else None
             if not isinstance(points, list):
                 raise ResearchUnavailable()
-            relevant = []
-            scores = []
-            for point in points[:limit]:
-                if not isinstance(point, dict):
-                    raise ResearchUnavailable()
-                point_id, score = point.get("id"), point.get("score")
+            ranking = []
+            for point in points[:CANDIDATE_LIMIT]:
+                point_id = point.get("id") if isinstance(point, dict) else None
                 if not isinstance(point_id, str) or point_id not in self.comments:
                     raise ResearchUnavailable()
-                if not isinstance(score, (int, float)) or isinstance(score, bool) or not math.isfinite(score):
+                score = point.get("score")
+                if type(score) not in (int, float) or not math.isfinite(score):
                     raise ResearchUnavailable()
-                scores.append(round(score, 3))
-                if score >= MIN_COMMENT_SIMILARITY:
-                    relevant.append(replace(self.comments[point_id], similarity=score))
-            logger.debug(
-                "[CM] step=research.retrieve run_id=%s scope=%s persona_index=%d top_scores=%s passed=%d",
-                self.run_id, "idea" if limit != TOP_K else "persona", persona_index,
-                scores[:TOP_K], len(relevant),
-            )
-            if not relevant:
-                event(logging.DEBUG, "research.retrieve", "failed", code="NO_SCORE_ABOVE_THRESHOLD")
-            if not points:
-                self.cache.invalidate(self.category, self.batch_id)
-            matches.append(relevant)
-        return matches
+                ranking.append(point_id)
+            rankings.append(ranking)
+        if not any(rankings):
+            self.cache.invalidate(self.category, self.batch_id)
+        return rankings
 
     def close(self) -> None:
         if not self.upsert_attempted or self.batch_committed:

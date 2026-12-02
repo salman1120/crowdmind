@@ -256,6 +256,7 @@ async def complete_run(
                 category_chat=provider.structured(SearchPhrase),
                 debate_chat=provider.structured(DebateRound, reasoning=True),
                 step_scope=provider.step,
+                use_persona_pools=True,
             )
         if previous_node:
             event(logging.INFO, previous_node, "succeeded", started=node_started)

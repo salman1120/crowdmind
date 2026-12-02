@@ -1,0 +1,177 @@
+{
+  "corpora": {
+    "tiffin lunch delivery": {
+      "l01": "At ₹120 per lunch the tiffin uses up my monthly meal budget. I switched when another service offered a cheaper prepaid package.",
+      "l02": "A friend told me about the service when our office changed buildings. I used the new entrance for the pickup point, then checked that the printed menu and the website showed the same dish. I received a plain paper bag and two steel containers that were easy to carry. I pay ₹95 per meal for a monthly tiffin plan, which is cheaper than our office canteen and fits my budget.",
+      "l03": "The introductory tiffin price was fine, but the subscription became unaffordable once the first month discount ended.",
+      "l04": "The subscription fits my budget because delivery is included in the monthly lunch price.",
+      "l05": "A cheap lunch box is useless to me when it arrives after my lunch break. This service normally arrives before noon.",
+      "l06": "They deliver my tiffin by 12:15 every weekday, so I can eat during my lunch break.",
+      "l07": "Our lunch order arrives an hour late twice a week. I need a reliable time slot before I renew.",
+      "l08": "The driver texts before arriving, and deliveries have been punctual even during the monsoon.",
+      "l09": "On two Mondays lunch arrived after my shift break, so I stopped using the delivery service.",
+      "l10": "I work from home twice a week and like that I can pause individual tiffin deliveries without losing a meal credit.",
+      "l11": "There is no way to skip a meal while I travel. The company still charges the full subscription.",
+      "l12": "The website is easy to navigate, although the icons for the menu and the account look almost the same. I used a desktop browser and then checked whether the mobile version had similar icons. The payment page opened on a separate tab and took longer to load than I expected. Their website lets me skip a weekday the night before and carry the credit to next week.",
+      "l13": "Vacation pauses are flexible, but same-day cancellations still cost me the price of one lunch.",
+      "l14": "Portions are generous and the vegetable dishes taste homemade. The flavours stay consistent across the week.",
+      "l15": "Every vegetarian tiffin has the same dal and rice. I expected more menu variety.",
+      "l16": "The vegetarian menu changes every day, with different vegetables and enough food for my afternoon shift.",
+      "l17": "Vegetarian options are listed, but dishes arrive with small portions and almost no protein.",
+      "l18": "I bought a stainless steel lunchbox at a discount and pack it myself. The hinges broke after three weeks.",
+      "l19": "A delivery app advertised cheap groceries, but it was an annual grocery shipping subscription, without lunch meals.",
+      "l20": "The tiffin arrived punctually. I still hated the stale vegetables and watery dal in the vegetarian meals."
+    },
+    "fitness app subscription": {
+      "f01": "The fitness app costs more per month than my gym. Paying both subscriptions is beyond my budget.",
+      "f02": "I renewed because the annual workout-app plan cost less than three coaching sessions.",
+      "f03": "A low monthly price looked fair until the fitness app put beginner routines behind a second premium charge.",
+      "f04": "The free version is enough for me. I cannot justify the monthly fitness subscription price for statistics.",
+      "f05": "I exercise before work because the app offers twelve-minute workouts that need no equipment.",
+      "f06": "Most routines require 45 minutes. I gave up because my weekday mornings only allow a short session.",
+      "f07": "The ten-minute workouts are practical during lunch breaks and let me fit exercise into a hectic schedule.",
+      "f08": "I want quick sessions before school pickup. The shortest guided workout here is 30 minutes.",
+      "f09": "The app tracks weight and repetitions and makes a useful graph of my strength across the month.",
+      "f10": "I installed the exercise app on my old phone first and downloaded the same app on my tablet later. The settings screen was rearranged and the buttons looked larger than in the original screenshots. The dark background is easier on my eyes in the evening. The exercise timer works, but my past lifts and measurements disappear after each app update.",
+      "f11": "Seeing a weekly workout history with progression in repetitions was more useful than another routine.",
+      "f12": "Progress stats are inaccurate whenever my watch loses connection, and monthly workout totals are hard to trust.",
+      "f13": "The cycling coach gave me specific technique corrections I could act on.",
+      "f14": "A weight-loss meal subscription sends five salads a week. It includes no workout coaching or statistics.",
+      "f15": "The app charges a monthly premium for a food diary. I only use it for nutrition tracking.",
+      "f16": "The gym membership costs more downtown, but the staff keep the locker rooms clean."
+    },
+    "online course": {
+      "c01": "I compared the course price against free tutorials. The full tuition was too much without a trial.",
+      "c02": "The online course was good value at ₹800 because the assignments were included in the registration price.",
+      "c03": "The first lesson was free, but the course charged an extra fee for access to the final unit.",
+      "c04": "My learning budget was limited and the discount brought the course within what I could afford.",
+      "c05": "The instructor marked my project and explained exactly how to fix my implementation.",
+      "c06": "Staff never responded to my assignment submissions, so I could not learn from my mistakes.",
+      "c07": "The course dashboard opened in my browser without asking me to install another application. The videos had adjustable playback speed and there was a separate tab for downloads. I stored the schedule on my phone and used the recommended settings for each assignment. A mentor reviewed my portfolio each week and provided actionable feedback on the final project.",
+      "c08": "The recorded lessons are excellent, but the course offers no personal feedback on practical projects.",
+      "c09": "The online course is self-paced, so I finish modules on weekends after my work shifts.",
+      "c10": "Every live lesson was at noon. Working full-time made that fixed schedule impossible for me.",
+      "c11": "I could pause lessons for a week and resume at night, which suited my changing work hours.",
+      "c12": "The course releases recorded lectures with no attendance requirement, perfect for irregular shift work.",
+      "c13": "My employer cares about certificates, and the program offered an accredited one.",
+      "c14": "I spent money on a language-learning book once. There was no online course or instructor.",
+      "c15": "The project built a live classroom booking app. I evaluated the product, not an online course.",
+      "c16": "Customer support corrected my invoice. The registration process was clear and easy."
+    }
+  },
+  "queries": [
+    {
+      "id": "l-price",
+      "category": "tiffin lunch delivery",
+      "query": "affordable monthly tiffin subscription lunch price budget",
+      "relevant": [
+        "l01",
+        "l02",
+        "l03",
+        "l04"
+      ]
+    },
+    {
+      "id": "l-time",
+      "category": "tiffin lunch delivery",
+      "query": "reliable punctual tiffin delivery before the weekday lunch break",
+      "relevant": [
+        "l05",
+        "l06",
+        "l07",
+        "l08",
+        "l09",
+        "l20"
+      ]
+    },
+    {
+      "id": "l-pause",
+      "category": "tiffin lunch delivery",
+      "query": "pause skip tiffin subscription meals on work from home days or vacations",
+      "relevant": [
+        "l10",
+        "l11",
+        "l12",
+        "l13"
+      ]
+    },
+    {
+      "id": "l-veg",
+      "category": "tiffin lunch delivery",
+      "query": "vegetarian tiffin menu variety taste and portion quality",
+      "relevant": [
+        "l14",
+        "l15",
+        "l16",
+        "l17",
+        "l20"
+      ]
+    },
+    {
+      "id": "f-price",
+      "category": "fitness app subscription",
+      "query": "fitness app monthly subscription cost affordability and hidden fees",
+      "relevant": [
+        "f01",
+        "f02",
+        "f03",
+        "f04"
+      ]
+    },
+    {
+      "id": "f-short",
+      "category": "fitness app subscription",
+      "query": "short gym-free workouts for busy schedules and limited time",
+      "relevant": [
+        "f05",
+        "f06",
+        "f07",
+        "f08"
+      ]
+    },
+    {
+      "id": "f-progress",
+      "category": "fitness app subscription",
+      "query": "reliable workout history and strength progress tracking",
+      "relevant": [
+        "f09",
+        "f10",
+        "f11",
+        "f12"
+      ]
+    },
+    {
+      "id": "c-price",
+      "category": "online course",
+      "query": "affordable online course tuition fees discounts compared with free resources",
+      "relevant": [
+        "c01",
+        "c02",
+        "c03",
+        "c04"
+      ]
+    },
+    {
+      "id": "c-feedback",
+      "category": "online course",
+      "query": "actionable instructor feedback on online course assignments and projects",
+      "relevant": [
+        "c05",
+        "c06",
+        "c07",
+        "c08"
+      ]
+    },
+    {
+      "id": "c-flex",
+      "category": "online course",
+      "query": "flexible course timing self-paced lessons for people with changing work shifts",
+      "relevant": [
+        "c09",
+        "c10",
+        "c11",
+        "c12"
+      ]
+    }
+  ]
+}
