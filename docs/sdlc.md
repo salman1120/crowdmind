@@ -24,6 +24,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 ## Stage 4 · Implementation
 
+- [ ] Review the proposed two-model Groq budget and verify reservations against provider usage before enabling token-based routing. The planning budget is 2,800 tokens for the fast model and 5,150–6,900 for the reasoning model per five-person run.
 - [x] Initialize the web and API projects and document their commands. Verified the health endpoint and status page in iteration I1.
 - [x] Implement and test the deterministic keyless `POST /simulate` endpoint.
 - [x] Verify the mock personas and reactions graph, Wilson confidence range, and invalid-output retry.
@@ -47,6 +48,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 ## Stage 5 · Verification
 
+- [x] Sync M7 and M15 acceptance criteria and evidence after PR #27 merged. Main CI and the signed-in History reload check passed. [M7 evidence](https://github.com/salman1120/crowdmind/issues/7#issuecomment-7335193961) · [M15 evidence](https://github.com/salman1120/crowdmind/issues/15#issuecomment-7335195017).
 - [x] Verify revised M5 owner deletion and internal retention. All 90 API tests passed with disposable PostgreSQL and fake providers. Web typecheck and build passed. Playwright compatibility, keyboard retry, quote links, deletion, and privacy checks passed on Chrome, Firefox, Edge, and WebKit. Hosted cleanup remains pending.
 - [x] Verify Gemini Flash-Lite structured output with the configured key, then force a Groq 503 locally and validate a live Gemini debate response. Keyless failover tests passed in the API suite. A deployed run and the free-tier data-use review remain release checks.
 - [x] Verify bounded Groq retry and atomic hourly-quota refunds with fake providers and disposable PostgreSQL. All 78 API tests passed, including the deterministic keyless mock. Web application typecheck and build passed. Edge verified the busy message, wait, and quota refresh. The Vitest and test TypeScript reruns remain pending because the locked test dependencies could not be fetched.

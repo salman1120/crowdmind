@@ -56,7 +56,7 @@ Each milestone is one PR with its own checks. Dependencies below are merge gates
 
 - Stage `implementation` · Dependencies M1, M2 · Risk high. Cross-account reads and late writes can expose or restore deleted data. · Effort high because lifecycle and ownership must hold across requests and worker updates.
 - [x] Define Supabase migrations and server operations for run state, progress, report, and ownership. Verify direct and list access with two distinct users. [Ownership tests](../tests/api/test_auth_runs.py) · [PR #21](https://github.com/salman1120/crowdmind/pull/21).
-- [ ] Test 30-day expiry and owner deletion, including concurrent deletion during a run. Purge expired records and enforce source age independently so saved quotes cannot extend source retention.
+- [x] Verify owner-only deletion, including 409 during an active run. Retain runs and reports until owner deletion. Clean shared research after 24 hours and admissions after one hour, and clear only quote text when a report is older than 30 days. [M7 evidence](https://github.com/salman1120/crowdmind/issues/7#issuecomment-7335193961).
 
 ### M8 · Enforce live admission with Upstash and Postgres
 
@@ -107,8 +107,8 @@ Each milestone is one PR with its own checks. Dependencies below are merge gates
 ### M15 · Ship private history and deletion UI
 
 - Stage `implementation` · Dependencies M6, M7, M12 · Risk high. Stale client data can expose history after sign-out or deletion. · Effort low under the current milestone classification.
-- [x] List only the signed-in user's unexpired ideas, reports, and failed runs with their saved progress. Verify refresh and account switching. [Auth tests](../tests/api/test_auth_runs.py) · [PR #21](https://github.com/salman1120/crowdmind/pull/21) · [PR #22](https://github.com/salman1120/crowdmind/pull/22).
-- [ ] Support deleting an owned run and immediately removing it from history. Test cross-account access, expiry, and deletion during an active run.
+- [x] List only the signed-in user's ideas, reports, and failed runs with their saved progress. Verify refresh and account switching. [Auth tests](../tests/api/test_auth_runs.py) · [PR #21](https://github.com/salman1120/crowdmind/pull/21) · [PR #22](https://github.com/salman1120/crowdmind/pull/22).
+- [x] Confirm owner deletion, remove the run from history on success, and show an active-run conflict with a retry. Verify account isolation and show a source link after quote redaction. [M15 evidence](https://github.com/salman1120/crowdmind/issues/15#issuecomment-7335195017).
 
 ### M16 · Integrate and verify the complete live report UI
 
@@ -145,7 +145,7 @@ Each milestone is one PR with its own checks. Dependencies below are merge gates
 
 The owner [deferred deletion, the public keyless demo, and scheduled cleanup](../docs/requirements.md#hackathon-scope-decision). Checkboxes reflect the evidence for individual criteria. A milestone stays open when any criterion remains unverified or deferred.
 
-The milestone tracker records the delivered initial version. M1–M5, M8–M14, M16, and M17 are closed. M5 closes on the keyless local demo. M8 closes on single-instance admission with process-local slots. The original acceptance boxes remain evidence-based. M6, M7, M15, and M18–M20 track remaining work.
+The milestone tracker records the delivered initial version. M1–M5 and M7–M17 are closed. M5 closes on the keyless local demo. M8 closes on single-instance admission with process-local slots. Acceptance boxes reflect verified evidence. M6 and M18–M20 track remaining work.
 
 ## GitHub issue mapping
 
