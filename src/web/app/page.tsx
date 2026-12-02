@@ -2,7 +2,7 @@
 
 import { Activity, ArrowRight, CircleAlert, ClipboardList, Clock3, FlaskConical, History, LogOut, PanelsTopLeft, Play, Sparkles } from "lucide-react";
 import { Report, Stepper, type Simulation, steps } from "./run-view";
-import { LastRunDialog, QuotaCard, useRunQuota } from "./run-quota";
+import { LastRunDialog, QuotaCard, shortWait, useRunQuota } from "./run-quota";
 import type { Session } from "@supabase/supabase-js";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { EmailLogin, localDemo, supabase } from "./auth";
@@ -24,6 +24,8 @@ type Run = {
   progress: number;
   result: Simulation | null;
   failure_message: string | null;
+  failure_code?: string | null;
+  retry_after_seconds?: number | null;
 };
 
 type RunSummary = {
@@ -98,12 +100,29 @@ export default function Home() {
   const [historyError, setHistoryError] = useState(false);
   const [retryingHistory, setRetryingHistory] = useState(false);
   const [historyRevision, setHistoryRevision] = useState(0);
+  const [deleteTarget, setDeleteTarget] = useState<RunSummary | null>(null);
+  const [deletingRun, setDeletingRun] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const deleteRequest = useRef<AbortController | null>(null);
+  const deleteDialog = useRef<HTMLDialogElement>(null);
+  const historyHeading = useRef<HTMLHeadingElement>(null);
+  const deletedRun = useRef(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [runTitle, setRunTitle] = useState("");
   const [viewingSavedRun, setViewingSavedRun] = useState(false);
   const simulationPending = loading && !viewingSavedRun;
   const simulationLabel = submitting ? "Starting simulation…" : simulationPending
     ? "Simulation in progress" : allowance.quota?.remaining === 0 ? "Waiting for next run" : "Run simulation";
+
+  useEffect(() => {
+    const dialog = deleteDialog.current;
+    if (deleteTarget && !dialog?.open) dialog?.showModal();
+    if (!deleteTarget && dialog?.open) dialog.close();
+    if (!deleteTarget && deletedRun.current) {
+      deletedRun.current = false;
+      historyHeading.current?.focus();
+    }
+  }, [deleteTarget]);
 
   useEffect(() => {
     if (!canRun) return;
@@ -162,6 +181,11 @@ export default function Home() {
         setHistory(null);
         setHistoryError(false);
         setRetryingHistory(false);
+        deleteRequest.current?.abort();
+        deleteRequest.current = null;
+        setDeleteTarget(null);
+        setDeletingRun(false);
+        setDeleteError("");
         setSignOutError(false);
         setViewingSavedRun(false);
         setSelectedId(null);
@@ -218,8 +242,14 @@ export default function Home() {
             runId: runId ?? undefined, code: run.status === "failed" ? "RUN_FAILED" : undefined,
           });
           if (run.result) setResult(run.result);
-          else setError({ message: run.failure_message ?? (run.status === "succeeded"
-            ? "The source evidence for this run has expired." : "Simulation failed. Try again.") });
+          else setError({
+            message: run.failure_message ?? (run.status === "succeeded"
+              ? "This report is unavailable." : "Simulation failed. Try again."),
+            retry_after_seconds: run.retry_after_seconds,
+          });
+          if (run.status === "failed" && (run.failure_code === "MODEL_BUSY" || run.failure_code === "PROVIDER_UNAVAILABLE")) {
+            allowance.refresh();
+          }
           setRunId(null);
           return;
         }
@@ -237,7 +267,7 @@ export default function Home() {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [runId, accessToken]);
+  }, [runId, accessToken, allowance.refresh]);
 
   function submitIdea(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -363,6 +393,51 @@ export default function Home() {
     runHeading.current?.focus();
   }
 
+  async function deleteRun() {
+    if (!deleteTarget || deleteRequest.current) return;
+    const controller = new AbortController();
+    const target = deleteTarget.id;
+    deleteRequest.current = controller;
+    setDeletingRun(true);
+    setDeleteError("");
+    try {
+      const response = await fetch(`${apiUrl}/v1/runs/${target}`, {
+        method: "DELETE",
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+        signal: requestSignal(15000, controller.signal),
+      });
+      if (!response.ok && response.status !== 404) {
+        const failure = await readError(response);
+        if (!controller.signal.aborted) {
+          setDeleteError(failure.code ? failure.message : "Couldn’t delete this run. Try again.");
+        }
+        return;
+      }
+      if (controller.signal.aborted) return;
+      setHistory((items) => items?.filter((run) => run.id !== target) ?? null);
+      setHistoryRevision((revision) => revision + 1);
+      if (selectedId === target) {
+        setSelectedId(null);
+        setRunId(null);
+        setRunTitle("");
+        setResult(null);
+        setError(null);
+        setProgress(null);
+        setReconnecting(false);
+      }
+      deletedRun.current = true;
+      setDeleteTarget(null);
+    } catch {
+      if (!controller.signal.aborted) setDeleteError("Couldn’t delete this run. Try again.");
+    } finally {
+      controller.abort();
+      if (deleteRequest.current === controller) {
+        deleteRequest.current = null;
+        setDeletingRun(false);
+      }
+    }
+  }
+
   async function signOut() {
     if (!supabase || signingOut || submitting) return;
     const userId = activeUser.current;
@@ -454,7 +529,7 @@ export default function Home() {
               </section>
               <section className="card history-card" aria-labelledby="history-heading">
                 <div className="section-heading"><span className="icon-tile"><History size={18} /></span>
-                  <div><h2 id="history-heading">Run history</h2><p>Your eight most recent simulations.</p></div>
+                  <div><h2 id="history-heading" ref={historyHeading} tabIndex={-1}>Run history</h2><p>Your eight most recent simulations.</p></div>
                 </div>
                 {historyError ? <div className="history-retry">
                   <p className="muted" role="status">{retryingHistory ? "Loading history…" : "Couldn’t load your run history."}</p>
@@ -472,8 +547,32 @@ export default function Home() {
                       <span className={`chip run-${run.status}`}>
                         {{ succeeded: "Complete", failed: "Failed", queued: "Queued", running: "Running" }[run.status]}
                       </span>
-                    </button></li>
+                    </button>
+                    <button className="button secondary history-delete" type="button" disabled={submitting}
+                      aria-label={`Delete ${run.idea_name}`} onClick={() => {
+                        setDeleteError("");
+                        setDeleteTarget(run);
+                      }}>Delete</button></li>
                   ))}</ul>}
+                <dialog className="card delete-dialog" ref={deleteDialog} aria-labelledby="delete-run-heading"
+                  aria-describedby="delete-run-description" onCancel={(event) => {
+                    event.preventDefault();
+                    if (!deletingRun) setDeleteTarget(null);
+                  }}>
+                  <h2 id="delete-run-heading">Delete this simulation?</h2>
+                  <p id="delete-run-description">
+                    This permanently removes {deleteTarget?.idea_name} and its saved report.
+                  </p>
+                  {deleteError && <p className="delete-error" role="alert">{deleteError}</p>}
+                  <div className="quota-actions">
+                    <button className="button secondary" type="button" disabled={deletingRun}
+                      onClick={() => setDeleteTarget(null)}>Cancel</button>
+                    <PendingButton className="button danger" pending={deletingRun}
+                      onClick={() => { void deleteRun(); }}>
+                      {deletingRun ? "Deleting…" : "Delete simulation"}
+                    </PendingButton>
+                  </div>
+                </dialog>
               </section>
             </>}
           </aside>
@@ -495,7 +594,8 @@ export default function Home() {
               {error && <div className="card error-card" role="alert">
                 <CircleAlert size={21} />
                 <div><h3>We couldn’t show this report</h3><p>{error.message}</p>
-                  {error.retry_after_seconds && <p>Try again in {Math.ceil(error.retry_after_seconds / 60)} min.</p>}
+                  {error.retry_after_seconds != null && error.retry_after_seconds > 0 &&
+                    <p>Try again in {shortWait(error.retry_after_seconds)}.</p>}
                   {error.fields && Object.keys(error.fields).length > 0 && <ul>
                     {Object.entries(error.fields).map(([field, message]) => <li key={field}>{fieldLabels[field] ?? field} · {message}</li>)}
                   </ul>}

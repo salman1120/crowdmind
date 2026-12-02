@@ -1,7 +1,7 @@
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from io import BytesIO
 from urllib.request import Request
 from uuid import uuid4
@@ -19,7 +19,12 @@ from src.api.research import Comment
     not os.environ.get("CROWDMIND_TEST_DATABASE_URL"),
     reason="requires a disposable PostgreSQL database",
 )
-def test_category_cache_coalesces_and_refreshes_expired_batches(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(("populated", "stale_age", "max_ttl"), [
+    (True, "25 hours", 86_400), (False, "6 minutes", 300),
+])
+def test_category_cache_coalesces_and_refreshes_expired_batches(
+    monkeypatch: pytest.MonkeyPatch, populated: bool, stale_age: str, max_ttl: int,
+) -> None:
     dsn = os.environ["CROWDMIND_TEST_DATABASE_URL"]
     monkeypatch.setenv("DATABASE_URL", dsn)
     # Isolate this migration from provider credentials and any active deployment.
@@ -29,7 +34,7 @@ def test_category_cache_coalesces_and_refreshes_expired_batches(monkeypatch: pyt
     def redis(command: list[str | int]) -> str | None:
         key = str(command[1])
         if command[0] == "SET":
-            assert command[3] == "EX" and 0 < int(command[4]) <= 86_400
+            assert command[3] == "EX" and 0 < int(command[4]) <= max_ttl
             manifests[key] = str(command[2])
             return "OK"
         return manifests.get(key)
@@ -39,11 +44,11 @@ def test_category_cache_coalesces_and_refreshes_expired_batches(monkeypatch: pyt
     generated: list[CategoryBatch] = []
 
     def refresh() -> CategoryBatch:
-        expires = datetime.now(UTC) + timedelta(hours=24)
-        batch = CategoryBatch(uuid4(), [
-            Comment("c1", "Synthetic comment", "https://www.youtube.com/watch?v=Fixture0001",
-                    source_expires_at=expires + timedelta(days=1)),
-        ], expires)
+        created = datetime.now(UTC)
+        comments = [
+            Comment("c1", "Synthetic comment", "https://www.youtube.com/watch?v=Fixture0001"),
+        ] if populated else []
+        batch = CategoryBatch(uuid4(), comments, created)
         generated.append(batch)
         return batch
 
@@ -59,9 +64,9 @@ def test_category_cache_coalesces_and_refreshes_expired_batches(monkeypatch: pyt
 
     with psycopg.connect(dsn) as conn:
         conn.execute("""
-            UPDATE private.youtube_category_cache SET expires_at = now() - interval '1 second'
+            UPDATE private.youtube_category_cache SET created_at = now() - %s::interval
             WHERE cache_key = %s
-            """, (cache.key("tiffin"),))
+            """, (stale_age, cache.key("tiffin")))
     replacement = cache.load("tiffin", refresh)
     assert replacement.id != first.id and len(generated) == 2
     cache.invalidate("tiffin", first.id)
@@ -78,11 +83,10 @@ def test_stale_redis_manifest_is_replaced_by_committed_batch(
     monkeypatch.setenv("DATABASE_URL", os.environ["CROWDMIND_TEST_DATABASE_URL"])
     migrate()
     cache = PostgresCategoryCache(str(uuid4()))
-    expires_at = datetime.now(UTC) + timedelta(hours=1)
+    created_at = datetime.now(UTC)
     current = CategoryBatch(uuid4(), [
-        Comment("c1", "Synthetic comment", "https://www.youtube.com/watch?v=Fixture0001",
-                source_expires_at=expires_at),
-    ], expires_at)
+        Comment("c1", "Synthetic comment", "https://www.youtube.com/watch?v=Fixture0001"),
+    ], created_at)
     monkeypatch.delenv("UPSTASH_REDIS_REST_URL", raising=False)
     assert cache.load("tiffin", lambda: current) == current
 
@@ -105,4 +109,4 @@ def test_stale_redis_manifest_is_replaced_by_committed_batch(
     redis_key = f"crowdmind:youtube-category:{cache.key('tiffin')}"
     assert lookup == ["GET", redis_key]
     assert publish[:4] == ["SET", redis_key, str(current.id), "EX"]
-    assert 0 < int(publish[4]) <= 3600
+    assert 0 < int(publish[4]) <= 86400

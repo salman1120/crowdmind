@@ -15,3 +15,5 @@
 | [mobile-workspace.png](mobile-workspace.png) | 2026-11-30 | Keyless demo in Edge 158 at an iPhone-sized 390 × 844 viewport (2× scale, touch) with the form filled in. |
 | [mobile-report.png](mobile-report.png) | 2026-11-30 | The same mobile run after completion: purchase intent, confidence range, top objection, better offer, and the customer panel. Page width stayed at 390 px with no console errors. |
 | [render-deploy.png](render-deploy.png) | 2026-11-30 | Render deploy of `79e03a4` (merge of PR #25): Auto-Deploy, succeeded and Live in 2 m 27 s, with health checks returning 200 in the logs. |
+| [render-ci-gate.png](render-ci-gate.png) | 2026-12-02 | Render `crowdmind` service Settings → Deploy: Auto-Deploy set to **After CI Checks Pass**, start command `python -m uvicorn src.api.main:app --host 0.0.0.0 --port $PORT`, deploy hook masked. |
+| [uptimerobot-monitor.png](uptimerobot-monitor.png) | 2026-12-02 | UptimeRobot keyword monitor for Render `/health`, showing five-minute checks, uptime, incident history summary, and average response at 07:27 IST. |

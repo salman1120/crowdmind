@@ -10,7 +10,7 @@ import uvicorn
 from src.api.auth import require_user
 from src.api.main import app
 from src.api.rate_limit import RunQuota, UpstashRateLimiter, UserRateLimited, get_rate_limiter, summarize_quota
-from src.api.runs import RunDetail, RunStore, RunSummary, get_store
+from src.api.runs import REFUNDABLE_FAILURES, RunDetail, RunInProgress, RunStore, RunSummary, get_store
 from src.api.simulation import IdeaInput, SimulationResult
 
 LOCAL_USER = UUID("00000000-0000-4000-8000-000000000001")
@@ -19,6 +19,7 @@ LOCAL_USER = UUID("00000000-0000-4000-8000-000000000001")
 class MemoryRunStore(RunStore):
     def __init__(self) -> None:
         self.rows: dict[UUID, dict[UUID, RunDetail]] = {}
+        self.admissions: dict[UUID, dict[UUID, datetime]] = {}
         self.lock = Lock()
 
     def is_disposable(self, user_id: UUID, email: str) -> bool:
@@ -29,25 +30,26 @@ class MemoryRunStore(RunStore):
             rows = self.rows.setdefault(user_id, {})
             now = datetime.now(UTC)
             cutoff = now - timedelta(hours=1)
+            admissions = {run_id: date for run_id, date in self.admissions.get(user_id, {}).items() if date > cutoff}
             limiter.check(user_id, int(now.timestamp() * 1000), [
-                (run.id, int(run.created_at.timestamp() * 1000))
-                for run in rows.values() if run.created_at > cutoff
+                (run_id, int(date.timestamp() * 1000)) for run_id, date in admissions.items()
             ])
             run = RunDetail(
-                id=uuid4(), idea_name=idea.name, status="queued", created_at=now,
-                expires_at=now + timedelta(days=30), idea=idea,
+                id=uuid4(), idea_name=idea.name, status="queued", created_at=now, idea=idea,
             )
             if live:
                 limiter.reserve_live_run(run.id, int(now.timestamp() * 1000))
             rows[run.id] = run
+            admissions[run.id] = now
+            self.admissions[user_id] = admissions
             return run.id
 
     def quota(self, user_id: UUID) -> RunQuota:
         with self.lock:
             now = datetime.now(UTC)
             cutoff = now - timedelta(hours=1)
-            admissions = [int(run.created_at.timestamp() * 1000)
-                          for run in self.rows.get(user_id, {}).values() if run.created_at > cutoff]
+            admissions = [int(date.timestamp() * 1000)
+                          for date in self.admissions.get(user_id, {}).values() if date > cutoff]
             return summarize_quota(int(now.timestamp() * 1000), len(admissions), min(admissions, default=None))
 
     def advance(self, user_id: UUID, run_id: UUID, step: str, progress: int) -> bool:
@@ -56,15 +58,31 @@ class MemoryRunStore(RunStore):
     def finish(self, user_id: UUID, run_id: UUID, result: SimulationResult) -> bool:
         return self.update(user_id, run_id, status="succeeded", current_step="done", progress=100, result=result)
 
-    def fail(self, user_id: UUID, run_id: UUID, code: str, message: str) -> None:
-        self.update(user_id, run_id, status="failed", failure_code=code, failure_message=message)
+    def fail(
+        self, user_id: UUID, run_id: UUID, code: str, message: str, retry_after_seconds: int | None = None,
+    ) -> None:
+        self.update(user_id, run_id, status="failed", failure_code=code, failure_message=message,
+                    retry_after_seconds=retry_after_seconds)
 
     def update(self, user_id: UUID, run_id: UUID, **updates: object) -> bool:
         with self.lock:
-            run = self.rows[user_id][run_id]
-            if run.status not in {"queued", "running"}:
+            run = self.rows.get(user_id, {}).get(run_id)
+            if run is None or run.status not in {"queued", "running"}:
                 return False
             self.rows[user_id][run_id] = run.model_copy(update=updates)
+            if updates.get("failure_code") in REFUNDABLE_FAILURES:
+                self.admissions[user_id].pop(run_id, None)
+            return True
+
+    def delete(self, user_id: UUID, run_id: UUID) -> bool:
+        with self.lock:
+            rows = self.rows.get(user_id, {})
+            run = rows.get(run_id)
+            if run is None:
+                return False
+            if run.status in {"queued", "running"}:
+                raise RunInProgress()
+            del rows[run_id]
             return True
 
     def list_runs(self, user_id: UUID, limit: int) -> list[RunSummary]:
@@ -77,6 +95,9 @@ class MemoryRunStore(RunStore):
 
 
 class LocalRateLimiter(UpstashRateLimiter):
+    def check_delete(self, user_id: UUID) -> None:
+        pass
+
     def check(self, user_id: UUID, now_ms: int, admissions: list[tuple[UUID, int]]) -> None:
         quota = summarize_quota(now_ms, len(admissions), min((ts for _, ts in admissions), default=None))
         if quota.remaining == 0 and quota.next_slot_in_seconds is not None:

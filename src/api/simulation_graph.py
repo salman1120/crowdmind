@@ -6,20 +6,19 @@ from collections.abc import Callable
 from decimal import Decimal
 from operator import add
 from time import monotonic
-from typing import Annotated, Literal, NotRequired, TypedDict, TypeVar, cast
+from typing import Annotated, Literal, NotRequired, TypedDict
 
 from groq import BadRequestError
 from langchain_core.exceptions import OutputParserException
-from langchain_core.language_models.fake_chat_models import FakeListChatModel
-from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
-from langchain_core.output_parsers import PydanticOutputParser
+from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables import Runnable, RunnableConfig
 from langchain_groq import ChatGroq
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Send
 from langsmith import tracing_context
-from pydantic import BaseModel, ValidationError
+from pydantic import ValidationError
 
+from .model_providers import MODEL_TIMEOUT_SECONDS, FakeProvider, Messages, Model
 from .model_usage import RunModelUsage
 from .prompts import CATEGORY_V1, DEBATE_RETRY_V1, DEBATE_V1, PERSONAS_V1, RETRY_V1
 from .research import (
@@ -84,18 +83,12 @@ class SimulationState(SimulationInput):
     result: NotRequired[SimulationResult]
 
 
-Model = TypeVar("Model", bound=BaseModel)
-Messages = list[BaseMessage]
-
-
 def prompt_json(value: object) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
 def fake_chat(output: Model, schema: type[Model]) -> Runnable[Messages, Model]:
-    return FakeListChatModel(responses=[output.model_dump_json()]) | PydanticOutputParser(
-        pydantic_object=schema
-    )
+    return FakeProvider(output).structured(schema)
 
 
 def mock_chat(idea: IdeaInput) -> Runnable[Messages, PersonaPanel]:
@@ -132,24 +125,14 @@ def live_model() -> ChatGroq:
     return ChatGroq(
         model=os.environ.get("GROQ_MODEL") or "openai/gpt-oss-20b",
         temperature=0,
-        timeout=15,
+        timeout=MODEL_TIMEOUT_SECONDS,
         max_retries=0,
     )
-
-
-def live_structured(model: ChatGroq, schema: type[Model]) -> Runnable[Messages, Model]:
-    if model.model_name in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}:
-        structured = model.with_structured_output(schema, method="json_schema")
-    else:
-        structured = model.with_structured_output(schema)
-    # The provider overload does not preserve the supplied Pydantic type.
-    return cast(Runnable[Messages, Model], structured)
 
 
 def bind_citation(customer: CustomerDraft, source: Comment) -> Customer:
     return Customer(**customer.model_dump(), citation=Citation(
         quote=source.text, video_url=source.video_url, is_fixture=source.is_fixture,
-        source_expires_at=source.source_expires_at,
     ))
 
 

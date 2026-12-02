@@ -84,6 +84,8 @@ textarea { resize: vertical; }
 .price-field input { padding-left: 1.8rem; }
 .button { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); border: 1px solid transparent; border-radius: var(--radius); min-height: 2.75rem; padding: .5rem .85rem; font-weight: 660; font-size: .85rem; cursor: pointer; }
 .button.primary { color: var(--surface); background: var(--accent); }
+.button.danger { color: var(--surface); background: var(--danger); }
+.button.danger:hover:not(:disabled), .button.danger:active:not(:disabled) { background: #791b2c; }
 .button.primary:hover:not(:disabled) { background: var(--accent-dark); }
 .button.secondary { color: var(--ink); background: var(--surface); border-color: var(--control-line); }
 .button.secondary:hover:not(:disabled), .history-row:hover:not(:disabled) { background: var(--accent-soft); }
@@ -105,6 +107,8 @@ textarea { resize: vertical; }
 
 .history-list, .stepper, .objections, .round ol { list-style: none; margin: 0; padding: 0; }
 .history-list li + li { border-top: 1px solid var(--line); }
+.history-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s2); }
+.history-delete { color: var(--danger); padding-inline: var(--s2); }
 .history-row { width: 100%; color: var(--ink); background: transparent; border: 0; border-radius: var(--radius); text-align: left; display: flex; gap: var(--s2); justify-content: space-between; align-items: center; padding: .6rem .35rem; cursor: pointer; }
 .history-row[aria-pressed="true"] { background: var(--accent-soft); }
 .history-row[aria-pressed="true"]:disabled { cursor: progress; opacity: 1; }
@@ -219,6 +223,15 @@ textarea { resize: vertical; }
 .quota-retry button { margin-top: var(--s2); }
 .quota-dialog { position: fixed; width: min(calc(100% - 2rem), 27rem); margin: auto; color: var(--ink); padding: var(--s6); }
 .quota-dialog::backdrop { background: #19172b80; }
+.history-card > .delete-dialog { position: fixed; width: min(calc(100% - 2rem), 27rem); margin: auto; color: var(--ink); }
+.delete-dialog::backdrop { background: #19172b80; }
+.delete-dialog p { margin-top: var(--s2); }
+.delete-error { color: var(--danger); }
+.site-footer { width: min(100% - 2rem, 82rem); margin-inline: auto; padding-block: var(--s4); border-top: 1px solid var(--line); }
+.privacy-page { max-width: 44rem; }
+.privacy-page article { margin-top: var(--s4); }
+.privacy-page h2 { margin-top: var(--s5); }
+.privacy-page p { margin-top: var(--s2); }
 .quota-dialog h2 { margin-block: var(--s3) var(--s1); font-size: 1.25rem; }
 .quota-dialog p { color: var(--muted); }
 .quota-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s2); margin-top: var(--s5); }

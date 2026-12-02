@@ -7,6 +7,7 @@ from contextvars import ContextVar
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from time import monotonic
+from typing import Literal
 from uuid import UUID
 
 run_context: ContextVar[UUID | None] = ContextVar("log_run_id", default=None)
@@ -48,6 +49,7 @@ def event(
     code: str | None = None, run_id: UUID | None = None,
     customer_name: str | None = None, evidence_ref: str | None = None,
     metrics: dict[str, int] | None = None,
+    provider: Literal["groq", "gemini"] | None = None,
 ) -> None:
     fields = ["[CM]", f"step={step}", f"status={status}"]
     bound_run_id = run_id or run_context.get()
@@ -57,6 +59,8 @@ def event(
         fields.append(f"duration_ms={(monotonic() - started) * 1000:.3f}")
     if code is not None:
         fields.append(f"error_code={code}")
+    if provider is not None:
+        fields.append(f"provider={provider}")
     if customer_name is not None:
         fields.append(f"customer_name={json.dumps(customer_name)}")
     if evidence_ref is not None:

@@ -1,5 +1,4 @@
 from collections import defaultdict
-from datetime import datetime
 from decimal import Decimal
 from math import sqrt
 from typing import Annotated, Literal
@@ -41,10 +40,9 @@ class IdeaInput(BaseModel):
 
 
 class Citation(BaseModel):
-    quote: str
+    quote: str | None
     video_url: str
     is_fixture: bool = False
-    source_expires_at: datetime | None = None
 
 
 class CustomerDraft(BaseModel):

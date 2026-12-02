@@ -101,7 +101,7 @@ describe("account changes", () => {
       if (path === `/runs/${runId}`) return Response.json(completeRun);
     });
     await renderWorkspace();
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Alice’s report/ })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Alice’s report/ })); });
     expect(screen.getByRole("heading", { name: "Purchase intent" })).toBeTruthy();
 
     await changeSession(bob);
@@ -155,12 +155,12 @@ describe("account changes", () => {
       }
     });
     const view = await renderWorkspace();
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Alice’s report/ })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Alice’s report/ })); });
     expect(screen.getByRole("heading", { name: "Purchase intent" })).toBeTruthy();
 
     await changeSession({ ...alice, access_token: "refreshed-alice-token" });
     expect(screen.getByRole("heading", { name: "Purchase intent" })).toBeTruthy();
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Alice’s other run/ })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Alice’s other run/ })); });
     expect(requests).toHaveLength(2);
     expect(requests.every(({ signal }) => signal?.aborted === false)).toBe(true);
 
@@ -170,7 +170,7 @@ describe("account changes", () => {
       oldHistory.resolve(Response.json({ items: [savedRun("late", "Alice’s delayed history")] }));
       oldPoll.resolve(Response.json(completeRun));
     });
-    expect(screen.getByRole("button", { name: /Bob’s run/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Bob’s run/ })).toBeTruthy();
     expect(screen.queryByText(/Alice’s/)).toBeNull();
     expect(screen.queryByRole("heading", { name: "Purchase intent" })).toBeNull();
     expect(screen.getByRole("heading", { name: "Ready when you are" })).toBeTruthy();
@@ -181,6 +181,33 @@ describe("account changes", () => {
 });
 
 describe("run polling", () => {
+  it("shows the model wait and refreshes the refunded allowance on failure", async () => {
+    const poll = Promise.withResolvers<Response>();
+    let remaining = 3;
+    stubFetch((path) => {
+      if (path === "/runs/quota") return Response.json({ ...quota, remaining });
+      if (path === "/simulate") {
+        remaining = 2;
+        return Response.json({ runId }, { status: 202 });
+      }
+      if (path === `/runs/${runId}`) return poll.promise;
+    });
+    await renderWorkspace();
+    await submitIdea();
+    expect(screen.getByText("2 of 3 left")).toBeTruthy();
+
+    const message = "The AI model is busy right now. Please try again in about a minute.";
+    remaining = 3;
+    await act(async () => poll.resolve(Response.json({
+      status: "failed", current_step: "research", progress: 0, result: null,
+      failure_code: "MODEL_BUSY", failure_message: message, retry_after_seconds: 8,
+    })));
+
+    expect(screen.getByRole("alert").textContent).toContain(message);
+    expect(screen.getByText("Try again in 8 sec.")).toBeTruthy();
+    expect(screen.getByText("3 of 3 left")).toBeTruthy();
+  });
+
   it("backs off during outages, resets after progress, and stops at success", async () => {
     vi.useFakeTimers();
     const poll = vi.fn<() => Promise<Response>>()
@@ -225,10 +252,10 @@ describe("run polling", () => {
       message: "Research failed.",
     },
     {
-      name: "expired evidence",
+      name: "a missing report",
       status: 200,
       body: { status: "succeeded", current_step: "report", progress: 100, result: null, failure_message: null },
-      message: "The source evidence for this run has expired.",
+      message: "This report is unavailable.",
     },
     {
       name: "a rejected history request",
@@ -244,7 +271,7 @@ describe("run polling", () => {
       if (path === `/runs/${runId}`) return poll();
     });
     await renderWorkspace();
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Past idea/ })); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Past idea/ })); });
     expect(screen.getByRole("alert").textContent).toContain(message);
     expect(screen.getByRole("button", { name: "Run simulation" })).toHaveProperty("disabled", false);
     await act(() => vi.advanceTimersByTimeAsync(30000));

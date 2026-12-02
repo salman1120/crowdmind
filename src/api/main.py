@@ -3,6 +3,7 @@ import logging
 import os
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
+from math import ceil
 from pathlib import Path
 from time import monotonic
 from typing import Annotated, Literal
@@ -14,20 +15,27 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from groq import GroqError
+from groq import APIStatusError, APITimeoutError, GroqError
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .auth import AuthFailure, require_user
+from .cleanup import cleanup_enabled, cleanup_loop
 from .migrate import migrate
+from .model_providers import (
+    DEFAULT_GEMINI_MODEL, GeminiProvider, GeminiRequestError, GroqProvider, LiveProvider, retry_after_seconds,
+)
 from .rate_limit import (
     ProviderBudgetExhausted, RateLimitUnavailable, RunQuota, UpstashRateLimiter, UserRateLimited, get_rate_limiter,
 )
-from .runs import AcceptedRun, RunDetail, RunStore, RunStoreUnavailable, RunSummary, get_store
+from .runs import (
+    AcceptedRun, RunDetail, RunInProgress, RunNoLongerActive, RunStore, RunStoreUnavailable,
+    RunSummary, get_store,
+)
 from .research import InsufficientEvidence, ResearchUnavailable
 from .research_providers import LiveResearch
 from .simulation import DebateRound, IdeaInput, PersonaPanel, SearchPhrase
 from .simulation_graph import (
-    InvalidCitationOutput, InvalidPanelOutput, live_model, live_structured, mock_chat, run_simulation,
+    InvalidCitationOutput, InvalidPanelOutput, live_model, mock_chat, run_simulation,
 )
 
 from .telemetry import configure_logging, event, run_context
@@ -56,9 +64,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     tasks: set[asyncio.Task[None]] = set()
     app.state.simulations = tasks
     app.state.simulation_slots = asyncio.BoundedSemaphore(MAX_ACTIVE_SIMULATIONS)
+    cleanup_task = asyncio.create_task(cleanup_loop()) if cleanup_enabled() else None
     try:
         yield
     finally:
+        if cleanup_task is not None:
+            cleanup_task.cancel()
+            await asyncio.gather(cleanup_task, return_exceptions=True)
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
@@ -81,9 +93,9 @@ async def log_request(
     started = monotonic()
     path = request.url.path
     run_id = None
-    if path.startswith("/runs/"):
+    if path.startswith(("/runs/", "/v1/runs/")):
         try:
-            run_id = UUID(path.removeprefix("/runs/"))
+            run_id = UUID(path.rsplit("/", 1)[-1])
         except ValueError:
             pass
     token = run_context.set(run_id)
@@ -173,7 +185,7 @@ app.add_middleware(
         os.environ.get("FRONTEND_ORIGIN") or "http://localhost:3000",
         local_dev=is_local_dev,
     ),
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
 )
 
@@ -203,14 +215,11 @@ async def validation_error(
     return error_response(422, "INVALID_INPUT", "Check the submitted fields.", fields)
 
 
-class RunNoLongerActive(Exception):
-    pass
-
-
 async def complete_run(
     store: RunStore, user_id: UUID, run_id: UUID, idea: IdeaInput, mode: str
 ) -> None:
     started = monotonic()
+    deadline = started + SIMULATION_TIMEOUT_SECONDS
     node_started = started
     previous_node: str | None = None
     event(logging.INFO, "simulation", "started")
@@ -228,13 +237,17 @@ async def complete_run(
         if mode == "mock":
             result = run_simulation(idea, mock_chat(idea), on_node)
         else:
-            model = live_model()
+            gemini_key = os.environ.get("GEMINI_API_KEY")
+            gemini_model = os.environ.get("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL
+            provider = LiveProvider(
+                GroqProvider(live_model()), GeminiProvider(gemini_key, gemini_model) if gemini_key else None, deadline,
+            )
             result = run_simulation(
-                idea, live_structured(model, PersonaPanel), on_node,
+                idea, provider.structured(PersonaPanel), on_node,
                 research=LiveResearch(run_id),
                 grounded=True,
-                category_chat=live_structured(model, SearchPhrase),
-                debate_chat=live_structured(model, DebateRound),
+                category_chat=provider.structured(SearchPhrase),
+                debate_chat=provider.structured(DebateRound),
             )
         if previous_node:
             event(logging.INFO, previous_node, "succeeded", started=node_started)
@@ -242,9 +255,10 @@ async def complete_run(
             raise RunNoLongerActive()
 
     failure = ("RUN_INTERRUPTED", "The simulation was interrupted. Please try again.")
+    retry_after = None
     worker = asyncio.create_task(asyncio.to_thread(execute))
     try:
-        await asyncio.wait_for(asyncio.shield(worker), timeout=SIMULATION_TIMEOUT_SECONDS)
+        await asyncio.wait_for(asyncio.shield(worker), timeout=max(0, deadline - monotonic()))
         event(logging.INFO, "simulation", "succeeded", started=started)
         return
     except asyncio.CancelledError:
@@ -252,7 +266,7 @@ async def complete_run(
         event(logging.WARNING, previous_node or "simulation", "interrupted", started=started, code=failure[0])
         await persist_failure(store, user_id, run_id, *failure)
         raise
-    except TimeoutError:
+    except (TimeoutError, APITimeoutError):
         failure = ("RUN_TIMEOUT", "The simulation took too long. Please try again.")
     except RunNoLongerActive:
         pass
@@ -264,20 +278,32 @@ async def complete_run(
         failure = ("CITATION_INVALID", "A panel citation could not be verified.")
     except InvalidPanelOutput:
         failure = ("MODEL_OUTPUT_INVALID", "The model returned an invalid panel.")
-    except GroqError as exc:
-        provider_status = getattr(exc, "status_code", 0) or 0
+    except (GroqError, GeminiRequestError) as exc:
+        provider_status = exc.status if isinstance(exc, GeminiRequestError) else (
+            exc.status_code if isinstance(exc, APIStatusError) else None
+        )
         provider_code = {
-            400: "GROQ_BAD_REQUEST", 401: "GROQ_AUTH_FAILED",
-            403: "GROQ_FORBIDDEN", 404: "GROQ_MODEL_NOT_FOUND",
-            429: "GROQ_RATE_LIMIT", 503: "GROQ_SERVICE_UNAVAILABLE",
-        }.get(provider_status, "GROQ_REQUEST_FAILED")
-        event(logging.ERROR, "provider.groq", "failed", code=provider_code)
-        failure = ("PROVIDER_UNAVAILABLE", "Could not reach the simulation model.")
+            400: "MODEL_BAD_REQUEST", 401: "MODEL_AUTH_FAILED",
+            403: "MODEL_FORBIDDEN", 404: "MODEL_NOT_FOUND",
+            429: "MODEL_RATE_LIMIT", 503: "MODEL_SERVICE_UNAVAILABLE",
+        }.get(provider_status or 0, "MODEL_REQUEST_FAILED")
+        event(logging.ERROR, "model.request", "failed", code=provider_code,
+              provider="gemini" if isinstance(exc, GeminiRequestError) else "groq")
+        if provider_status == 429:
+            delay = exc.retry_after if isinstance(exc, GeminiRequestError) else (
+                retry_after_seconds(exc.response.headers.get("Retry-After")) if isinstance(exc, APIStatusError) else None
+            )
+            retry_after = ceil(delay) if delay is not None else None
+            failure = ("MODEL_BUSY", "The AI model is busy right now. Please try again in about a minute.")
+        elif provider_status in (408, 504):
+            failure = ("RUN_TIMEOUT", "The simulation took too long. Please try again.")
+        else:
+            failure = ("PROVIDER_UNAVAILABLE", "Could not reach the simulation model.")
     except Exception:
         failure = ("INTERNAL_ERROR", "The simulation could not complete. Please try again.")
     event(logging.ERROR, previous_node or "simulation", "failed", started=started, code=failure[0])
     try:
-        await persist_failure(store, user_id, run_id, *failure)
+        await persist_failure(store, user_id, run_id, *failure, retry_after_seconds=retry_after)
     finally:
         # Cancelling an await does not stop work already dispatched to a thread.
         # Keep the admission slot until that work exits.
@@ -286,10 +312,11 @@ async def complete_run(
 
 
 async def persist_failure(
-    store: RunStore, user_id: UUID, run_id: UUID, code: str, message: str
+    store: RunStore, user_id: UUID, run_id: UUID, code: str, message: str,
+    *, retry_after_seconds: int | None = None,
 ) -> None:
     try:
-        await asyncio.to_thread(store.fail, user_id, run_id, code, message)
+        await asyncio.to_thread(store.fail, user_id, run_id, code, message, retry_after_seconds)
     except RunStoreUnavailable:
         event(logging.ERROR, "finalize", "failed", code="STORAGE_UNAVAILABLE", run_id=run_id)
 
@@ -382,3 +409,27 @@ def get_run(
     if run is None:
         return error_response(404, "RUN_NOT_FOUND", "Run not found.")
     return run
+
+
+@app.delete("/v1/runs/{run_id}", status_code=204)
+def delete_run(
+    run_id: UUID,
+    user_id: Annotated[UUID, Depends(require_user)],
+    store: Annotated[RunStore, Depends(get_store)],
+    limiter: Annotated[UpstashRateLimiter, Depends(get_rate_limiter)],
+) -> Response:
+    try:
+        limiter.check_delete(user_id)
+        deleted = store.delete(user_id, run_id)
+    except UserRateLimited as exc:
+        return error_response(429, "DELETE_RATE_LIMIT", "Too many delete requests. Try again shortly.",
+                              retry_after=exc.retry_after)
+    except RateLimitUnavailable:
+        return error_response(503, "RATE_LIMIT_UNAVAILABLE", "Run deletion is temporarily unavailable.",
+                              retryable=True)
+    except RunInProgress:
+        return error_response(409, "RUN_IN_PROGRESS", "This simulation is still running. Try deleting it again shortly.",
+                              retryable=True)
+    if not deleted:
+        return error_response(404, "RUN_NOT_FOUND", "Run not found.")
+    return Response(status_code=204)

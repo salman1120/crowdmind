@@ -122,21 +122,21 @@ def test_live_provider_flow_caps_youtube_and_filters_qdrant(
             batch_sizes.append(len(body["text"]))
             assert all("contact@example.com" not in text for text in body["text"])
             return {"result": {"data": [[1.0] * 384 for _ in body["text"]]}}
-        if parsed.path.endswith("/points/delete"):
-            return {"result": {}}
         if parsed.path.endswith("/points"):
             assert method == "PUT" and params["wait"] == ["true"]
             assert len(body["points"]) == 100
             for point in body["points"]:
                 point_ids.append(point["id"])
                 assert point["payload"]["run_id"] == str(run_id)
-                assert set(point["payload"]) == {"run_id", "category", "expires_at"}
+                assert set(point["payload"]) == {"run_id", "category", "created_at"}
             return {"result": {}}
         if parsed.path.endswith("/points/query/batch"):
             for search in body["searches"]:
                 assert search["limit"] == 3
                 assert {"key": "run_id", "match": {"value": str(run_id)}} in search["filter"]["must"]
                 assert {"key": "category", "match": {"value": "tiffin"}} in search["filter"]["must"]
+                assert any(term["key"] == "created_at" and "gt" in term["range"]
+                           for term in search["filter"]["must"])
                 assert not search["with_payload"]
             return {"result": [
                 {"points": [{"id": pid, "score": score}
@@ -196,8 +196,7 @@ def test_failed_vector_upsert_cleans_only_the_uncommitted_batch(
         run_simulation(IDEA, mock_chat(IDEA), research=research)
 
     assert error.value.status == 503
-    expired_delete, upsert, cleanup = requests
-    assert expired_delete[:2] == ("POST", "/points/delete")
+    upsert, cleanup = requests
     assert upsert[:2] == ("PUT", "/points")
     assert upsert[2]["points"][0]["payload"]["run_id"] == str(run_id)
     assert cleanup == ("POST", "/points/delete", {

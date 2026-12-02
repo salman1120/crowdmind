@@ -13,6 +13,15 @@ RUN_LIMIT = 3
 WINDOW_MS = 3_600_000
 LIVE_RUN_LIMIT = 20
 LIVE_WINDOW_MS = 24 * WINDOW_MS
+DELETE_LIMIT = 10
+DELETE_WINDOW_SECONDS = 60
+
+CHECK_DELETE = f"""
+local count = tonumber(redis.call('GET', KEYS[1]) or '0')
+if count >= {DELETE_LIMIT} then return math.max(1, redis.call('TTL', KEYS[1])) end
+if redis.call('INCR', KEYS[1]) == 1 then redis.call('EXPIRE', KEYS[1], {DELETE_WINDOW_SECONDS}) end
+return 0
+"""
 
 
 class RunQuota(BaseModel):
@@ -71,12 +80,17 @@ class ProviderBudgetExhausted(UserRateLimited):
 
 
 class UpstashRateLimiter:
-    @timed_step("provider.upstash.admission")
-    def check(self, user_id: UUID, now_ms: int, admissions: list[tuple[UUID, int]]) -> None:
+    @staticmethod
+    def settings() -> tuple[str, str]:
         url = os.environ.get("UPSTASH_REDIS_REST_URL", "").rstrip("/")
         token = os.environ.get("UPSTASH_REDIS_REST_TOKEN", "")
         if not url.startswith("https://") or not token:
             raise RateLimitUnavailable()
+        return url, token
+
+    @timed_step("provider.upstash.admission")
+    def check(self, user_id: UUID, now_ms: int, admissions: list[tuple[UUID, int]]) -> None:
+        url, token = self.settings()
         user_key = hmac.new(token.encode(), user_id.bytes, hashlib.sha256).hexdigest()
         command: list[str | int] = ["EVAL", CHECK_WINDOW, 1, f"crowdmind:admissions:{user_key}", now_ms]
         for run_id, admitted_ms in admissions:
@@ -87,14 +101,21 @@ class UpstashRateLimiter:
 
     @timed_step("provider.upstash.live_budget")
     def reserve_live_run(self, run_id: UUID, now_ms: int) -> None:
-        url = os.environ.get("UPSTASH_REDIS_REST_URL", "").rstrip("/")
-        token = os.environ.get("UPSTASH_REDIS_REST_TOKEN", "")
-        if not url.startswith("https://") or not token:
-            raise RateLimitUnavailable()
+        url, token = self.settings()
         command: list[str | int] = ["EVAL", RESERVE_LIVE_RUN, 1, "crowdmind:live-run-budget:v1", now_ms, str(run_id)]
         retry_after = self.eval_command(url, token, command, LIVE_WINDOW_MS // 1000)
         if retry_after:
             raise ProviderBudgetExhausted(retry_after)
+
+    @timed_step("provider.upstash.run_deletion")
+    def check_delete(self, user_id: UUID) -> None:
+        url, token = self.settings()
+        user_key = hmac.new(token.encode(), user_id.bytes, hashlib.sha256).hexdigest()
+        retry_after = self.eval_command(
+            url, token, ["EVAL", CHECK_DELETE, 1, f"crowdmind:delete:{user_key}"], DELETE_WINDOW_SECONDS,
+        )
+        if retry_after:
+            raise UserRateLimited(retry_after)
 
     @staticmethod
     def eval_command(url: str, token: str, command: list[str | int], max_wait: int) -> int:

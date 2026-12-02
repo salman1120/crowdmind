@@ -5,7 +5,7 @@ import os
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 from urllib.request import Request, urlopen
 from uuid import UUID
@@ -22,7 +22,7 @@ from .telemetry import event, timed_step
 class CategoryBatch:
     id: UUID
     comments: list[Comment]
-    expires_at: datetime
+    created_at: datetime
 
 
 class CategoryCache(Protocol):
@@ -49,11 +49,10 @@ def redis_manifest(command: list[str | int]) -> object:
 
 def read_batch(row: dict) -> CategoryBatch:
     return CategoryBatch(
-        id=row["batch_id"], expires_at=row["expires_at"],
+        id=row["batch_id"], created_at=row["created_at"],
         comments=[
             Comment(
                 ref=comment["ref"], text=comment["text"], video_url=comment["video_url"],
-                source_expires_at=datetime.fromisoformat(comment["source_expires_at"]),
             )
             for comment in row["comments"]
         ],
@@ -92,8 +91,10 @@ class PostgresCategoryCache:
             if hinted_batch is not None:
                 with self.connection() as conn:
                     row = conn.execute("""
-                        SELECT batch_id, comments, expires_at FROM private.youtube_category_cache
-                        WHERE cache_key = %s AND batch_id = %s AND expires_at > clock_timestamp()
+                        SELECT batch_id, comments, created_at FROM private.youtube_category_cache
+                        WHERE cache_key = %s AND batch_id = %s
+                        AND created_at > clock_timestamp() - CASE
+                            WHEN comments = '[]'::jsonb THEN interval '5 minutes' ELSE interval '24 hours' END
                         """, (key, hinted_batch)).fetchone()
                 if row is not None:
                     event(logging.DEBUG, "category_cache.lookup", "redis_hint_hit")
@@ -103,38 +104,33 @@ class PostgresCategoryCache:
             conn.execute("SET LOCAL lock_timeout = '20s'")
             conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 73))", (key,))
             row = conn.execute("""
-                SELECT batch_id, comments, expires_at FROM private.youtube_category_cache
-                WHERE cache_key = %s AND expires_at > clock_timestamp()
+                SELECT batch_id, comments, created_at FROM private.youtube_category_cache
+                WHERE cache_key = %s
+                    AND created_at > clock_timestamp() - CASE
+                        WHEN comments = '[]'::jsonb THEN interval '5 minutes' ELSE interval '24 hours' END
                 """, (key,)).fetchone()
             if row is not None:
                 event(logging.DEBUG, "category_cache.lookup", "database_hit")
                 batch = read_batch(row)
             else:
-                conn.execute("""
-                    DELETE FROM private.youtube_category_cache WHERE cache_key IN (
-                        SELECT cache_key FROM private.youtube_category_cache
-                        WHERE expires_at <= clock_timestamp()
-                        ORDER BY expires_at LIMIT 100 FOR UPDATE SKIP LOCKED
-                    )
-                    """)
                 event(logging.DEBUG, "category_cache.lookup", "refresh")
                 batch = refresh()
                 conn.execute("""
-                    INSERT INTO private.youtube_category_cache (cache_key, batch_id, comments, expires_at)
+                    INSERT INTO private.youtube_category_cache (cache_key, batch_id, comments, created_at)
                     VALUES (%s, %s, %s, %s)
                     ON CONFLICT (cache_key) DO UPDATE SET
                         batch_id = excluded.batch_id,
                         comments = excluded.comments,
-                        expires_at = excluded.expires_at
+                        created_at = excluded.created_at
                     """, (key, batch.id, Jsonb([
                         {
                             "ref": c.ref, "text": c.text, "video_url": c.video_url,
-                            "source_expires_at": (c.source_expires_at or batch.expires_at).isoformat(),
                         }
                         for c in batch.comments
-                    ]), batch.expires_at))
+                    ]), batch.created_at))
         # Publish only after commit, using the original absolute freshness deadline.
-        ttl = int((batch.expires_at - datetime.now(UTC)).total_seconds())
+        lifetime = timedelta(hours=24) if batch.comments else timedelta(minutes=5)
+        ttl = int((batch.created_at + lifetime - datetime.now(UTC)).total_seconds())
         if ttl > 0:
             redis_manifest(["SET", redis_key, str(batch.id), "EX", ttl])
         return batch

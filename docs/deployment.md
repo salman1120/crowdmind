@@ -27,9 +27,12 @@ Render's `PYTHON_VERSION` variable takes a full released version. Pin a current 
 | --- | --- |
 | `APP_ENV`, `FRONTEND_ORIGIN` | Use `production` and the exact HTTPS Vercel production origin, without a path or trailing slash. |
 | `AI_MODE` | Start with `mock`. Enable `live` only after the planned provider and data-use checks pass. |
-| `SUPABASE_URL`, `DATABASE_URL` | Supabase base URL and a server-only TLS database connection usable for migrations and application transactions. Use direct or session-mode connectivity. |
-| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | REST endpoint and secret for run admission and category cache metadata. Hosted mock admission still uses the configured limiter. |
+| `CLEANUP_ENABLED` | Defaults to enabled in live mode and off in mock mode. Set `true` to opt in from mock or `false` to disable. |
+| `CLEANUP_INTERVAL_SECONDS` | Positive integer in seconds between cleanup cycles, default `900`. The first cycle starts during application startup. |
+| `SUPABASE_URL`, `DATABASE_URL` | Supabase base URL and a server-only TLS database connection usable for migrations and application transactions. Use direct or session-mode connectivity. The internal cleanup uses the server database role, which must have access to the private retention tables under RLS. |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | REST endpoint and secret for run admission, the delete endpoint throttle, and category cache metadata. Hosted mock admission still uses the configured limiter. |
 | `GROQ_API_KEY`, `GROQ_MODEL` | Live inference credentials and optional model override. |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | Optional server-side fallback for Groq 429 and 5xx errors. Defaults to `gemini-3.1-flash-lite`. Use a free-tier project and approve its data-use terms before enabling the key for live traffic. Leave the key unset for Groq-only live mode. |
 | `YOUTUBE_API_KEY` | Live evidence search. Restrict the API key to the YouTube Data API. |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | Live Workers AI embeddings configuration. |
 | `QDRANT_URL`, `QDRANT_API_KEY`, `QDRANT_COLLECTION` | Live vector search endpoint, secret, and optional collection override. |
@@ -61,7 +64,7 @@ Public values are built into the web bundle. Rebuild after changing them.
 
 Render can spin a free service down after 15 minutes without inbound traffic. The next request may take about a minute. A restart clears in-memory work and the query-vector cache. A run interrupted during restart can remain active-looking until its deadline, then reconcile as failed. Check history before retrying a submission whose response timed out. [Render free services](https://render.com/docs/free)
 
-Check `/health` before judging and record both cold and warm latency. If the release owner schedules temporary monitoring during the judging window, account for the effect on free instance hours and disable the schedule afterward. Monitor Render startup and `[CM]` logs, run failures and capacity errors, Vercel build errors, Supabase OTP and database usage, and the quotas for Groq, YouTube, Cloudflare, Qdrant, and Upstash. Review cold-start errors separately from warm failures. Never log tokens, secrets, input text, or private report data.
+Check `/health` before judging and record warm live latency. UptimeRobot checks `/health` every five minutes to prevent idle spin-down in normal use. Check the workspace’s shared Render instance-hour usage before judging. [Monitor evidence](../codex/07-deployment.md#release-evidence) Monitor Render startup and `[CM]` logs, run failures and capacity errors, Vercel build errors, Supabase OTP and database usage, and the quotas for Groq, YouTube, Cloudflare, Qdrant, and Upstash. If the monitor stops and Render spins down, allow about 60 seconds for the first request to wake the service. Never log tokens, secrets, input text, or private report data.
 
 ## Rollback
 

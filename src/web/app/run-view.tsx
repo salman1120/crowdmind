@@ -9,7 +9,7 @@ export type Simulation = {
     name: string;
     decision: Decision;
     reason: string;
-    citation?: { quote: string; video_url: string; is_fixture: boolean } | null;
+    citation?: { quote: string | null; video_url: string; is_fixture: boolean } | null;
   }[];
   evidence?: {
     search_phrase: string;
@@ -120,10 +120,10 @@ export function Report({ result }: { result: Simulation }) {
             {report && <small className="muted">Initial reasoning</small>}
             <p>{reason}</p>
             {citation && <div className="quote">
-              <blockquote>{citation.quote}</blockquote>
-              {citation.is_fixture ? <span className="chip">Demo fixture</span> :
+              {citation.quote !== null && <blockquote>{citation.quote}</blockquote>}
+              {citation.is_fixture && citation.quote !== null ? <span className="chip">Demo fixture</span> :
                 /^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}$/.test(citation.video_url) &&
-                  <a href={citation.video_url} target="_blank" rel="noreferrer">Source video <span className="sr-only">for {name} (opens in a new tab)</span><ExternalLink size={13} /></a>}
+                  <a href={citation.video_url} target="_blank" rel="noreferrer">{citation.quote === null ? "View on YouTube" : "Source video"} <span className="sr-only">for {name} (opens in a new tab)</span><ExternalLink size={13} /></a>}
             </div>}
           </article>
         ))}

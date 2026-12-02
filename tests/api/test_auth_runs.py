@@ -2,21 +2,28 @@ import os
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from threading import Barrier
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import jwt
+import httpx
 import psycopg
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
+from groq import APIStatusError
 from jwt import PyJWKClient
 from jwt.exceptions import PyJWKClientConnectionError
+from langchain_groq import ChatGroq
 
+from src.api import category_cache, main, model_providers, research_providers
 from src.api.main import app
 from src.api.migrate import migrate
 from src.api.runs import RunStore, get_store
-from src.api.simulation import IdeaInput
+from src.api.research import MockResearch
+from src.api.simulation import IdeaInput, mock_panel
 from src.api.simulation_graph import mock_chat, run_simulation
 from tests.api.local_mock import LocalRateLimiter, MemoryRunStore
 from tests.api.test_simulate import wait_for_run
@@ -118,7 +125,7 @@ def test_invalid_token(auth_client: tuple[TestClient, LocalJWKS], case: str) -> 
         reason="requires a disposable PostgreSQL database",
     )),
 ])
-def test_other_user_cannot_list_or_read_run(
+def test_only_owner_can_read_or_delete_run(
     auth_client: tuple[TestClient, LocalJWKS], monkeypatch: pytest.MonkeyPatch, store_backend: str,
 ) -> None:
     client, keys = auth_client
@@ -148,6 +155,16 @@ def test_other_user_cannot_list_or_read_run(
     denied = client.get(f"/runs/{run_id}", headers=other)
     assert denied.status_code == 404
     assert denied.json()["error"]["code"] == "RUN_NOT_FOUND"
+    delete_path = f"/v1/runs/{run_id}"
+    assert client.delete(delete_path).status_code == 401
+    assert client.delete(delete_path, headers=other).status_code == 404
+    assert client.get(f"/runs/{run_id}", headers=owner).status_code == 200
+    deleted = client.delete(delete_path, headers=owner)
+    assert deleted.status_code == 204 and deleted.content == b""
+    assert client.delete(delete_path, headers=owner).status_code == 404
+    assert client.get(f"/runs/{run_id}", headers=owner).status_code == 404
+    assert client.get("/runs", headers=owner).json() == {"items": []}
+    assert client.get("/runs/quota", headers=owner).json()["remaining"] == 2
 
 
 @pytest.fixture
@@ -164,6 +181,149 @@ def postgres_user(
     with psycopg.connect(dsn) as conn:
         conn.execute("INSERT INTO auth.users (id) VALUES (%s)", (user_id,))
     return user_id
+
+
+def test_delete_cascades_and_keeps_shared_research(
+    auth_client: tuple[TestClient, LocalJWKS], postgres_user: UUID, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, keys = auth_client
+    headers = keys.bearer_headers(postgres_user)
+    run_id = client.post("/simulate", headers=headers, json=IDEA).json()["runId"]
+    run = wait_for_run(client, run_id, headers)
+    assert run["status"] == "succeeded" and "expires_at" not in run
+    dsn = os.environ["CROWDMIND_TEST_DATABASE_URL"]
+    with psycopg.connect(dsn) as conn:
+        conn.execute("""
+            INSERT INTO private.youtube_category_cache (cache_key, batch_id, comments)
+            VALUES (%s, %s, '[{"text":"synthetic comment"}]')
+            """, (run_id, run_id))
+        cache_before = conn.execute(
+            "SELECT * FROM private.youtube_category_cache WHERE batch_id = %s", (run_id,),
+        ).fetchone()
+    vectors = {run_id: [1.0]}
+    redis = {"crowdmind:youtube-category:fixture": run_id}
+
+    def fake_qdrant(_url: str, _headers: dict[str, str], *, method: str, body: object) -> dict:
+        vectors.clear()
+        return {"result": {"status": "completed"}}
+
+    def fake_redis(_command: object) -> None:
+        redis.clear()
+
+    monkeypatch.setenv("QDRANT_URL", "https://vectors.example")
+    monkeypatch.setenv("QDRANT_API_KEY", "fake-test-key")
+    monkeypatch.setattr(research_providers, "request_json", fake_qdrant)
+    monkeypatch.setattr(category_cache, "redis_manifest", fake_redis)
+    assert client.delete(f"/v1/runs/{run_id}", headers=headers).status_code == 204
+    assert vectors == {run_id: [1.0]}
+    assert redis == {"crowdmind:youtube-category:fixture": run_id}
+    with psycopg.connect(dsn) as conn:
+        assert conn.execute("SELECT id FROM private.runs WHERE id = %s", (run_id,)).fetchone() is None
+        assert conn.execute("SELECT run_id FROM private.reports WHERE run_id = %s", (run_id,)).fetchone() is None
+        assert conn.execute("SELECT run_id FROM private.admissions WHERE run_id = %s", (run_id,)).fetchone() is not None
+        assert conn.execute("SELECT * FROM private.youtube_category_cache WHERE batch_id = %s",
+                            (run_id,)).fetchone() == cache_before
+
+
+def test_authenticated_role_cannot_read_or_delete_category_cache(postgres_user: UUID) -> None:
+    dsn = os.environ["CROWDMIND_TEST_DATABASE_URL"]
+    for statement in ("SELECT * FROM private.youtube_category_cache",
+                      "DELETE FROM private.youtube_category_cache"):
+        with psycopg.connect(dsn) as conn:
+            conn.execute("SET LOCAL ROLE authenticated")
+            conn.execute("SELECT set_config('request.jwt.claims', %s, true)",
+                         (f'{{"sub":"{postgres_user}","role":"authenticated"}}',))
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                conn.execute(statement)
+
+
+def test_delete_rejects_running_run_and_bad_uuid(
+    auth_client: tuple[TestClient, LocalJWKS], postgres_user: UUID,
+) -> None:
+    client, keys = auth_client
+    headers = keys.bearer_headers(postgres_user)
+    store = RunStore()
+    run_id = store.enqueue(postgres_user, IdeaInput.model_validate(IDEA), LocalRateLimiter())
+    assert store.advance(postgres_user, run_id, "research", 0)
+    path = f"/v1/runs/{run_id}"
+    assert client.delete("/v1/runs/not-a-uuid", headers=headers).status_code == 422
+    assert client.delete(path, headers=headers).status_code == 409
+    assert client.get(f"/runs/{run_id}", headers=headers).json()["status"] == "running"
+    store.fail(postgres_user, run_id, "RUN_TIMEOUT", "Synthetic timeout")
+    assert client.delete(path, headers=headers).status_code == 204
+
+
+@pytest.mark.parametrize(("errors", "waits", "failure", "retry_after", "timeout"), [
+    ([(429, "10")], [10], None, None, 85),
+    ([(503, "2")], [2], None, None, 85),
+    ([(429, "1"), (429, "8")], [1], "MODEL_BUSY", 8, 85),
+    ([(429, "11")], [], "MODEL_BUSY", 11, 85),
+    ([(429, "2")], [], "MODEL_BUSY", 2, 16),
+    ([(429, None)], [], "MODEL_BUSY", None, 85),
+    ([(503, None)], [], "PROVIDER_UNAVAILABLE", None, 85),
+    ([(504, None)], [], "RUN_TIMEOUT", None, 85),
+    ([], [], "MODEL_OUTPUT_INVALID", None, 85),
+])
+def test_live_provider_failure_quota(
+    monkeypatch: pytest.MonkeyPatch, auth_client: tuple[TestClient, LocalJWKS], postgres_user: UUID,
+    errors: list[tuple[int, str | None]], waits: list[float], failure: str | None, retry_after: int | None,
+    timeout: int,
+) -> None:
+    client, keys = auth_client
+    headers = keys.bearer_headers(postgres_user)
+    idea = IdeaInput.model_validate(IDEA)
+    panel = mock_panel(Decimal(idea.price_inr))
+    for position, customer in enumerate(panel.customers, 1):
+        customer.evidence_ref = f"c{position}"
+    mock_report = run_simulation(idea, mock_chat(idea)).report
+    assert mock_report is not None
+    expected_output = iter([
+        '{"phrase":"tiffin lunches","city":null}', panel.model_dump_json(),
+        *(round_.model_dump_json() for round_ in mock_report.debate),
+    ])
+    pending_errors = iter(errors)
+    delays: list[float] = []
+    calls = 0
+
+    def create(**_kwargs: object) -> dict:
+        nonlocal calls
+        calls += 1
+        error = next(pending_errors, None)
+        if error:
+            status, delay = error
+            response = httpx.Response(
+                status, headers={"retry-after": delay} if delay is not None else {},
+                request=httpx.Request("POST", "https://test.example/chat/completions"),
+            )
+            raise APIStatusError("Synthetic provider detail", response=response, body=None)
+        content = '{"phrase":""}' if failure == "MODEL_OUTPUT_INVALID" else next(expected_output)
+        return {"choices": [{"message": {"role": "assistant", "content": content}, "finish_reason": "stop"}]}
+
+    monkeypatch.setenv("AI_MODE", "live")
+    monkeypatch.setenv("GROQ_API_KEY", "test")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setattr(main, "SIMULATION_TIMEOUT_SECONDS", timeout)
+    monkeypatch.setattr(main, "LiveResearch", lambda _run_id, **_kwargs: MockResearch())
+    monkeypatch.setattr(main, "live_model", lambda: ChatGroq(
+        api_key="test", model="openai/gpt-oss-20b", client=SimpleNamespace(create=create), max_retries=0,
+    ))
+    monkeypatch.setattr(model_providers, "sleep", delays.append)
+    monkeypatch.setattr(LocalRateLimiter, "reserve_live_run", lambda *_: None)
+
+    before = client.get("/runs/quota", headers=headers).json()["remaining"]
+    response = client.post("/simulate", headers=headers, json=IDEA)
+    assert response.status_code == 202
+    run = wait_for_run(client, response.json()["runId"], headers)
+    assert run["status"] == ("succeeded" if failure is None else "failed")
+    assert run["failure_code"] == failure
+    assert run["retry_after_seconds"] == retry_after
+    assert "Synthetic provider detail" not in str(run)
+    if failure == "MODEL_BUSY":
+        assert run["failure_message"] == "The AI model is busy right now. Please try again in about a minute."
+    assert delays == waits
+    assert calls == (2 if not errors else len(errors) + (4 if failure is None else 0))
+    refund = failure in {"MODEL_BUSY", "PROVIDER_UNAVAILABLE"}
+    assert client.get("/runs/quota", headers=headers).json()["remaining"] == before - int(not refund)
 
 
 def test_concurrent_submissions_share_last_quota_slot(
