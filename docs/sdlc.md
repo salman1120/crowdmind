@@ -79,6 +79,8 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [x] Observe both GitHub Actions jobs passing. Both passed on [PR #25](https://github.com/salman1120/crowdmind/pull/25) and [main at `79e03a4`](https://github.com/salman1120/crowdmind/actions/runs/46337337339). See the [screenshot](../codex/screenshots/ci-green-pr.png).
 - [x] Protect `main`: pull request required, **API checks** and **Web checks** required and up to date, no force pushes or deletions. Verified through the GitHub API on 2026-11-30. [Screenshot](../codex/screenshots/branch-protection-rule.png).
 - [ ] Turn on the Render release gate (deploy only after checks pass) and record it.
+- [x] Verify the Vercel file filter locally against documentation, runtime assets, lockfiles, and deployment configuration.
+- [ ] Apply and verify the API path filters on the existing Render service. See the [deployment runbook](deployment.md#render-api).
 - [ ] Release a green main commit and record the smoke checks in the [deployment evidence](../codex/07-deployment.md).
 - [x] Refresh the README and contributor commands against the current application, and verify the keyless demo screenshots and hosted landing URL.
 

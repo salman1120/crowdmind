@@ -4,7 +4,7 @@
 
 [CI](../.github/workflows/ci.yml) runs **API checks** and **Web checks** on pull requests and pushes to `main`. API checks run Ruff, mypy, and pytest in mock mode with a disposable PostgreSQL service. Web checks install both lockfiles, typecheck the app and tests, run Vitest, and build Next.js. Neither job uses production secrets.
 
-Vercel Git builds run only for `main`. A merge starts a build, and Vercel holds production promotion until **API checks** and **Web checks** pass on that SHA. It then assigns the production domains automatically. Render auto-deploys after CI. The runbook documents `vercel deploy --prod` as the manual fallback. [Deployment runbook](../docs/deployment.md#github-and-the-release-gate)
+Vercel Git builds run only for `main` with relevant file changes. An eligible merge starts a build, and Vercel holds production promotion until **API checks** and **Web checks** pass on that SHA. It then assigns the production domains automatically. Render auto-deploys after CI. The runbook documents `vercel deploy --prod` as the manual fallback. [Deployment runbook](../docs/deployment.md#github-and-the-release-gate)
 
 ## Local verification
 
