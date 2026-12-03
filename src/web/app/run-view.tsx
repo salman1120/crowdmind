@@ -4,6 +4,23 @@ type Decision = "BUY" | "NO";
 type Citation = { quote: string | null; video_url: string; is_fixture: boolean; source?: string | null; rating?: number | null;
   author?: string | null; license_name?: string | null };
 
+type SegmentTally = {
+  label: string;
+  total: number;
+  before: { buy_count: number; buy_percent: number };
+  after: { buy_count: number; buy_percent: number };
+};
+
+type QualityScore = { score: number; note: string };
+type QualityCheck = {
+  reason_support: QualityScore;
+  objection_alignment: QualityScore;
+  offer_fit: QualityScore;
+  unsupported_persona_ids: number[];
+};
+
+type Segmentation = Record<"city_tier" | "income_band" | "age_band", SegmentTally[]>;
+
 export type Simulation = {
   buyPercent: number;
   confidence_range: { low_percent: number; high_percent: number };
@@ -34,11 +51,113 @@ export type Simulation = {
   report?: {
     before: { buy_percent: number };
     after: { buy_percent: number };
+    segmentation?: Segmentation | null;
+    quality_check?: QualityCheck | null;
     bias_flags?: { persona_id: number; blocker: string }[] | null;
-    objections: { label: string; count: number }[];
+    objections: { label: string; count: number; persona_ids?: number[] }[];
     better_offer: { summary: string; price_inr: string | null };
     debate: { turns: { persona_id: number; text: string; decision: Decision }[] }[];
   } | null;
+};
+
+export type OfferComparison = {
+  original_before: { buy_percent: number };
+  original_after: { buy_percent: number };
+  changes: { name: string; original: Decision; revised: Decision; original_reason: string; revised_reason: string }[];
+};
+
+export type LearnerLevel = "beginner" | "intermediate" | "advanced";
+type Understanding = "UNDERSTOOD" | "PARTIAL" | "LOST";
+type LearnerOpinion = { decision: Understanding; reason: string; confused_sentence: string | null };
+
+export type LearnerSimulation = {
+  mode: "learners";
+  level: LearnerLevel;
+  learners: { name: string; level: LearnerLevel; before: LearnerOpinion; after: LearnerOpinion }[];
+  debate: LearnerOpinion[][];
+  rewrite: { original: string; replacement: string; rationale: string };
+};
+
+const understandingLabel: Record<Understanding, string> = {
+  UNDERSTOOD: "Understood", PARTIAL: "Partial", LOST: "Lost",
+};
+
+function UnderstandingBadge({ decision }: { decision: Understanding }) {
+  const tone = { UNDERSTOOD: "vote-buy", PARTIAL: "shift", LOST: "vote-no" }[decision];
+  return <span className={`chip ${tone}`}>{understandingLabel[decision]}</span>;
+}
+
+function LearnerReport({ result, usage }: { result: LearnerSimulation; usage?: AIUsage | null }) {
+  const understood = result.learners.filter(({ after }) => after.decision === "UNDERSTOOD").length;
+  const initialUnderstood = result.learners.filter(({ before }) => before.decision === "UNDERSTOOD").length;
+  return <div className="report learner-report">
+    <section className="card headline" aria-labelledby="comprehension-heading">
+      <div className="headline-label"><ChartNoAxesCombined size={17} /><h3 id="comprehension-heading">Comprehension</h3></div>
+      <div className="purchase-summary">
+        <div><p className="big-percent">{understood}<span>/{result.learners.length}</span></p>
+          <p className="metric-caption">Understood after debate</p></div>
+        <div className="vote-comparison">
+          <div><small>Before debate</small><strong>{initialUnderstood} of {result.learners.length}</strong></div>
+          <div><small>Topic level</small><strong className="learner-level">{result.level}</strong></div>
+        </div>
+      </div>
+    </section>
+    <section className="card insight offer" aria-labelledby="rewrite-heading">
+      <div className="insight-title"><Lightbulb size={18} /><h3 id="rewrite-heading">Most useful rewrite</h3></div>
+      <div className="learner-rewrite">
+        <div><h4>Original sentence</h4><blockquote>{result.rewrite.original}</blockquote></div>
+        <div><h4>Suggested rewrite</h4><p>{result.rewrite.replacement}</p></div>
+      </div>
+      <p className="muted">{result.rewrite.rationale}</p>
+    </section>
+    <section aria-labelledby="learner-panel-heading">
+      <div className="report-section-heading"><h3 id="learner-panel-heading">Learner panel</h3>
+        <span className="muted">{result.learners.length} simulated learners</span></div>
+      <div className="customers">
+        {result.learners.map(({ name, level, before, after }) => <article key={name} className="card customer">
+          <header><Avatar name={name} /><h4>{name}</h4><UnderstandingBadge decision={after.decision} /></header>
+          <p className="muted learner-level">{level}</p>
+          <div><strong>Initial reaction · {understandingLabel[before.decision]}</strong><p>{before.reason}</p>
+            {before.confused_sentence && <div className="quote"><small>Confusing sentence</small><blockquote>{before.confused_sentence}</blockquote></div>}
+          </div>
+          <div><strong>After debate</strong><p>{after.reason}</p>
+            {after.confused_sentence && after.confused_sentence !== before.confused_sentence &&
+              <div className="quote"><small>Confusing sentence</small><blockquote>{after.confused_sentence}</blockquote></div>}
+          </div>
+        </article>)}
+      </div>
+    </section>
+    <section aria-labelledby="learner-debate-heading">
+      <div className="report-section-heading"><h3 id="learner-debate-heading">Learner debate</h3>
+        <span className="muted">{result.debate.length} rounds</span></div>
+      <div className="card timeline">{result.debate.map((round, number) => <section key={number} className="round">
+        <h4>Round {number + 1}</h4><ol>{round.map((turn, index) => {
+          const name = result.learners[index].name;
+          return <li key={name}><Avatar name={name} /><div className="chat-message">
+            <div><strong>{name}</strong><UnderstandingBadge decision={turn.decision} /></div>
+            <p>{turn.reason}</p>
+          </div></li>;
+        })}</ol>
+      </section>)}</div>
+    </section>
+    {usage && <UsageCard usage={usage} />}
+  </div>;
+}
+
+type UsageCounts = {
+  input_tokens: number;
+  output_tokens: number;
+  model_calls: number;
+  calls_with_usage: number;
+};
+
+export type AIUsage = UsageCounts & {
+  mode: "live" | "mock";
+  duration_ms: number;
+  validation_retries: number;
+  transport_retries: number;
+  gemini_used: boolean;
+  steps: (UsageCounts & { step: string; provider: "groq" | "gemini"; model: string })[];
 };
 
 export const steps = [
@@ -49,11 +168,13 @@ export const steps = [
   { id: "report", label: "Report", completeAt: 100, icon: ChartNoAxesCombined },
 ];
 
-export function Stepper({ progress, loading, failed }: {
+export function Stepper({ progress, loading, failed, learners = false }: {
   progress: { progress: number; current_step: string | null } | null;
   loading: boolean;
   failed: boolean;
+  learners?: boolean;
 }) {
+  const learnerLabels: Record<string, string> = {research: "Read article", personas: "Learners", initial_votes: "Reactions", report: "Rewrite"};
   return <ol className="card stepper" aria-label="Simulation progress">
     {steps.map(({ id, label, completeAt, icon: Icon }) => {
       const complete = (progress?.progress ?? 0) >= completeAt;
@@ -61,7 +182,7 @@ export function Stepper({ progress, loading, failed }: {
       const state = complete ? "complete" : current && failed ? "failed" : current && loading ? "active" : "pending";
       return <li key={id} className={`step ${state}`} aria-current={current ? "step" : undefined}>
         <span className="step-icon" aria-hidden="true">{complete ? <Check size={17} /> : state === "failed" ? <CircleAlert size={17} /> : <Icon size={17} />}</span>
-        <span>{label}<span className="sr-only">, {state === "active" ? "in progress" : state}</span></span>
+        <span>{learners ? learnerLabels[id] ?? label : label}<span className="sr-only">, {state === "active" ? "in progress" : state}</span></span>
       </li>;
     })}
   </ol>;
@@ -137,7 +258,68 @@ function CitationQuote({ citation, name }: { citation: Citation; name: string })
   </div>;
 }
 
-export function Report({ result }: { result: Simulation }) {
+function UsageCard({ usage }: { usage: AIUsage }) {
+  const count = (value: number, row: UsageCounts) =>
+    row.model_calls > 0 && row.calls_with_usage === 0 && value === 0 ? "—" : value.toLocaleString("en-IN");
+  return <section className="card ai-usage" aria-labelledby="ai-usage-heading">
+    <div className="report-section-heading">
+      <h3 id="ai-usage-heading">AI usage</h3>
+      {usage.mode === "mock" && <span className="chip">Mock</span>}
+    </div>
+    <dl className="usage-totals">
+      <div><dt>Input tokens</dt><dd>{count(usage.input_tokens, usage)}</dd></div>
+      <div><dt>Output tokens</dt><dd>{count(usage.output_tokens, usage)}</dd></div>
+      <div><dt>Model calls</dt><dd>{usage.model_calls}</dd></div>
+      <div><dt>Retries</dt><dd>{usage.validation_retries + usage.transport_retries}</dd></div>
+      <div><dt>Run time</dt><dd>{usage.mode === "mock" ? "0 s" : `${(usage.duration_ms / 1000).toFixed(2)} s`}</dd></div>
+    </dl>
+    {usage.mode === "live" && <p className="muted">
+      Gemini backup {usage.gemini_used ? "used" : "idle"}. {usage.validation_retries} validation and {usage.transport_retries} transport retries.
+    </p>}
+    {usage.calls_with_usage < usage.model_calls && <p className="muted">
+      Token counts reported for {usage.calls_with_usage} of {usage.model_calls} calls.
+    </p>}
+    {usage.steps.length > 0 && <div className="usage-table" role="region" aria-label="AI usage by step and model" tabIndex={0}>
+      <table aria-label="Provider usage">
+        <thead><tr><th scope="col">Step</th><th scope="col">Model</th><th scope="col">Input</th><th scope="col">Output</th><th scope="col">Calls</th></tr></thead>
+        <tbody>{usage.steps.map((row) => <tr key={`${row.step}/${row.provider}/${row.model}`}>
+          <th scope="row">{row.step.replaceAll("_", " ")}</th>
+          <td>{row.model}<small className="muted">{row.provider === "groq" ? "Groq" : "Gemini"}</small></td>
+          <td>{count(row.input_tokens, row)}</td><td>{count(row.output_tokens, row)}</td><td>{row.model_calls}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>}
+  </section>;
+}
+
+function BuyerSegments({ segments }: { segments: Segmentation }) {
+  const groups = [
+    ["City tier", segments.city_tier], ["Monthly income", segments.income_band], ["Age band", segments.age_band],
+  ] as const;
+  return <section className="card buyer-segments" aria-labelledby="buyer-segments-heading">
+    <div className="report-section-heading"><h3 id="buyer-segments-heading">Who would buy</h3></div>
+    <p className="muted">These groups contain very few simulated personas. Treat percentages as directional.</p>
+    {groups.filter(([, rows]) => rows.some(({ total }) => total > 0)).map(([title, rows]) =>
+      <table key={title}>
+        <caption>{title}</caption>
+        <thead><tr><th scope="col">Group</th><th scope="col">Before debate</th><th scope="col">After debate</th></tr></thead>
+        <tbody>{rows.filter(({ total }) => total > 0).map(({ label, total, before, after }) =>
+          <tr key={label}><th scope="row">{label}</th>{[before, after].map((tally, index) =>
+            <td key={index}>{tally.buy_percent}% <small className="muted">{tally.buy_count} of {total}</small></td>
+          )}</tr>
+        )}</tbody>
+      </table>
+    )}
+  </section>;
+}
+
+export function Report({ result, usage, comparison, onTestOffer }: {
+  result: Simulation | LearnerSimulation;
+  usage?: AIUsage | null;
+  comparison?: OfferComparison | null;
+  onTestOffer?: () => void;
+}) {
+  if ("mode" in result) return <LearnerReport result={result} usage={usage} />;
   const { low_percent: low, high_percent: high } = result.confidence_range;
   const report = result.report;
   const delta = report ? report.after.buy_percent - report.before.buy_percent : 0;
@@ -171,17 +353,39 @@ export function Report({ result }: { result: Simulation }) {
       </div>}
       <p className="disclaimer"><Info size={15} /> This range reflects uncertainty within the simulated panel. Real customers may respond differently.</p>
     </section>
+    {comparison && report && <section className="card offer-comparison" aria-labelledby="offer-comparison-heading">
+      <div className="report-section-heading"><h3 id="offer-comparison-heading">Offer comparison</h3></div>
+      <table>
+        <thead><tr><th scope="col">Buy rate</th><th scope="col">Original</th><th scope="col">Revised</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Before debate</th><td>{comparison.original_before.buy_percent}%</td><td>{report.before.buy_percent}%</td></tr>
+          <tr><th scope="row">After debate</th><td>{comparison.original_after.buy_percent}%</td><td>{report.after.buy_percent}%</td></tr>
+        </tbody>
+      </table>
+      {comparison.changes.length ? <ul className="offer-vote-changes">
+        {comparison.changes.map(({ name, original, revised, original_reason, revised_reason }) =>
+          <li key={name}><strong>{name} · {original} → {revised}</strong>
+            <div><p><small className="muted">Original reason</small>{original_reason}</p>
+              <p><small className="muted">Revised reason</small>{revised_reason}</p></div>
+          </li>
+        )}
+      </ul> : <p className="muted">No personas changed their final vote.</p>}
+    </section>}
+    {report?.segmentation && <BuyerSegments segments={report.segmentation} />}
     {report && <div className="insights">
       <section className="card insight">
         <div className="insight-title"><ListFilter size={18} /><h3>Top objections</h3></div>
-        {report.objections.length ? <ul className="objections">{report.objections.map(({ label, count }) =>
-          <li key={label}><span>{label}</span><span className="chip">{count} of {result.customers.length}</span></li>)}</ul>
+        {report.objections.length ? <ul className="objections">{report.objections.map(({ label, count, persona_ids }, i) =>
+          <li key={i}><div><span>{label}</span>{Boolean(persona_ids?.length) && <small className="muted persona-profile">
+            {persona_ids?.map((id) => result.customers[id - 1]?.name).filter(Boolean).join(", ")}
+          </small>}</div><span className="chip">{count} of {result.customers.length}</span></li>)}</ul>
           : <p className="muted">The panel raised no objections.</p>}
       </section>
       <section className="card insight offer">
         <div className="insight-title"><Lightbulb size={18} /><h3>Better offer</h3></div>
         {report.better_offer.price_inr !== null && <p className="offer-price">₹{Number(report.better_offer.price_inr).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>}
         <p>{report.better_offer.summary}</p>
+        {onTestOffer && <button type="button" className="button secondary" onClick={onTestOffer}>Test this offer</button>}
       </section>
     </div>}
     <section aria-labelledby="panel-heading">
@@ -219,5 +423,25 @@ export function Report({ result }: { result: Simulation }) {
         ))}
       </div>
     </section>}
+    {report?.quality_check && <section className="card" aria-labelledby="quality-check-heading">
+      <div className="report-section-heading"><h3 id="quality-check-heading">Quality check</h3>
+        {demo && <span className="chip">Mock</span>}
+      </div>
+      <ul className="objections">
+        {([
+          ["Reasons and sources", report.quality_check.reason_support],
+          ["Objections and debate", report.quality_check.objection_alignment],
+          ["Better offer", report.quality_check.offer_fit],
+        ] as const).map(([label, score]) =>
+          <li key={label}><div>{label}<small className="muted persona-profile">{score.note}</small></div>
+            <span className="chip">{score.score}/5</span></li>
+        )}
+      </ul>
+      {report.quality_check.unsupported_persona_ids.length > 0 && <p className="muted">
+        Unsupported reasons flagged for {report.quality_check.unsupported_persona_ids.map((id) =>
+          result.customers[id - 1]?.name ?? `Persona ${id}`).join(", ")}.
+      </p>}
+    </section>}
+    {usage && <UsageCard usage={usage} />}
   </div>;
 }

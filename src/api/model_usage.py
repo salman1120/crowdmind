@@ -1,11 +1,18 @@
-"""Collect numeric Groq usage without logging model messages or output."""
+"""Collect provider usage without storing model messages or output."""
 
-from typing import Any
+from __future__ import annotations
+
+from contextvars import ContextVar
+from threading import Lock
+from typing import Any, Literal
 from uuid import UUID
 
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, LLMResult
+from pydantic import BaseModel, Field
+
+from .langfuse_tracing import node_tokens
 
 
 class RunModelUsage(BaseCallbackHandler):
@@ -17,6 +24,59 @@ class RunModelUsage(BaseCallbackHandler):
         self.output_tokens = 0
         self.total_tokens = 0
         self._groq_calls: set[UUID] = set()
+        self._lock = Lock()
+        self._steps: dict[tuple[str, str, str], ModelStepUsage] = {}
+        self._validation_retries = 0
+        self._transport_retries = 0
+
+    def restore(self, prior: AIUsage) -> None:
+        with self._lock:
+            self._steps = {(row.step, row.provider, row.model): row.model_copy() for row in prior.steps}
+            self._validation_retries = prior.validation_retries
+            self._transport_retries = prior.transport_retries
+
+    def dispatch(self, step: str, provider: Literal["groq", "gemini"], model: str) -> None:
+        key = (step, provider, model)
+        with self._lock:
+            row = self._steps.get(key)
+            if row is None:
+                row = ModelStepUsage(step=step, provider=provider, model=model)
+                self._steps[key] = row
+            row.model_calls += 1
+            self._transport_retries += int(transport_retry.get())
+
+    def tokens(
+        self, step: str, provider: Literal["groq", "gemini"], model: str,
+        input_tokens: int | None, output_tokens: int | None,
+    ) -> None:
+        with self._lock:
+            row = self._steps[step, provider, model]
+            row.input_tokens += input_tokens or 0
+            row.output_tokens += output_tokens or 0
+            row.calls_with_usage += int(input_tokens is not None and output_tokens is not None)
+        counts = node_tokens.get()
+        if counts is not None:
+            counts.input += input_tokens or 0
+            counts.output += output_tokens or 0
+
+    def validation_retry(self) -> None:
+        with self._lock:
+            self._validation_retries += 1
+
+    def snapshot(self, *, mock: bool, duration_ms: int) -> AIUsage:
+        if mock:
+            return AIUsage(mode="mock")
+        with self._lock:
+            rows = [row.model_copy() for row in self._steps.values()]
+            return AIUsage(
+                mode="live", duration_ms=duration_ms, steps=rows,
+                input_tokens=sum(row.input_tokens for row in rows),
+                output_tokens=sum(row.output_tokens for row in rows),
+                model_calls=sum(row.model_calls for row in rows),
+                calls_with_usage=sum(row.calls_with_usage for row in rows),
+                validation_retries=self._validation_retries, transport_retries=self._transport_retries,
+                gemini_used=any(row.provider == "gemini" for row in rows),
+            )
 
     def on_chat_model_start(
         self, serialized: dict[str, Any], messages: list[list[BaseMessage]], *,
@@ -53,3 +113,30 @@ class RunModelUsage(BaseCallbackHandler):
             "output_tokens": self.output_tokens,
             "total_tokens": self.total_tokens,
         }
+
+
+class ModelStepUsage(BaseModel):
+    step: str
+    provider: Literal["groq", "gemini"]
+    model: str
+    input_tokens: int = 0
+    output_tokens: int = 0
+    model_calls: int = 0
+    calls_with_usage: int = 0
+
+
+class AIUsage(BaseModel):
+    mode: Literal["live", "mock"]
+    duration_ms: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    model_calls: int = 0
+    calls_with_usage: int = 0
+    validation_retries: int = 0
+    transport_retries: int = 0
+    gemini_used: bool = False
+    steps: list[ModelStepUsage] = Field(default_factory=list)
+
+
+current_usage: ContextVar[RunModelUsage | None] = ContextVar("run_model_usage", default=None)
+transport_retry: ContextVar[bool] = ContextVar("model_transport_retry", default=False)

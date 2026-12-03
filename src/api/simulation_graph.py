@@ -4,34 +4,40 @@ import os
 import re
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from operator import add
 from time import monotonic
 from typing import Annotated, Literal, NotRequired, TypedDict
 
-from groq import BadRequestError
+from groq import BadRequestError, GroqError
 from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables import Runnable, RunnableConfig
 from langchain_groq import ChatGroq
-from langgraph.graph import END, START, StateGraph
+from langgraph.graph import StateGraph
 from langgraph.types import Send
 from langsmith import tracing_context
 from pydantic import ValidationError
 
 from .demographics import PersonaProfile, sample_profiles
-from .model_providers import MODEL_TIMEOUT_SECONDS, FakeProvider, Messages, Model
-from .model_usage import RunModelUsage
+from .groq_budget import ModelCapacityError
+from .langfuse_tracing import graph_trace
+from .model_providers import MODEL_TIMEOUT_SECONDS, FakeProvider, GeminiRequestError, Messages, Model
+from .model_usage import RunModelUsage, current_usage
 from .hybrid_search import EVIDENCE_LIMIT, MIN_RELEVANT_SOURCES, source_ref
-from .prompts import (
-    AFFORDABILITY, BIAS_RECHECK, CATEGORY_V1, DEBATE_RETRY_V1, DEBATE_V1, PERSONA_REANSWER, PERSONAS_BY_LENS,
-    PERSONAS_V1, RETRY_BY_LENS, RETRY_V1,
-)
+from .objections import group_objections, summarize_groups
+from .offer_replay import OfferEvidence, OfferReplay
+from .panel_graph import wire_panel_graph
+from .prompts import prompt_hashes, prompt_text
+from .rate_limit import RateLimitUnavailable
 from .research import (
     Comment,
     InsufficientEvidence,
     MockResearch,
     Research,
+    ResearchUnavailable,
+    fake_embedding,
     clean_text,
     persona_query,
     reason_query,
@@ -39,6 +45,8 @@ from .research import (
     sanitize_city,
     sanitize_search_phrase,
 )
+from .run_checkpoint import CheckpointSaver
+from .run_events import EventDraft
 from .simulation import (
     BetterOffer,
     BiasFlag,
@@ -50,6 +58,9 @@ from .simulation import (
     DebateTurn,
     EvidenceSummary,
     IdeaInput,
+    ObjectionNames,
+    QualityCheck,
+    QualityScore,
     PersonaAnswer,
     PersonaAnswers,
     PersonaPanel,
@@ -93,6 +104,10 @@ class SimulationState(SimulationInput):
     reactions_by_position: Annotated[list[tuple[int, Customer]], add]
     debate_rounds: NotRequired[list[DebateRound]]
     result: NotRequired[SimulationResult]
+    durable_events: Annotated[list[EventDraft], add]
+    mock_corpus: NotRequired[list[Comment]]
+    evidence_captured_at: NotRequired[datetime]
+    offer_snapshot: NotRequired[OfferEvidence]
 
 
 def prompt_json(value: object) -> str:
@@ -103,8 +118,11 @@ def fake_chat(output: Model, schema: type[Model]) -> Runnable[Messages, Model]:
     return FakeProvider(output).structured(schema)
 
 
-def mock_chat(idea: IdeaInput, *, use_budgets: bool = False) -> Runnable[Messages, PersonaPanel]:
-    profiles = sample_profiles(idea.model_dump_json(), 5) if use_budgets else None
+def mock_chat(
+    idea: IdeaInput, *, use_budgets: bool = False, profiles: list[PersonaProfile] | None = None,
+) -> Runnable[Messages, PersonaPanel]:
+    if profiles is None and use_budgets:
+        profiles = sample_profiles(idea.model_dump_json(), 5)
     return fake_chat(mock_panel(Decimal(idea.price_inr), profiles), PersonaPanel)
 
 
@@ -198,30 +216,52 @@ def run_simulation(
     calibrate: bool = False,
     answer_chat: Runnable[Messages, PersonaAnswers] | None = None,
     bias_chat: Runnable[Messages, BiasFlags] | None = None,
+    used_prompt_hashes: dict[str, str] | None = None,
+    run_usage: RunModelUsage | None = None,
+    objection_embed: Callable[[list[str]], list[list[float]]] | None = None,
+    objection_names: Runnable[Messages, ObjectionNames] | None = None,
+    optional_deadline: float | None = None,
+    quality_chat: Runnable[Messages, QualityCheck] | None = None,
+    offer_replay: OfferReplay | None = None,
+    save_offer_evidence: Callable[[OfferEvidence, datetime | None], None] | None = None,
+    publish_events: Callable[[list[EventDraft]], None] | None = None,
+    checkpointer: CheckpointSaver | None = None,
+    checkpoint_thread: str = "",
 ) -> SimulationResult:
     index = research if research is not None else MockResearch()
-    profiles = sample_profiles(profile_seed or idea.model_dump_json(), 5)
+    profiles = ([persona.profile for persona in offer_replay.personas] if offer_replay is not None
+                else sample_profiles(profile_seed or idea.model_dump_json(), 5))
     price = Decimal(idea.price_inr)
     budget_reasons = [over_budget_reason(price, profile) for profile in profiles] if calibrate else [None] * 5
     retry_available = True
-    usage = RunModelUsage()
+    usage = run_usage if run_usage is not None else RunModelUsage()
+    available_hashes = prompt_hashes() if used_prompt_hashes is not None else {}
 
     def call_model(model: Runnable[Messages, Model], messages: Messages) -> Model:
         usage.model_attempts += 1
-        return model.invoke(messages, config={"callbacks": [usage]})
+        token = current_usage.set(usage)
+        try:
+            return model.invoke(messages, config={"callbacks": [usage]})
+        finally:
+            current_usage.reset(token)
 
     @timed_step("model.structured_output")
     def invoke(
         step: str,
         operation: Callable[[Messages], Model],
-        messages: Messages,
+        names: tuple[str, ...],
+        payload: str,
         correction: str,
         error: type[InvalidPanelOutput],
     ) -> Model:
         nonlocal retry_available
         can_retry = retry_available if step_scope is None else True
+        messages: Messages = [SystemMessage(content="".join(map(prompt_text, names))), HumanMessage(content=payload)]
+        used_names = names
         with step_scope(step) if step_scope is not None else nullcontext():
             while True:
+                if used_prompt_hashes is not None:
+                    used_prompt_hashes.update({name: available_hashes[name] for name in used_names})
                 try:
                     return operation(messages)
                 except (OutputParserException, ValidationError, InvalidPanelOutput):
@@ -234,11 +274,29 @@ def run_simulation(
                         raise
                 if not can_retry:
                     raise error() from None
+                usage.validation_retry()
                 event(logging.WARNING, "model.structured_output", "retrying", code="INVALID_MODEL_OUTPUT")
                 if step_scope is None:
                     retry_available = False
                 can_retry = False
-                messages = [*messages, HumanMessage(content=correction)]
+                messages = [*messages, HumanMessage(content=prompt_text(correction))]
+                used_names = (*names, correction)
+
+    def time_for(seconds: float) -> bool:
+        return optional_deadline is None or monotonic() + seconds < optional_deadline
+
+    def invoke_optional(step: str, model: Runnable[Messages, Model], name: str, payload: str) -> Model | None:
+        if not time_for(MODEL_TIMEOUT_SECONDS + 8):
+            return None
+        try:
+            with step_scope(step) if step_scope is not None else nullcontext():
+                if used_prompt_hashes is not None:
+                    used_prompt_hashes[name] = available_hashes[name]
+                return call_model(model, [SystemMessage(content=prompt_text(name)), HumanMessage(content=payload)])
+        except (GroqError, GeminiRequestError, ModelCapacityError, RateLimitUnavailable,
+                TimeoutError, OutputParserException, ValidationError):
+            event(logging.WARNING, step, "skipped")
+            return None
 
     def progress(step: str, value: int) -> None:
         if on_node is not None:
@@ -268,6 +326,11 @@ def run_simulation(
     @timed_step("graph.research", level=logging.INFO)
     def find_evidence(state: SimulationState) -> dict[str, object]:
         progress("research", 0)
+        if offer_replay is not None:
+            snapshot = offer_replay.evidence
+            return {"category": snapshot.summary.search_phrase, "evidence": snapshot.evidence,
+                    "persona_evidence": snapshot.pools, "summary": snapshot.summary,
+                    "evidence_captured_at": offer_replay.captured_at}
         input_idea = state["idea"]
         city = None
         if category_chat is None:
@@ -276,11 +339,11 @@ def run_simulation(
             phrase = invoke(
                 "category",
                 lambda messages: SearchPhrase.model_validate(call_model(category_chat, messages)),
-                [SystemMessage(content=CATEGORY_V1), HumanMessage(content=prompt_json({
+                ("CATEGORY_V1",), prompt_json({
                     "name": clean_text(input_idea.name), "description": clean_text(input_idea.description),
                     "target_customer": clean_text(input_idea.target_customer),
-                }))],
-                "Return two to five product-specific search words and the named city or null.",
+                }),
+                "CATEGORY_RETRY_V1",
                 InvalidPanelOutput,
             )
             category = resolve_category(input_idea) if input_idea.category else sanitize_search_phrase(phrase.phrase)
@@ -311,7 +374,9 @@ def run_simulation(
         has_founder = any(comment.source == "founder" for comment in evidence)
         counted_sources = evidence if any((has_founder, has_hacker_news, has_app_store, has_stack_exchange,
                                            has_bluesky, has_mastodon, has_play_store, has_dataset)) else corpus
-        return {"category": search_phrase, "evidence": evidence, "persona_evidence": pools, "summary": EvidenceSummary(
+        return {"category": search_phrase, "evidence": evidence, "persona_evidence": pools,
+                "evidence_captured_at": getattr(index, "evidence_created_at", None) or datetime.now(UTC),
+                "mock_corpus": list(corpus) if isinstance(index, MockResearch) else [], "summary": EvidenceSummary(
             search_phrase=search_phrase, city=city, city_search_used=city_search_used,
             video_count=len({comment.video_url for comment in counted_sources if comment.source in (None, "youtube")}),
             has_hacker_news=has_hacker_news, has_app_store=has_app_store, has_stack_exchange=has_stack_exchange,
@@ -348,21 +413,30 @@ def run_simulation(
                 for p in profiles
             ]
 
+        if offer_replay is not None:
+            payload["persona_names"] = [persona.name for persona in offer_replay.personas]
+
         def generate(messages: Messages) -> PersonaPanel:
             panel = PersonaPanel.model_validate(call_model(chat, messages))
+            if offer_replay is not None:
+                panel = PersonaPanel(customers=[
+                    draft.model_copy(update={"name": persona.name})
+                    for draft, persona in zip(panel.customers, offer_replay.personas, strict=True)
+                ])
             if pools:
                 return validate_persona_evidence(panel, pools)
             return validate_reason_evidence(panel, evidence) if grounded else panel
 
-        system = PERSONAS_BY_LENS if pools else PERSONAS_V1
+        system: tuple[str, ...] = ("PERSONAS_BY_LENS_V1" if pools else "PERSONAS_V1",)
         if calibrate and grounded:
-            system += AFFORDABILITY
+            system += ("AFFORDABILITY_V1",)
+        if offer_replay is not None:
+            system += ("OFFER_REPLAY_PERSONAS_V1",)
         panel = invoke(
             "personas_sample" if calibrate else "personas",
             generate,
-            [SystemMessage(content=system),
-             HumanMessage(content=prompt_json(payload))],
-            RETRY_BY_LENS if pools else RETRY_V1,
+            system, prompt_json(payload),
+            "RETRY_BY_LENS_V1" if pools else "RETRY_V1",
             InvalidPanelOutput,
         )
         if not calibrate:
@@ -370,17 +444,14 @@ def run_simulation(
 
         drafts = panel.customers
         cited = {comment.ref: comment.text for comment in evidence}
-        prompt = [
-            SystemMessage(content=PERSONA_REANSWER),
-            HumanMessage(content=prompt_json({
-                "idea": [idea_data["name"], str(idea_data["description"])[:220], idea_data["price_inr"]],
-                "personas": [
-                    [i, draft.name, profile.income_min_inr, profile.income_max_inr, profile.budget_inr,
-                     profile.city_tier, profile.occupation, cited.get(draft.evidence_ref or "", "")]
-                    for i, (draft, profile) in enumerate(zip(drafts, profiles, strict=True), 1)
-                ],
-            })),
-        ]
+        vote_payload = prompt_json({
+            "idea": [idea_data["name"], str(idea_data["description"])[:220], idea_data["price_inr"]],
+            "personas": [
+                [i, draft.name, profile.income_min_inr, profile.income_max_inr, profile.budget_inr,
+                 profile.city_tier, profile.occupation, cited.get(draft.evidence_ref or "", "")]
+                for i, (draft, profile) in enumerate(zip(drafts, profiles, strict=True), 1)
+            ],
+        })
         voter = answer_chat or fake_chat(PersonaAnswers(answers=[
             PersonaAnswer(persona_id=i, decision=draft.decision, reason=draft.reason[:120])
             for i, draft in enumerate(drafts, 1)
@@ -390,7 +461,7 @@ def run_simulation(
             return PersonaAnswers.model_validate(call_model(voter, messages))
 
         repeated = [
-            invoke(f"persona_vote_{number}", answer, prompt, "Return one answer for each ID 1 through 5.",
+            invoke(f"persona_vote_{number}", answer, ("PERSONA_REANSWER_V1",), vote_payload, "PERSONA_REANSWER_RETRY_V1",
                    InvalidPanelOutput).answers
             for number in (2, 3)
         ]
@@ -416,13 +487,15 @@ def run_simulation(
             raise InvalidCitationOutput()
         # Keep the mock fallback as one batched retrieval. Live reactions use the
         # already verified evidence, with no concurrent access to the research client.
+        if unanchored and offer_replay is None and isinstance(index, MockResearch) and not index.comments:
+            index.restore(state["category"], state.get("mock_corpus", []))
         fallback = iter(index.retrieve([
             reason_query(customer.reason) or state["category"] for customer in unanchored
-        ]) if unanchored else [])
+        ]) if unanchored and offer_replay is None else [])
         inputs: list[ReactionInput] = []
         for position, customer in enumerate(panel.customers):
             if customer.evidence_ref is None:
-                pool = next(fallback, [])
+                pool = [offer_replay.evidence.citations[position]] if offer_replay is not None else next(fallback, [])
                 if not pool:
                     raise InsufficientEvidence()
                 source = pool[0]
@@ -434,18 +507,28 @@ def run_simulation(
                     raise InvalidCitationOutput()
                 source = matched_source
             inputs.append({"position": position, "customer": customer, "source": source})
-        return {"reaction_inputs": inputs, "reaction_started": started}
+        return {"reaction_inputs": inputs, "reaction_started": started, "offer_snapshot": OfferEvidence(
+            summary=state["summary"], evidence=state["evidence"], pools=state.get("persona_evidence", []),
+            citations=[item["source"] for item in inputs],
+        )}
+
 
     def fan_out(state: SimulationState) -> list[Send]:
         return [Send("react_persona", reaction) for reaction in state["reaction_inputs"]]
 
     @timed_step("graph.reactions.persona")
-    def react_persona(state: ReactionInput) -> dict[str, list[tuple[int, Customer]]]:
+    def react_persona(state: ReactionInput) -> dict[str, object]:
         source = state["source"]
         event(logging.DEBUG, "reactions.citation", "bound", evidence_ref=source.ref)
-        return {"reactions_by_position": [
-            (state["position"], bind_citation(state["customer"], source)),
-        ]}
+        customer = bind_citation(state["customer"], source)
+        position = state["position"]
+        events = [EventDraft(f"reaction:{position}", "reaction", {
+            "persona_id": position + 1, "name": customer.name, "decision": customer.decision, "text": customer.reason,
+        })]
+        if publish_events is not None and checkpointer is None:
+            publish_events(events)
+        return {"reactions_by_position": [(position, customer)], "durable_events": events}
+
 
     def collect_reactions(state: SimulationState) -> dict[str, list[Customer]]:
         customers = [
@@ -456,7 +539,7 @@ def run_simulation(
         return {"customers": customers}
 
     @timed_step("graph.debate", level=logging.INFO)
-    def debate(state: SimulationState) -> dict[str, list[DebateRound]]:
+    def debate(state: SimulationState) -> dict[str, object]:
         rounds = state.get("debate_rounds", [])
         progress("debate", 78 + 5 * len(rounds))
         round_number = len(rounds) + 1
@@ -497,10 +580,16 @@ def run_simulation(
 
         validated = invoke(
             f"debate_round_{round_number}",
-            generate, [SystemMessage(content=DEBATE_V1 + AFFORDABILITY if calibrate else DEBATE_V1), HumanMessage(content=prompt_json(context))],
-            DEBATE_RETRY_V1, InvalidPanelOutput,
+            generate, ("DEBATE_V1", "AFFORDABILITY_V1") if calibrate else ("DEBATE_V1",),
+            prompt_json(context), "DEBATE_RETRY_V1", InvalidPanelOutput,
         )
-        return {"debate_rounds": [*rounds, validated]}
+        events = [EventDraft(f"debate:{round_number}:{turn.persona_id}", "debate_turn", {
+            "round": round_number, "persona_id": turn.persona_id, "decision": turn.decision,
+            "name": customers[turn.persona_id - 1].name, "text": turn.text,
+        }) for turn in validated.turns]
+        if publish_events is not None and checkpointer is None:
+            publish_events(events)
+        return {"debate_rounds": [*rounds, validated], "durable_events": events}
 
     def after_debate(state: SimulationState) -> Literal["debate", "report"]:
         rounds = state["debate_rounds"]
@@ -530,7 +619,7 @@ def run_simulation(
 
             flags = invoke(
                 "bias_recheck", review,
-                [SystemMessage(content=BIAS_RECHECK), HumanMessage(content=prompt_json({
+                ("BIAS_RECHECK_V1",), prompt_json({
                     "original_offer": [clean_text(idea.name)[:100], clean_text(idea.description)[:200], idea.price_inr],
                     "buyers": [
                         [i, profile.budget_inr, clean_text(customer.reason)[:120], turn.text[:120],
@@ -538,37 +627,94 @@ def run_simulation(
                         for i, (customer, profile, turn) in enumerate(zip(customers, profiles, rounds[-1].turns, strict=True), 1)
                         if i in buyers
                     ],
-                }))],
-                "Return unique IDs from the given buyers only.", InvalidPanelOutput,
+                }),
+                "BIAS_RECHECK_RETRY_V1", InvalidPanelOutput,
             ).flags
-        return {"result": build_result(customers, rounds, state.get("summary"), bias_flags=flags)}
+        result = build_result(customers, rounds, state.get("summary"), bias_flags=flags)
+        panel = result.report
+        embed = objection_embed if objection_embed is not None else (
+            lambda labels: [fake_embedding(label) for label in labels]
+        ) if calibrate and not grounded else None
+        if panel is not None and embed is not None and panel.objections and time_for(7):
+            try:
+                groups = group_objections(panel.objections, lambda labels: embed([clean_text(label) for label in labels]))
+            except (ResearchUnavailable, ValueError, TimeoutError):
+                event(logging.WARNING, "objection_embeddings", "skipped")
+            else:
+                labels = [[clean_text(item.label) for item in group] for group in groups]
+                names = [label[0] or "Buyer concern" for label in labels]
+                names = [" ".join(name.split()[:4]) if len(name.split()) >= 2 else f"{name} concern" for name in names]
+                if objection_names is not None:
+                    named = invoke_optional("objection_names", objection_names, "OBJECTION_NAMES_V1",
+                                            prompt_json(labels))
+                    if named is not None:
+                        cleaned = [clean_text(name) for name in named.names]
+                        if (len(cleaned) == len(groups)
+                                and len({name.casefold() for name in cleaned}) == len(groups)
+                                and all(2 <= len(name.split()) <= 4 for name in cleaned)):
+                            names = cleaned
+                panel.objections = summarize_groups(groups, names)
+        if panel is not None and quality_chat is not None:
+            payload = prompt_json({
+                "panel": [
+                    [i, clean_text(customer.reason)[:150], clean_text(customer.citation.quote or "") if customer.citation else ""]
+                    for i, customer in enumerate(result.customers, 1)
+                ],
+                "debate": [
+                    [[turn.persona_id, clean_text(turn.objection or ""), clean_text(turn.text)[:72]]
+                     for turn in round_.turns] for round_ in rounds
+                ],
+                "objections": [[clean_text(item.label), item.persona_ids] for item in panel.objections],
+                "better_offer": [panel.better_offer.kind, clean_text(panel.better_offer.summary), panel.better_offer.price_inr],
+            })
+            panel.quality_check = invoke_optional("quality_judge", quality_chat, "QUALITY_JUDGE_V1", payload)
+        elif panel is not None and calibrate and not grounded:
+            unsupported = [
+                i for i, customer in enumerate(result.customers, 1)
+                if not (customer.citation and set(re.findall(r"\w{4,}", customer.reason.casefold()))
+                        & set(re.findall(r"\w{4,}", (customer.citation.quote or "").casefold())))
+            ]
+            panel.quality_check = QualityCheck(
+                reason_support=QualityScore(score=max(1, 5 - len(unsupported)), note="Mock check uses shared words."),
+                objection_alignment=QualityScore(score=5, note="Mock objections come from the debate turns."),
+                offer_fit=QualityScore(score=3, note="Mock offer tests an introductory discount."),
+                unsupported_persona_ids=unsupported,
+            )
+        return {"result": result}
 
+    trace = graph_trace("product_panel")
     graph = StateGraph(SimulationState, input_schema=SimulationInput)
-    graph.add_node("research", find_evidence)
-    graph.add_node("personas", personas)
-    graph.add_node("prepare_reactions", prepare_reactions)
-    graph.add_node("react_persona", react_persona, input_schema=ReactionInput)
-    graph.add_node("collect_reactions", collect_reactions)
-    graph.add_node("debate", debate)
-    graph.add_node("report", report)
-    graph.add_edge(START, "research")
-    graph.add_edge("research", "personas")
-    graph.add_edge("personas", "prepare_reactions")
-    graph.add_conditional_edges("prepare_reactions", fan_out, ["react_persona"])
-    graph.add_edge("react_persona", "collect_reactions")
-    graph.add_edge("collect_reactions", "debate")
-    graph.add_conditional_edges("debate", after_debate)
-    graph.add_edge("report", END)
+    graph.add_node("research", trace.node("research", find_evidence))
+    graph.add_node("personas", trace.node("personas", personas))
+    graph.add_node("prepare_reactions", trace.node("prepare_reactions", prepare_reactions))
+    graph.add_node("react_persona", trace.node("react_persona", react_persona), input_schema=ReactionInput)
+    graph.add_node("collect_reactions", trace.node("collect_reactions", collect_reactions))
+    graph.add_node("debate", trace.node("debate", debate))
+    graph.add_node("report", trace.node("report", report))
+    wire_panel_graph(graph, fan_out, after_debate)
     started = monotonic()
     status = "failed"
     try:
         with tracing_context(enabled=False):
-            initial: SimulationInput = {"idea": idea}
+            initial: SimulationInput | None = {"idea": idea}
             config: RunnableConfig = {"max_concurrency": 5}
-            result = graph.compile().invoke(initial, config=config)["result"]
+            runner = graph.compile(checkpointer=checkpointer)
+            if checkpointer is not None:
+                config["configurable"] = {"thread_id": checkpoint_thread}
+                restored = runner.get_state(config)
+                if restored.values:
+                    initial = None
+                    captured_at = restored.values.get("evidence_captured_at")
+                    if captured_at is not None and captured_at <= datetime.now(UTC) - timedelta(hours=24):
+                        raise InsufficientEvidence()
+            output = runner.invoke(initial, config=config, durability="sync" if checkpointer is not None else None)
+            if save_offer_evidence is not None and output.get("offer_snapshot") is not None:
+                save_offer_evidence(output["offer_snapshot"], output.get("evidence_captured_at"))
+            result = output["result"]
         status = "succeeded"
         return result
     finally:
+        trace.finish(status == "succeeded")
         try:
             index.close()
         finally:

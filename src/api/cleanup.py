@@ -24,6 +24,14 @@ WITH batch AS (
 DELETE FROM private.youtube_category_cache AS cache USING batch WHERE cache.cache_key = batch.cache_key
 """
 
+REPLAYS_DELETE = """
+WITH batch AS (
+    SELECT run_id FROM private.offer_replays WHERE captured_at <= %s
+    ORDER BY captured_at LIMIT %s FOR UPDATE SKIP LOCKED
+)
+DELETE FROM private.offer_replays AS replay USING batch WHERE replay.run_id = batch.run_id
+"""
+
 ADMISSIONS_DELETE = """
 WITH batch AS (
     SELECT run_id FROM private.admissions WHERE admitted_at < %s
@@ -31,6 +39,36 @@ WITH batch AS (
 )
 DELETE FROM private.admissions AS admissions USING batch WHERE admissions.run_id = batch.run_id
 """
+
+JOBS_EXPIRE = """
+WITH batch AS (
+    SELECT id FROM private.runs WHERE created_at <= %s AND status IN ('queued', 'running')
+    ORDER BY created_at LIMIT %s FOR UPDATE SKIP LOCKED
+)
+UPDATE private.runs AS run SET status = 'failed', failure_code = 'RUN_INTERRUPTED',
+    failure_message = 'This run was interrupted and is too old to resume. Start a new run to try again.',
+    finished_at = clock_timestamp()
+FROM batch WHERE run.id = batch.id
+"""
+
+
+EVENTS_DELETE = """
+WITH batch AS (
+    SELECT run_id, seq FROM private.run_events WHERE created_at <= %s
+    ORDER BY created_at LIMIT %s FOR UPDATE SKIP LOCKED
+)
+DELETE FROM private.run_events AS event USING batch WHERE event.run_id = batch.run_id AND event.seq = batch.seq
+"""
+
+
+SHARES_DELETE = """
+WITH batch AS (
+    SELECT run_id FROM private.report_shares WHERE expires_at <= %s
+    ORDER BY expires_at LIMIT %s FOR UPDATE SKIP LOCKED
+)
+DELETE FROM private.report_shares AS share USING batch WHERE share.run_id = batch.run_id
+"""
+
 
 REPORT_REDACT = """
 WITH batch AS (
@@ -65,7 +103,7 @@ def cleanup_interval() -> int:
     return seconds if seconds > 0 else DEFAULT_INTERVAL
 
 
-def cleanup_vectors(cutoff: int, now: int) -> None:
+def cleanup_vectors(cutoff: int, now: int) -> bool:
     base, key = qdrant_settings()
     try:
         response = request_json(
@@ -79,11 +117,12 @@ def cleanup_vectors(cutoff: int, now: int) -> None:
         )
     except ProviderHttpError as exc:
         if exc.status == 404:
-            return
+            return False
         raise
     result = response.get("result")
     if not isinstance(result, dict) or result.get("status") != "completed":
         raise ResearchUnavailable()
+    return True
 
 
 def cleanup_once() -> None:
@@ -98,6 +137,10 @@ def cleanup_once() -> None:
         metrics: dict[str, int] = {}
         for name, statement, before in (
             ("cache_rows_deleted", CACHE_DELETE, cutoff),
+            ("offer_replays_deleted", REPLAYS_DELETE, cutoff),
+            ("shares_deleted", SHARES_DELETE, now),
+            ("events_deleted", EVENTS_DELETE, cutoff),
+            ("old_runs_failed", JOBS_EXPIRE, now - timedelta(minutes=10)),
             ("admissions_deleted", ADMISSIONS_DELETE, now - timedelta(hours=1)),
             ("reports_redacted", REPORT_REDACT, now - timedelta(days=30)),
         ):
@@ -109,8 +152,7 @@ def cleanup_once() -> None:
                     break
             metrics[name] = total
         if os.environ.get("AI_MODE") == "live" or os.environ.get("QDRANT_URL"):
-            cleanup_vectors(int(cutoff.timestamp()), int(now.timestamp()))
-            metrics["qdrant_delete_requests"] = 1
+            metrics["qdrant_delete_completed"] = int(cleanup_vectors(int(cutoff.timestamp()), int(now.timestamp())))
         event(logging.INFO, "retention.cleanup", "succeeded", started=started, metrics=metrics)
 
 

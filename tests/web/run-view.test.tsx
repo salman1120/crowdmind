@@ -136,3 +136,89 @@ it("shows the offer budget and identifies a vote changed by the bias recheck", (
   expect(screen.getByText("Asha: No delivery guarantee.")).toBeTruthy();
   expect(screen.getByText("After recheck")).toBeTruthy();
 });
+
+it("shows the latest owner's usage details and omits the card for legacy reports", () => {
+  const result = { buyPercent: 60, confidence_range: { low_percent: 20, high_percent: 80 }, customers: [] };
+  const { rerender } = render(<Report result={result} />);
+  expect(screen.queryByRole("heading", { name: "AI usage" })).toBeNull();
+  const mock = {
+    mode: "mock" as const, input_tokens: 0, output_tokens: 0, model_calls: 0, calls_with_usage: 0,
+    duration_ms: 0, validation_retries: 0, transport_retries: 0, gemini_used: false, steps: [],
+  };
+  rerender(<Report result={result} usage={mock} />);
+  expect(screen.getByRole("heading", { name: "AI usage" })).toBeTruthy();
+  expect(screen.getByText("Mock")).toBeTruthy();
+  expect(screen.getByText("0 s")).toBeTruthy();
+  expect(screen.queryByRole("table")).toBeNull();
+  rerender(<Report result={result} usage={{
+    ...mock, mode: "live", input_tokens: 42, output_tokens: 18, model_calls: 2, calls_with_usage: 1,
+    duration_ms: 4230, transport_retries: 1, gemini_used: true,
+    steps: [{ step: "debate_round_1", provider: "gemini", model: "gemini-flash",
+      input_tokens: 42, output_tokens: 18, model_calls: 2, calls_with_usage: 1 }],
+  }} />);
+  expect(screen.getByRole("table", { name: "Provider usage" })).toBeTruthy();
+  expect(screen.getByText("gemini-flash")).toBeTruthy();
+  expect(screen.getByText("4.23 s")).toBeTruthy();
+  expect(screen.getByText("Token counts reported for 1 of 2 calls.")).toBeTruthy();
+  expect(screen.queryByText("Mock")).toBeNull();
+});
+
+it("shows group rates and counts while omitting empty groups", () => {
+  const row = { label: "Tier 2", total: 3, before: { buy_count: 1, buy_percent: 33 },
+    after: { buy_count: 2, buy_percent: 67 } };
+  render(<Report result={{
+    buyPercent: 60, confidence_range: { low_percent: 20, high_percent: 80 }, customers: [],
+    report: { before: { buy_percent: 40 }, after: { buy_percent: 60 }, objections: [], debate: [],
+      better_offer: { summary: "Offer a trial.", price_inr: null },
+      segmentation: { city_tier: [row, { ...row, label: "Empty", total: 0 }], income_band: [], age_band: [] },
+    },
+  }} />);
+  expect(screen.getByRole("heading", { name: "Who would buy" })).toBeTruthy();
+  expect(screen.getByText("2 of 3")).toBeTruthy();
+  expect(screen.queryByText("Empty")).toBeNull();
+});
+
+it("shows judged results, attributed objections and changes for a revised offer", () => {
+  const score = { score: 4, note: "Most reasons cite a concrete concern." };
+  const result = {
+    buyPercent: 80, confidence_range: { low_percent: 20, high_percent: 90 },
+    customers: [{ name: "Asha", decision: "BUY" as const, reason: "The revised price fits." }],
+    report: {
+      before: { buy_percent: 60 }, after: { buy_percent: 80 },
+      objections: [{ label: "High price", count: 1, persona_ids: [1] }], debate: [],
+      better_offer: { summary: "Keep the trial.", price_inr: null },
+      quality_check: { reason_support: score, objection_alignment: score, offer_fit: score,
+        unsupported_persona_ids: [1] },
+    },
+  };
+  const comparison = {
+    original_before: { buy_percent: 40 }, original_after: { buy_percent: 40 },
+    changes: [{ name: "Asha", original: "NO" as const, revised: "BUY" as const,
+      original_reason: "The original price was high.", revised_reason: "The revised price fits." }],
+  };
+  const { rerender } = render(<Report result={result} comparison={comparison} />);
+  expect(screen.getByRole("heading", { name: "Offer comparison" })).toBeTruthy();
+  expect(screen.getByText("The original price was high.")).toBeTruthy();
+  expect(screen.getByText(/Unsupported reasons flagged for Asha/)).toBeTruthy();
+  expect(screen.getAllByText("4/5")).toHaveLength(3);
+  expect(screen.queryByRole("button", { name: "Test this offer" })).toBeNull();
+  rerender(<Report result={result} comparison={comparison} onTestOffer={() => undefined} />);
+  expect(screen.getByRole("button", { name: "Test this offer" })).toBeTruthy();
+});
+
+it("shows learner verdicts, exact passages, debate and one rewrite using learner labels", () => {
+  const partial = { decision: "PARTIAL" as const, reason: "The second clause is unclear.", confused_sentence: "Water cools,  forming drops." };
+  const understood = { decision: "UNDERSTOOD" as const, reason: "The example helped.", confused_sentence: null };
+  render(<Report result={{
+    mode: "learners", level: "beginner",
+    learners: [{name: "Mira", level: "beginner", before: partial, after: understood}],
+    debate: [[understood]],
+    rewrite: { original: partial.confused_sentence, replacement: "Cool water vapor forms drops.", rationale: "Makes the subject explicit." },
+  }} />);
+  expect(screen.getByRole("heading", { name: "Comprehension" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Learner debate" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Most useful rewrite" })).toBeTruthy();
+  expect(screen.getByText("Cool water vapor forms drops.")).toBeTruthy();
+  expect(screen.getAllByText("Water cools,  forming drops.", { normalizer: (text) => text })).toHaveLength(2);
+  expect(screen.queryByRole("heading", { name: "Purchase intent" })).toBeNull();
+});

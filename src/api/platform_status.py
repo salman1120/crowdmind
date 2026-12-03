@@ -1,0 +1,75 @@
+"""Anonymous operational status built from aggregate metrics only."""
+
+import os
+import re
+from threading import Lock
+from time import monotonic
+from typing import Literal
+
+import psycopg
+from pydantic import BaseModel
+
+from .groq_budget import PUBLISHED_DAY_LIMIT, GroqBudget
+from .groq_routing import FAST_MODEL, REASONING_MODEL
+from .rate_limit import RateLimitUnavailable
+
+CACHE_SECONDS = 30
+
+
+class ModelStatus(BaseModel):
+    model: str
+    daily_token_percent: float | None
+
+
+class PublicStatus(BaseModel):
+    api_health: Literal["ok"] = "ok"
+    version: str
+    live_mode: bool
+    active_runs: int
+    max_active_runs: int
+    runs_today_utc: int | None
+    models: list[ModelStatus]
+    gemini_configured: bool
+
+
+def runs_today() -> int | None:
+    dsn = os.getenv("DATABASE_URL")
+    if not dsn:
+        return None
+    try:
+        with psycopg.connect(dsn, connect_timeout=2, options="-c statement_timeout=2000") as conn:
+            row = conn.execute("""
+                SELECT count FROM private.daily_run_counts
+                WHERE day = (statement_timestamp() AT TIME ZONE 'UTC')::date
+                """).fetchone()
+            return row[0] if row else 0
+    except psycopg.Error:
+        return None
+
+
+class StatusCache:
+    def __init__(self) -> None:
+        self.lock = Lock()
+        self.expires_at = 0.0
+        self.value: PublicStatus | None = None
+
+    def get(self, active: int, limit: int) -> PublicStatus:
+        with self.lock:
+            now = monotonic()
+            if self.value is not None and now < self.expires_at:
+                return self.value
+            version = os.getenv("RENDER_GIT_COMMIT", "")
+            models = []
+            for name in (FAST_MODEL, REASONING_MODEL):
+                try:
+                    percent = round(100 * GroqBudget().daily_usage(name) / PUBLISHED_DAY_LIMIT, 1)
+                except RateLimitUnavailable:
+                    percent = None
+                models.append(ModelStatus(model=name, daily_token_percent=percent))
+            self.value = PublicStatus(
+                version=version[:12] if re.fullmatch(r"[0-9a-f]{7,64}", version) else "local",
+                live_mode=os.getenv("AI_MODE") == "live", active_runs=active, max_active_runs=limit,
+                runs_today_utc=runs_today(), models=models, gemini_configured=bool(os.getenv("GEMINI_API_KEY")),
+            )
+            self.expires_at = now + CACHE_SECONDS
+            return self.value

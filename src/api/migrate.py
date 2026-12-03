@@ -16,8 +16,13 @@ def migrate(directory: Path = MIGRATIONS) -> None:
         return
 
     try:
-        if "6543" in str(conninfo_to_dict(dsn).get("port") or "").split(","):
+        settings = conninfo_to_dict(dsn)
+        if "6543" in str(settings.get("port") or "").split(","):
             raise RuntimeError("Use a direct or session-mode database URL for migrations.")
+        if (os.environ.get("APP_ENV") == "production" or os.environ.get("RENDER")) and (
+            settings.get("sslmode") != "verify-full"
+        ):
+            raise RuntimeError("Set sslmode=verify-full for the hosted database connection.")
         with psycopg.connect(dsn, autocommit=True, connect_timeout=5) as conn:
             conn.execute("SELECT pg_advisory_lock(%s)", (LOCK_ID,))
             try:

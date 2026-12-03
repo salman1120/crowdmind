@@ -99,6 +99,24 @@ The preview makes one model call for the search phrase and city, three batched c
 
 Q1 routes the category and batched persona/initial reactions calls to `GROQ_FAST_MODEL` (GPT-OSS 20B) and debate rounds to `GROQ_REASONING_MODEL` (GPT-OSS 120B). Each call tries its preferred Groq model, then the other Groq model, then configured Gemini Flash-Lite. The router skips a model when its atomic budget check fails and uses the same fallback order after eligible Groq errors. The 85-second run deadline still applies. The bias recheck routes to the reasoning model and report assembly and vote tallies stay local. The two compact persona re-answers have separate 1,550-token reservations, and a triggered recheck has a 1,500-token reservation. Each holds one validation retry under the existing model limits. Both providers use the same Pydantic schemas. The fake adapter keeps mock mode deterministic and keyless. [Gemini structured output](https://ai.google.dev/gemini-api/docs/structured-output)
 
+The report groups profiled personas by city tier, monthly income band, and age band. It computes before and final buy percentages from the same votes as the headline and shows each buyer count and group size. Empty groups are omitted and the report cautions that each group is small.
+
+Live reports embed distinct objection labels with the existing Cloudflare model and use cosine-distance clustering with a silhouette check and at most five groups. One optional GPT-OSS 20B call names the groups. Group counts use distinct persona IDs across all rounds. If embeddings fail, keep exact-match groups with their attribution. Mock mode uses deterministic fake embeddings and group names.
+
+After bias recheck and objection clustering, a separate optional GPT-OSS 120B request audits reason support, objection alignment, and offer fit. It returns a 1–5 score and short note per criterion plus unsupported persona IDs. Budget, deadline, and provider failures omit the quality check without changing the verdict. Mock mode uses a deterministic local check.
+
+### Learners mode
+
+Learners uses the same LangGraph stage sequence for reading, persona assessment, reactions, debate, and report. The owner submits up to 3,000 characters of tutorial or article text and chooses beginner, intermediate, or advanced. The same hourly allowance and five execution slots cover both modes.
+
+Five fixed personas assess comprehension with `UNDERSTOOD`, `PARTIAL`, or `LOST`. The model receives numbered sentences with contact details redacted. A partial or lost reaction must reference a valid original sentence. The API takes the shown excerpt directly from that sentence. Two debate rounds produce a single final rewrite, with its original sentence and rationale. The owner can reopen the learner report from history. Public product share links and better-offer reruns stay on product reports.
+
+The article is saved as private background-job input so the job can resume from a checkpoint. Finalization or retention removes that input. The private report keeps the selected exact sentences and rewrite until the owner deletes it. Learner inference uses the existing model budget ledger. Mock uses deterministic local judgements and a local rewrite without needing API keys.
+
+### Prompt versions
+
+Versioned prompt constants and validation-retry instructions are kept in `src/api/prompts.py`. The golden test checks their UTF-8 SHA-256 digests. When changing a prompt, bump its version and regenerate the manifest with the command in the test failure. Terminal runs save only the digests of templates attempted by the graph, including any retry templates. The owner-scoped run detail exposes these digests. Older runs have a null manifest.
+
 ### Preview retrieval and cache design
 
 - On a cache miss, the research agent picks tools by category. YouTube covers consumer experience, Hacker News and Stack Exchange cover technical questions, and app stores cover app categories with available reviews. A configured offline corpus can supply matching excerpts. The agent logs each selected tool, its reason code, and whether the search is local. It caps source adapter calls at four per run, including failed calls. A city search can spend at most two, leaving capacity for a category-wide fallback. Ranking and cache hits make no source tool calls.
@@ -151,7 +169,7 @@ Postgres is authoritative. Use UUIDs for runs and UTC `timestamptz` for timestam
 
 FastAPI starts one internal asyncio task in live mode by default. It runs a cycle at startup and waits `CLEANUP_INTERVAL_SECONDS` (900 by default) between cycles. The task sends blocking work to a thread and uses a Postgres session advisory lock to skip concurrent cycles. Each cycle deletes category cache rows older than 24 hours and admissions older than one hour in batches of 1,000. It makes one source-independent Qdrant filter delete for points older than 24 hours, including legacy points whose old 24-hour expiry has elapsed. New Qdrant points have an integer `created_at` payload index, and the cache namespace was changed so legacy points cannot be returned through old cache pointers.
 
-The same cycle clears `customers[].citation.quote` on reports older than 30 days, in batches of 1,000 and only on rows with quote text. Source URLs, verdicts, and all other report fields remain. Runs and reports stay readable by their owner until deletion. Logs contain counts, timing and a safe failure code. A failed cycle retries at the next interval. Mock mode requires explicit opt-in. There is no public cleanup endpoint. [Qdrant point deletion](https://api.qdrant.tech/api-reference/points/delete-points) · [YouTube developer policies](https://developers.google.com/youtube/terms/developer-policies)
+The same cycle clears `customers[].citation.quote` on reports older than 30 days, in batches of 1,000 and only on rows with quote text. Source URLs, verdicts, and all other report fields remain. Runs and reports stay readable by their owner until deletion. Logs contain counts, timing and a safe failure code. The `qdrant_delete_completed` field distinguishes an acknowledged deletion from a missing collection. A failed cycle retries at the next interval. Mock mode requires explicit opt-in. There is no public cleanup endpoint. [Qdrant point deletion](https://api.qdrant.tech/api-reference/points/delete-points) · [YouTube developer policies](https://developers.google.com/youtube/terms/developer-policies)
 
 ### HTTP API
 
@@ -159,15 +177,19 @@ FastAPI exposes versioned JSON under `/v1`. Live calls require `Authorization: B
 
 | Method and path | Auth | Response |
 | --- | --- | --- |
+| `POST /simulate/learners` | Bearer | `202` using one shared hourly slot. Body contains `article` and `level`. |
 | `POST /simulate` | Bearer | `202 {"runId":"<uuid>"}` after admission, with `Location: /runs/{id}`. Defaults to `AI_MODE=mock`. |
+| `POST /runs/{id}/test-offer` | Bearer | `202` using one hourly slot. Returns 404 for an inaccessible original and 409 when its saved evidence is unavailable. |
 | `GET /runs?limit=20` | Bearer | `200 {"items":[...]}` with the caller’s run summaries, newest first. Limit 1–50. |
-| `GET /runs/{id}` | Bearer | `200` with the run summary, `idea`, `current_step`, `progress` (0–100), nullable `result`, `failure_code` and `failure_message`. Returns 404 for a missing or other user’s run. |
+| `GET /runs/{id}` | Bearer | `200` with the run summary, `idea`, `current_step`, `progress` (0–100), nullable `result`, owner-only `prompt_hashes` and `ai_usage`, `failure_code` and `failure_message`. Returns 404 for a missing or other user’s run. |
 | `GET /health` | Public | `200 {"status":"ok"}` when the API process is alive. |
 | `GET /readyz` | Public | `200 {"status":"ready","live_enabled":true}` when ready in live mode, `live_enabled:false` in mock. Return 503 while starting or if a required live backend is unavailable. Readiness makes no Groq or YouTube requests. |
 | `POST /v1/runs` | Bearer | `202` on new admission with `Location: /v1/runs/{id}` and run summary. |
 | `GET /v1/runs/{id}` | Bearer | `200` with the owner's idea, run status, steps, citations and report if available, or safe failure. `404` for inaccessible or deleted runs. |
 | `GET /v1/runs?limit=20&cursor=...` | Bearer | `200 {"items":[...],"next_cursor":null}`. Items are run summaries, sorted newest first with an opaque keyset cursor. Limit maximum 50. |
 | `DELETE /v1/runs/{id}` | Bearer | `204` for the owner after deletion, `404` for missing or other-owned runs, `401` without a valid token, `422` for an invalid UUID, `409 RUN_IN_PROGRESS` for queued or running runs, and `429 DELETE_RATE_LIMIT` at the per-user limit. |
+
+Both simulation submission routes reject recognizable instructions to the model, fake role markers, requests for hidden prompts or credentials, and long encoded strings before admission. The 422 response identifies the field without echoing its contents. Research adapters and founder CSVs drop instruction-like lines before embedding and redact email, phone, PAN, Aadhaar, UPI IDs, and card numbers that pass Luhn. A new cache namespace prevents older cached excerpts from bypassing the updated filters.
 
 **Create request.** Price is a positive INR decimal string with at most two fractional digits and 12 integer digits. Trim text before length validation. Required text is nonempty and all text fields allow up to 500 Unicode characters. Omit category, send null, or leave it blank for inference. Accept Hinglish text and render the report in English.
 
@@ -187,9 +209,17 @@ FastAPI exposes versioned JSON under `/v1`. Live calls require `Authorization: B
 
 **Rolling allowance.** Authenticated `GET /runs/quota` returns `{ "limit": 3, "remaining": 1, "next_slot_in_seconds": 1260 }` as a private, non-cacheable snapshot of the caller’s committed admissions over the last hour. The next slot opens when the oldest admission expires. The value is `null` when the allowance is full. This read uses Postgres and consumes no Redis commands. The web confirms use of the last slot, preserves the draft while waiting, and refreshes the allowance when the countdown reaches zero or the browser regains focus. A `429 USER_RATE_LIMIT` from `POST /simulate` supersedes the snapshot with the server’s retry interval, including when another tab used the last slot. The web also refreshes the allowance when a run fails with `MODEL_BUSY` or `PROVIDER_UNAVAILABLE`. Those failures refund the user slot. Validation, citation and evidence failures and timeouts retain the slot. Redis rebuilds the user window from Postgres on the next admission check. The shared daily live-run reservation is retained. Only the admission endpoint decides whether a run is accepted.
 
+The public `GET /status` returns only health, a public commit identifier, live mode, active slots, UTC admissions, settled Groq usage percentages for the trailing 24 hours, and whether Gemini is configured. An anonymous daily Postgres counter increases in the admission transaction and keeps its count after runs are deleted or refunded. The API caches snapshots for at most 30 seconds and returns unavailable metrics as null.
+
+The owner can create or revoke one read-only share per completed report. The signed capability contains a run ID, random nonce, and expiry. Revocation, replacement and run deletion invalidate it. The web keeps it in the URL fragment and submits it in a request body to the throttled public API. The public projection omits the run envelope and private evidence. Founder-backed reports hide generated narrative that could repeat private excerpts.
+
+Owner-only `GET /runs/{id}/events` streams committed progress, reactions and debate turns using increasing per-run IDs. The browser reads the stream with authenticated fetch, accepts a heartbeat every 15 seconds, and falls back to ordinary polling on failure. Both paths load the saved report from run detail. The event journal expires after 24 hours and cascades on run deletion.
+
 ### Browser compatibility
 
 Web changes must use APIs, CSS, and assets supported by current stable Chrome, Edge, Firefox, and Safari, with feature detection and a working fallback for features outside that baseline. Verify the affected flows at desktop and narrow mobile widths, including keyboard focus, dialogs, disabled controls, and error recovery. Use Chromium, Firefox, and WebKit for automated coverage. Verify native Safari on macOS separately, and use iOS Safari for touch-specific changes. Record tested browsers and versions alongside release evidence.
+
+Production pages render per request with a CSP nonce for Next.js scripts. The policy permits the configured API and Supabase connections, permits the Cloudflare challenge origin when Turnstile is configured, and denies framing. Hosted API startup requires an exact HTTPS frontend origin and `sslmode=verify-full` for database connections. [Security release checks](security-operations.md#s10--browser-and-transport)
 
 **Run summary.** The create and list responses use the same summary shape. The list envelope wraps these summaries. Timestamps use ISO 8601 UTC.
 
@@ -319,9 +349,9 @@ Terminal run failures include `INSUFFICIENT_EVIDENCE`, `CITATION_INVALID`, `MODE
 2. **Admit.** Validate input and identity, then serialize requests for the same user with a per-user Postgres transaction lock. Under the lock, reconcile the Upstash rolling limit from committed admissions. If Redis is unavailable, return a retryable 503 without admitting a run. After the Redis check, take a short global Postgres admission lock, count queued and running rows with a future deadline, enforce five slots and provider budgets, and insert the run and admission in one transaction. Only committed admissions count, including runs subsequently deleted. Invalid requests and capacity rejections consume no user quota. [Upstash Lua scripts](https://upstash.com/docs/redis/sdks/ts/commands/scripts/eval)
 
    The current single-process preview enforces the five slots in the API process and releases a slot only after the background worker exits. It atomically reserves up to 20 live runs per rolling 24 hours in shared Upstash before committing admission. A database rollback may leave a shared reservation until expiry. Multi-process admission and provider-specific reservations remain design work. The preview rejects simulation bodies over 32 KiB before JSON validation. See the [security review](security-review.md).
-3. **Execute.** Run one ASGI process on the Render free service. Dispatch a supervised async task after commit and return 202. Store a fixed deadline of 85 seconds after admission. The task records progress in Postgres and can continue after the browser disconnects. A process crash loses in-memory work and leaves the saved steps available. A run committed just before a crash is handled the same way.
+3. **Execute.** Run one ASGI process on the Render free service. Dispatch a supervised async task after commit and return 202. Store a fixed deadline of 85 seconds after admission. The worker records progress and synchronous LangGraph checkpoints in Postgres and can continue after the browser disconnects. The admission transaction also records the original run mode and any redacted inputs needed to restart an accepted job.
 4. **Poll.** Poll detail about every two seconds until terminal status. Back off during network loss and resume polling the same run ID on reconnect. Disable repeated clicks while submission is pending. If the create response is lost before the client knows the run ID, show that it may have been accepted and direct the user to history before offering a fresh submission. Suppress automatic POST retries. A second explicit submission can create a separate run and count toward the hourly limit.
-5. **Finalize or recover.** Lock the parent run in each progress or final-write transaction. Write only if the row exists, is active, and is within its deadline. Finalize the report and status together. Owner deletion is available after a terminal state and cascades to the report. Shared indexing uses independent batch data and is unaffected by owner deletion. The supervisor marks known timeouts `RUN_TIMEOUT`. On restart, leave active rows until their fixed deadline, then reconcile unfinished rows as `RUN_INTERRUPTED` on startup, a periodic sweep, or the next admission or read. Expired rows stop holding capacity at their deadline. Preserve completed steps and offer an explicit retry or demo. Release unused budget reservations on terminal state or cleanup and keep the usage charge for calls already dispatched.
+5. **Finalize or recover.** Lock the parent run in each progress or final-write transaction. Write only if the row exists, is active, and is within its deadline. Finalize the report and status together. Owner deletion is available after a terminal state and cascades to the report. Shared indexing uses independent batch data and is unaffected by owner deletion. The supervisor marks known timeouts `RUN_TIMEOUT`. Startup resumes eligible jobs younger than 10 minutes through the same five worker slots and renews a recovery attempt for at most 85 seconds within that window. A per-run advisory lease prevents duplicate workers. Completed steps and parallel writes are restored, while an unfinished provider request can be attempted again. Recovery keeps the existing admission charge. Older jobs become `RUN_INTERRUPTED`, with an explanation. Terminal writes delete saved inputs and checkpoints in the same transaction. Retention also fails stale jobs to trigger that cleanup. Release unused budget reservations on terminal state or cleanup and keep the usage charge for calls already dispatched.
 6. **Cache and quota.** Use the category cache and retrieval contract above. Cap each refresh at one YouTube search, up to four comment calls, and 100 comments. Deduplicate normalized text and drop author/channel data. Count all provider calls and retries against reset-window budgets and reserve worst-case cost before dispatch. Do not use expired sources or demo fixtures for live results. Keep polling independent of Redis and vector providers so users can still read saved status during a retrieval outage.
 
 Before the preview, configure the Supabase email OTP template and custom SMTP sender. Turnstile and the temporary-email hook and API checks are later steps. Verify code delivery and sign-in with an inbox outside the project team. Prepare the Supabase schema and licensed fixtures. The project owner sets the judging window and checks Render headroom. The uptime monitor is already running. The release driver opens both deployed flows with a fresh user and records warm live latency, capacity, provider account limits, ₹0 settings, and judging readiness before sign-off.
@@ -330,7 +360,7 @@ Before the preview, configure the Supabase email OTP template and custom SMTP se
 
 | Area | Option | Trade-off | Decision |
 | --- | --- | --- | --- |
-| Jobs | Render API lifespan tasks with a fixed Postgres deadline | Small footprint, immediate admission and durable status. Interrupted work ends in a retryable failure. | **Selected for MVP** |
+| Jobs | Render API lifespan tasks with synchronous Postgres checkpoints | Immediate admission, durable status, and recovery within a bounded window. | **Selected** |
 | Jobs | Supabase Queues with a consumer inside the Render process | Durable delivery and replay. The consumer still stops when Render sleeps, and replay needs stronger provider idempotency and scheduling. | Revisit when automatic resume is needed |
 | Jobs | Dedicated worker with managed queue | Independent execution and scaling. Requires an always-on consumer and additional operations or spend. | Deferred for the free-tier MVP |
 | Retrieval | Lexical rank over the category cache | Minimal CPU and no embedding calls. Weaker on paraphrases. | Superseded for live MVP by ADR-001 |
@@ -351,7 +381,7 @@ Before the preview, configure the Supabase email OTP template and custom SMTP se
 
 **Status:** Accepted by the project owner on 27 November 2026.
 
-Use the run row, a fixed deadline, ordinary transactional status updates, and an in-process supervisor. Move execution leases and heartbeats, fencing tokens, and request idempotency keys to stretch scope. After a restart, interrupted runs can show their last saved progress until the deadline and then fail with a retry option. If acceptance is ambiguous after a lost create response, the user can check history before submitting again. Revisit these mechanisms if time permits after the core release gates.
+Use the run row, transactional status updates, a per-run advisory lease, and an in-process supervisor. Synchronous checkpoints save completed work and related event frames together. Startup can resume a supported graph state with the same run ID. A run from an older release without saved job inputs can still fail at its original deadline. If acceptance is ambiguous after a lost create response, the user can check history before submitting again. Revisit these mechanisms if time permits after the core release gates.
 
 ### ADR-003 · Email OTP login instead of Google OAuth
 
@@ -410,6 +440,26 @@ Local keyless graph benchmark using Python 3.13.18, 8 warmups, 40 serial samples
 The reaction fan-out adds scheduling overhead to this CPU-light benchmark. It preserves panel order and the original verified citation for every persona. The measured improvement is fewer embedding requests for warm or overlapping searches. No hosted latency improvement is inferred from the mock numbers.
 
 Structured `[CM]` logs report graph-node durations, each debate round, and a per-run model usage summary even when graph execution fails. Model attempts count graph invocations, including local fake calls and invalid-output retries. The usage summary’s call and token fields cover Groq. Per-call provider logs show actual Groq and Gemini dispatches, including retries. Compare `llm_responses_with_usage` with `llm_calls` before interpreting token totals, especially after failed requests. Prompt JSON uses compact UTF-8 serialization. No prompt, quote, or reasoning text is logged.
+
+### Optional Langfuse tracing
+
+Set both `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` on the API service to trace product and Learners graphs in mock or live mode. Leave either key unset to disable export. `LANGFUSE_BASE_URL` selects the HTTPS project server and defaults to `https://cloud.langfuse.com`. `LANGFUSE_HOST` is an alias used when `LANGFUSE_BASE_URL` is unset. The API sends batched OTLP/HTTP JSON to Langfuse using its project keys. [Langfuse OpenTelemetry endpoint](https://langfuse.com/integrations/native/opentelemetry)
+
+Each graph execution has a root span and one child span per executed node. Each parallel reaction and debate round has its own span. A resumed execution creates a fresh trace for the nodes it executes. Node spans carry input, output, and total token counts from Groq and Gemini responses that reported usage, including retries. Mock nodes and nodes with no reported usage show zero. The exporter sends only fixed graph and node names, random trace and span IDs, timing, success or error status, and numeric usage. It excludes account emails, user and run IDs, prompts, idea and article text, reports, comment text and author data, and exception details.
+
+The API queues exports in memory and sends them in a background thread. Export errors, a full queue, or process shutdown can drop a trace without affecting simulation results.
+
+### Testing the better offer
+
+A completed run stores an owner-only evidence snapshot with its original per-persona pools and bound sources. The snapshot keeps the oldest applicable research timestamp and uses the existing 24-hour freshness window. Cleanup removes aged snapshots, and owner deletion cascades to the snapshot. The API omits the rerun action for reports without fresh evidence.
+
+The offer endpoint applies the server-saved terms and any revised price, admits through the usual hourly quota, and links the child to the original with `rerun_of`. The child reuses the original names, profiles, and evidence without a new source search. The owner gets side-by-side initial and final buy rates plus the final-turn reasons or bias blockers for personas whose final vote changed. If the original is deleted, the child remains readable and its comparison clears.
+
+### Owner-visible AI usage
+
+A terminal run stores its measured worker time and numeric usage beside the prompt hashes. Groq and Gemini dispatches are grouped by graph step, provider, and model. The counters include actual requests to each model, structured-output retries, transport retries that dispatched, and whether Gemini received a request. Token totals use provider-reported counts, including Gemini thinking tokens when reported. A failed call with missing token metadata still counts as a request. The failure path saves the snapshot available when the run becomes terminal.
+
+Only the owner-scoped run detail returns the usage. The report displays totals, model and step rows, and elapsed time. Mock runs show zero counts and zero time so repeated mock reports stay identical. Historical runs without usage omit the card. The saved data contains counters and model identifiers without model inputs, outputs, or credentials.
 
 ### Q1 measured and reserved tokens
 

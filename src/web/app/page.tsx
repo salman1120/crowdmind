@@ -1,11 +1,13 @@
 "use client";
 
 import { Activity, ArrowRight, CircleAlert, ClipboardList, Clock3, FlaskConical, History, LogOut, PanelsTopLeft, Play, Sparkles, Trash2 } from "lucide-react";
-import { Report, Stepper, type Simulation, steps } from "./run-view";
+import { Report, Stepper, type AIUsage, type LearnerLevel, type LearnerSimulation, type OfferComparison, type Simulation, steps } from "./run-view";
+import { readRunStream, type LiveEvent } from "./run-stream";
 import { LastRunDialog, QuotaCard, shortWait, useRunQuota } from "./run-quota";
 import type { Session } from "@supabase/supabase-js";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { EmailLogin, localDemo, supabase } from "./auth";
+import { ReportShare } from "./report-share";
 import { PendingButton } from "./pending-button";
 import { log } from "./telemetry";
 
@@ -13,7 +15,10 @@ import { FounderEvidenceFields, MAX_CSV_BYTES, readCsv } from "./founder-evidenc
 
 type Idea = { name: string; description: string; price_inr: string; target_customer: string; category?: string };
 type FounderUpload = { file: File; text_column: number; date_column: number | null };
-type Submission = { idea: Idea; upload?: FounderUpload };
+type LearnerLesson = { article: string; level: LearnerLevel };
+type Submission = { idea: Idea; upload?: FounderUpload } | { sourceRunId: string; title: string }
+  | { lesson: LearnerLesson };
+type WorkspaceMode = "product" | "learners";
 
 type SimulationError = {
   code?: string;
@@ -26,7 +31,12 @@ type Run = {
   status: "queued" | "running" | "succeeded" | "failed";
   current_step: string | null;
   progress: number;
-  result: Simulation | null;
+  result: Simulation | LearnerSimulation | null;
+  simulation_kind?: WorkspaceMode;
+  ai_usage?: AIUsage | null;
+  offer_comparison?: OfferComparison | null;
+  can_test_offer?: boolean;
+  share_available?: boolean;
   failure_message: string | null;
   failure_code?: string | null;
   retry_after_seconds?: number | null;
@@ -36,6 +46,7 @@ type RunSummary = {
   id: string;
   idea_name: string;
   status: Run["status"];
+  simulation_kind?: WorkspaceMode;
   created_at: string;
 };
 
@@ -54,6 +65,8 @@ const fieldLabels: Record<string, string> = {
   price_inr: "Price",
   target_customer: "Audience",
   category: "Category",
+  article: "Tutorial or article",
+  level: "Topic level",
 };
 
 type ApiStatus = "checking" | "ok" | "down";
@@ -80,11 +93,13 @@ const apiUrl = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000")
 
 export default function Home() {
   const [status, setStatus] = useState<ApiStatus>("checking");
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>("product");
 
-  const [result, setResult] = useState<Simulation | null>(null);
+  const [result, setResult] = useState<((Simulation | LearnerSimulation) & Pick<Run, "ai_usage" | "offer_comparison" | "can_test_offer" | "share_available">) | null>(null);
   const [error, setError] = useState<SimulationError | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [runId, setRunId] = useState<string | null>(null);
+  const [liveEvents, setLiveEvents] = useState<{ run: string; items: LiveEvent[] } | null>(null);
   const [progress, setProgress] = useState<Pick<Run, "current_step" | "progress"> | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
   const loading = submitting || runId !== null;
@@ -113,6 +128,7 @@ export default function Home() {
   const deletedRun = useRef(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [runTitle, setRunTitle] = useState("");
+  const [reportMode, setReportMode] = useState<WorkspaceMode>("product");
   const [viewingSavedRun, setViewingSavedRun] = useState(false);
   const simulationPending = loading && !viewingSavedRun;
   const simulationLabel = submitting ? "Starting simulation…" : simulationPending
@@ -178,6 +194,7 @@ export default function Home() {
         submission.current = null;
         setSubmitting(false);
         setResult(null);
+        setLiveEvents(null);
         setError(null);
         setRunId(null);
         setProgress(null);
@@ -230,6 +247,7 @@ export default function Home() {
 
         const run: Run = await response.json();
         if (controller.signal.aborted) return;
+        setReportMode(run.simulation_kind ?? "product");
         if (run.current_step && run.current_step !== previousStep) {
           previousStep = run.current_step;
           const knownStep = steps.find((step) => step.id === run.current_step);
@@ -245,7 +263,9 @@ export default function Home() {
           log(run.status === "failed" ? "warn" : "info", "web.simulation", run.status, {
             runId: runId ?? undefined, code: run.status === "failed" ? "RUN_FAILED" : undefined,
           });
-          if (run.result) setResult(run.result);
+          if (run.result) setResult({
+            ...run.result, ai_usage: run.ai_usage, offer_comparison: run.offer_comparison, can_test_offer: run.can_test_offer, share_available: run.share_available,
+          });
           else setError({
             message: run.failure_message ?? (run.status === "succeeded"
               ? "This report is unavailable." : "Simulation failed. Try again."),
@@ -266,12 +286,34 @@ export default function Home() {
       timer = setTimeout(() => { void poll(); }, retryDelay);
     }
 
-    void poll();
+    const currentRun = runId;
+    async function updateRun() {
+      if (!viewingSavedRun) {
+        try {
+          await readRunStream(`${apiUrl}/runs/${currentRun}/events`, accessToken, controller.signal, (event) => {
+            if (controller.signal.aborted) return;
+            if (event.kind === "progress") {
+              setProgress({ current_step: event.step, progress: event.progress });
+            } else {
+              setLiveEvents((previous) => ({
+                run: currentRun,
+                items: previous?.run === currentRun
+                  ? [...previous.items.filter((item) => item.seq !== event.seq), event] : [event],
+              }));
+            }
+          });
+        } catch {
+          // The ordinary polling path handles transport and authorization failures.
+        }
+      }
+      if (!controller.signal.aborted) await poll();
+    }
+    void updateRun();
     return () => {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [runId, accessToken, allowance.refresh]);
+  }, [runId, accessToken, allowance.refresh, viewingSavedRun]);
 
   function submitIdea(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -302,7 +344,26 @@ export default function Home() {
     else void startIdea(submission);
   }
 
-  async function startIdea({ idea, upload }: Submission) {
+  function testOffer() {
+    if (!selectedId || !result?.can_test_offer || !canSubmit || loading || signingOut) return;
+    const offer = { sourceRunId: selectedId, title: runTitle };
+    if (allowance.quota?.remaining === 1) setPendingIdea(offer);
+    else void startIdea(offer);
+  }
+
+  function submitLesson(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (loading || signingOut || !canRun || !canSubmit) return;
+    const data = new FormData(event.currentTarget);
+    const article = String(data.get("article") ?? "").trim();
+    const level = data.get("level");
+    if (!article || (level !== "beginner" && level !== "intermediate" && level !== "advanced")) return;
+    const next: Submission = { lesson: { article, level } };
+    if (allowance.quota?.remaining === 1) setPendingIdea(next);
+    else void startIdea(next);
+  }
+
+  async function startIdea(params: Submission) {
     if (submission.current || loading || signingOut || !canRun || !canSubmit) return;
     const controller = new AbortController();
     submission.current = controller;
@@ -311,25 +372,39 @@ export default function Home() {
     setSubmitting(true);
     setViewingSavedRun(false);
     setSelectedId(null);
-    setRunTitle(idea.name);
+    setReportMode("lesson" in params ? "learners" : "product");
+    setRunTitle("idea" in params ? params.idea.name : "lesson" in params
+      ? `Learners · ${params.lesson.level}` : params.title);
     setProgress(null);
     setReconnecting(false);
     setResult(null);
+    setLiveEvents(null);
     setError(null);
 
     try {
-      const body = upload ? { idea, evidence: {
-        filename: upload.file.name, content: await readCsv(upload.file),
-        text_column: upload.text_column, date_column: upload.date_column,
-      } } : idea;
+      let path: string;
+      let body: object | undefined;
+      if ("sourceRunId" in params) {
+        path = `/runs/${encodeURIComponent(params.sourceRunId)}/test-offer`;
+      } else if ("lesson" in params) {
+        path = "/simulate/learners";
+        body = params.lesson;
+      } else {
+        const { idea, upload } = params;
+        path = upload ? "/simulate/with-evidence" : "/simulate";
+        body = upload ? { idea, evidence: {
+          filename: upload.file.name, content: await readCsv(upload.file),
+          text_column: upload.text_column, date_column: upload.date_column,
+        } } : idea;
+      }
       if (controller.signal.aborted) return;
-      const response = await fetch(`${apiUrl}/simulate${upload ? "/with-evidence" : ""}`, {
+      const response = await fetch(`${apiUrl}${path}`, {
         method: "POST",
         headers: {
-          "Content-Type": "application/json",
+          ...(body ? { "Content-Type": "application/json" } : {}),
           ...(session ? { Authorization: `Bearer ${session.access_token}` } : {}),
         },
-        body: JSON.stringify(body),
+        body: body ? JSON.stringify(body) : undefined,
         signal: requestSignal(15000, controller.signal),
       });
       if (controller.signal.aborted) return;
@@ -404,8 +479,10 @@ export default function Home() {
   function openRun(run: RunSummary) {
     if (loading) return;
     setSelectedId(run.id);
+    setReportMode(run.simulation_kind ?? "product");
     setRunTitle(run.idea_name);
     setResult(null);
+    setLiveEvents(null);
     setError(null);
     setProgress(null);
     setViewingSavedRun(true);
@@ -441,6 +518,7 @@ export default function Home() {
         setRunId(null);
         setRunTitle("");
         setResult(null);
+        setLiveEvents(null);
         setError(null);
         setProgress(null);
         setReconnecting(false);
@@ -509,8 +587,9 @@ export default function Home() {
         <div className="page-heading">
           <div>
             <div className="breadcrumbs"><PanelsTopLeft size={15} /> Workspace <span>/</span> Simulations</div>
-            <h1>Market simulation</h1>
-            <p>Test an idea and price with a simulated customer panel.</p>
+            <h1>{workspaceMode === "product" ? "Market simulation" : "Learner simulation"}</h1>
+            <p>{workspaceMode === "product" ? "Test an idea and price with a simulated customer panel."
+              : "Find what readers understand and where your explanation loses them."}</p>
           </div>
         </div>
         <div className="workspace-grid">
@@ -521,10 +600,18 @@ export default function Home() {
             {canRun && <>
               <section className="card form-card" aria-labelledby="new-run-heading">
                 <div className="section-heading"><span className="icon-tile"><FlaskConical size={19} /></span>
-                  <div><h2 id="new-run-heading">New simulation</h2><p>Define the offer your panel will evaluate.</p></div>
+                  <div><h2 id="new-run-heading">New simulation</h2>
+                    <p>{workspaceMode === "product" ? "Define the offer your panel will evaluate."
+                      : "Choose a topic level and paste your tutorial or article."}</p></div>
+                </div>
+                <div className="workspace-modes" role="group" aria-label="Simulation mode">
+                  <button type="button" className={`button ${workspaceMode === "product" ? "primary" : "secondary"}`}
+                    aria-pressed={workspaceMode === "product"} onClick={() => setWorkspaceMode("product")}>Product</button>
+                  <button type="button" className={`button ${workspaceMode === "learners" ? "primary" : "secondary"}`}
+                    aria-pressed={workspaceMode === "learners"} onClick={() => setWorkspaceMode("learners")}>Learners</button>
                 </div>
                 <QuotaCard {...allowance} />
-                <form key={session?.user.id ?? "demo"} onSubmit={submitIdea} aria-busy={submitting}>
+                <form hidden={workspaceMode !== "product"} key={`product-${session?.user.id ?? "demo"}`} onSubmit={submitIdea} aria-busy={submitting}>
                   <fieldset disabled={loading}>
                     <label>Idea name<input name="name" placeholder="Lunchbox Club" required maxLength={500} /></label>
                     <label>Description<textarea name="description" placeholder="A weekday lunch subscription for office teams"
@@ -538,6 +625,24 @@ export default function Home() {
                     <button className="button primary run-button" type="submit" disabled={!canSubmit || signingOut}
                       data-pending={simulationPending} aria-describedby="run-allowance">
                       <Play size={16} />{simulationLabel}<ArrowRight size={17} />
+                    </button>
+                  </fieldset>
+                </form>
+                <form className="learner-form" hidden={workspaceMode !== "learners"} key={`learners-${session?.user.id ?? "demo"}`}
+                  onSubmit={submitLesson} aria-busy={submitting}>
+                  <fieldset disabled={loading}>
+                    <label>Tutorial or article <span className="muted">(up to 3,000 characters)</span>
+                      <textarea name="article" rows={7} maxLength={3000} required /></label>
+                    <label>Topic level
+                      <select name="level" defaultValue="beginner">
+                        <option value="beginner">Beginner</option>
+                        <option value="intermediate">Intermediate</option>
+                        <option value="advanced">Advanced</option>
+                      </select>
+                    </label>
+                    <button className="button primary run-button" type="submit" disabled={!canSubmit || signingOut}
+                      data-pending={simulationPending} aria-describedby="run-allowance">
+                      <Play size={16} />{simulationPending ? simulationLabel : "Run learner panel"}<ArrowRight size={17} />
                     </button>
                   </fieldset>
                 </form>
@@ -609,7 +714,8 @@ export default function Home() {
               {result && <span className="chip run-succeeded">Complete</span>}
               {error && <span className="chip run-failed">Needs attention</span>}
             </div>
-            <Stepper progress={progress} loading={loading} failed={Boolean(error)} />
+            <Stepper progress={progress} loading={loading} failed={Boolean(error)}
+              learners={(selectedId || loading || result ? reportMode : workspaceMode) === "learners"} />
             {(loading || error) && <div className="run-feedback">
               {loading && <div className="card loading-card" role="status">
                 <p><Clock3 size={17} />{reconnecting ? "Reconnecting to your run…" : submitting
@@ -627,13 +733,26 @@ export default function Home() {
                 </div>
               </div>}
             </div>}
+            {loading && runId && liveEvents?.run === runId && liveEvents.items.length > 0 &&
+              <section className="card timeline" aria-labelledby="live-debate-heading">
+                <div className="report-section-heading"><h3 id="live-debate-heading">Live panel</h3></div>
+                <ol>{liveEvents.items.map((item) => item.kind !== "progress" && <li key={item.seq}>
+                  <div className="chat-message"><div><strong>{item.name}</strong>
+                    <span className="chip">{item.kind === "reaction" ? "Reaction" : `Round ${item.round}`}</span></div>
+                    <p>{item.text}</p></div>
+                </li>)}</ol>
+              </section>}
             {!loading && !error && !result && <div className="card empty-state">
               <div className="empty-icon"><Sparkles size={28} /></div>
               <h3>{canRun ? "Ready when you are" : "Your research workspace"}</h3>
-              <p>{canRun ? "Run a simulation to see purchase intent, customer objections, and an offer you can test."
+              <p>{canRun && workspaceMode === "learners" ? "Run a learner panel to see confusing sentences and a suggested rewrite."
+                : canRun ? "Run a simulation to see purchase intent, customer objections, and an offer you can test."
                 : "Sign in to run a simulation and review your customer panel’s findings here."}</p>
             </div>}
-            {result && <Report result={result} />}
+            {result && <Report result={result} usage={result.ai_usage} comparison={result.offer_comparison}
+              onTestOffer={result.can_test_offer && canSubmit && selectedId && !loading && !signingOut ? testOffer : undefined} />}
+            {result?.share_available && selectedId && <ReportShare key={selectedId} api={apiUrl}
+              runId={selectedId} accessToken={accessToken} />}
           </section>
         </div>
       </main>

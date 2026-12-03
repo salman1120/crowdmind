@@ -24,6 +24,33 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 ## Stage 4 · Implementation
 
+- [x] Verify optional Langfuse tracing for product and Learners runs, including per-node token counts, the payload allowlist, and export failure isolation. All 182 API tests passed with disposable PostgreSQL. Ruff, mypy, web typecheck, and the production build passed. [Tracing configuration](architecture.md#optional-langfuse-tracing)
+- [x] Verify real Langfuse Cloud ingestion from the local mock API. Both synthetic traces had 12 child spans with zero token counts. Observations v2 confirmed exact span IDs and the privacy checks passed. A run with one key unset completed without export.
+- [ ] If tracing is enabled in deployment, verify receipt of a synthetic trace in the configured Langfuse project.
+
+- [x] Verify Learners mode, exact sentence binding, shared allowance, and owner-only reports.
+
+- [x] Verify crash recovery after a committed debate, preserved quota, and terminal checkpoint cleanup.
+
+- [x] Verify the authenticated stream journal, event order, and the canonical final report.
+
+- [x] Verify read-only report sharing, signed expiry, owner revocation, and private evidence filtering.
+
+- [x] Verify the cached public status projection and public-only counters.
+
+- [x] Verify the owner-scoped better-offer rerun, fixed evidence and profiles, quota, linked reports, and snapshot expiry.
+
+- [x] Verify the optional quality judge, unsupported reason flags, and successful reports when judging is unavailable.
+
+- [x] Verify objection clustering, distinct persona attribution, and the exact-match fallback.
+
+- [x] Verify server-side buyer segmentation against initial and bias-adjusted final votes.
+
+- [x] Persist owner-only AI usage by model and step and verify the live, mock, and historical report states.
+
+- [x] Verify pre-admission instruction blocking and identifier redaction for research and founder CSV evidence.
+- [x] Verify versioned prompts against a golden SHA-256 manifest and save the hashes attempted by each run.
+
 - [x] Route existing category and batched reactions calls to the fast model and debate calls to the reasoning model. Reserve a validation retry per live step, meter model usage in Upstash, and keep the Phase B judge and report narrative out of Q1.
 - [x] Initialize the web and API projects and document their commands. Verified the health endpoint and status page in iteration I1.
 - [x] Implement and test the deterministic keyless `POST /simulate` endpoint.
@@ -80,6 +107,8 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 ## Stage 6 · Release and maintenance
 
 - [x] Complete the [repository security review](security-review.md) and add regressions for the high-severity fixes. Deployment controls and blocked test reruns remain tracked in the review.
+- [x] Implement the S08–S11 repository controls and document hosted verification. [Security evidence](../codex/05-testing.md#s08-through-s11-security-checks)
+- [ ] Verify the S08–S11 dashboard settings, first CI audit results, and hosted smoke evidence. [Security release checks](security-operations.md)
 - [ ] Deploy the complete MVP to Vercel and Render on the free tiers by the end of day 5.
 - [x] Resolve the keyboard retry focus finding and verify it in Chrome, Edge, Firefox, and WebKit at desktop and mobile widths. Mobile keyless run captured at 390 px with no horizontal scroll: [workspace](../codex/screenshots/mobile-workspace.png) · [report](../codex/screenshots/mobile-report.png). The [code review](../codex/06-code-review.md) records blockers for the locked web test dependencies and the native Safari rerun.
 - [ ] Complete the remaining code, security, and performance reviews and capture release evidence.

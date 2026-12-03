@@ -3,7 +3,7 @@ import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 import psycopg
@@ -12,7 +12,13 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel
 
 from .founder_evidence import delete_founder_vectors
+from .learner_models import LearnerInput, LearnerResult
+from .model_usage import AIUsage
+from .offer_replay import OfferComparison, SavedOfferEvidence, compare_offers
 from .rate_limit import RUN_LIMIT, RunQuota, UpstashRateLimiter, summarize_quota
+from .report_shares import ShareKey, ShareUnavailable, SharedReport, public_report
+from .run_checkpoint import RecoveryCandidate, RunInputs, RunLeaseBusy
+from .run_events import EventBatch, EventDraft, RunEvent
 from .simulation import IdeaInput, SimulationResult
 from .telemetry import timed_step
 
@@ -41,11 +47,18 @@ class RunSummary(BaseModel):
     idea_name: str
     status: str
     created_at: datetime
+    simulation_kind: Literal["product", "learners"] = "product"
 
 
 class RunDetail(RunSummary):
-    idea: IdeaInput
-    result: SimulationResult | None = None
+    idea: IdeaInput | None = None
+    result: SimulationResult | LearnerResult | None = None
+    prompt_hashes: dict[str, str] | None = None
+    ai_usage: AIUsage | None = None
+    share_available: bool = False
+    can_test_offer: bool = False
+    rerun_of: UUID | None = None
+    offer_comparison: OfferComparison | None = None
     current_step: str | None = None
     progress: int = 0
     failure_code: str | None = None
@@ -84,10 +97,25 @@ class RunStore:
             return bool(require_row(row)["blocked"])
 
     @timed_step("storage.enqueue")
-    def enqueue(self, user_id: UUID, idea: IdeaInput, limiter: UpstashRateLimiter, *, live: bool = False, has_founder_vectors: bool = False) -> UUID:
+    def enqueue(
+        self, user_id: UUID, idea: IdeaInput | LearnerInput, limiter: UpstashRateLimiter, *, live: bool = False,
+        has_founder_vectors: bool = False, rerun_of: UUID | None = None,
+        inputs: RunInputs | None = None,
+    ) -> UUID:
         run_id = uuid4()
+        product = idea if isinstance(idea, IdeaInput) else None
+        if isinstance(idea, LearnerInput):
+            inputs = RunInputs(learner=idea)
         with self.connection(user_id) as conn:
             conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 37))", (str(user_id),))
+            if rerun_of is not None and conn.execute("""
+                SELECT 1 FROM private.runs AS original
+                JOIN private.offer_replays AS replay ON replay.run_id = original.id
+                WHERE original.id = %s AND original.user_id = %s AND original.status = 'succeeded'
+                  AND replay.captured_at > clock_timestamp() - interval '24 hours'
+                FOR KEY SHARE OF original
+                """, (rerun_of, user_id)).fetchone() is None:
+                raise RunNoLongerActive()
             now_ms = require_row(conn.execute(
                 "SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS ms"
             ).fetchone())["ms"]
@@ -103,14 +131,19 @@ class RunStore:
             conn.execute("""
                 INSERT INTO private.runs
                     (id, user_id, idea_name, description, target_customer, price_inr,
-                     category_input, deadline_at, has_founder_vectors)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, clock_timestamp() + interval '85 seconds', %s)
-                """, (run_id, user_id, idea.name, idea.description, idea.target_customer,
-                      idea.price_inr, idea.category or None, has_founder_vectors))
+                     category_input, deadline_at, has_founder_vectors, rerun_of, simulation_kind)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, clock_timestamp() + interval '85 seconds', %s, %s, %s)
+                """, (run_id, user_id, idea.name, product.description if product else None,
+                      product.target_customer if product else None, product.price_inr if product else None,
+                      product.category or None if product else None, has_founder_vectors, rerun_of,
+                      "product" if product else "learners"))
             conn.execute(
                 "INSERT INTO private.admissions (run_id, user_id) VALUES (%s, %s)",
                 (run_id, user_id),
             )
+            conn.execute("""
+                INSERT INTO private.run_jobs (run_id, mode, input) VALUES (%s, %s, %s)
+                """, (run_id, "live" if live else "mock", Jsonb(inputs.model_dump(mode="json") if inputs else {})))
         return run_id
 
     def delete(self, user_id: UUID, run_id: UUID) -> bool:
@@ -155,24 +188,156 @@ class RunStore:
                 """, (user_id,)).fetchone())
         return summarize_quota(window["now_ms"], window["used"], window["oldest_ms"])
 
+    def durable_checkpoints(self) -> bool:
+        return bool(os.getenv("DATABASE_URL"))
+
+    @contextmanager
+    def worker_lease(self, run_id: UUID) -> Iterator[None]:
+        dsn = os.getenv("DATABASE_URL")
+        if not dsn or not self.durable_checkpoints():
+            yield
+            return
+        try:
+            with psycopg.connect(dsn, autocommit=True, connect_timeout=5) as conn:
+                result = conn.execute(
+                    "SELECT pg_try_advisory_lock(hashtextextended(%s, 151))", (str(run_id),)
+                ).fetchone()
+                if not result or not result[0]:
+                    raise RunLeaseBusy()
+                yield
+        except psycopg.Error:
+            raise RunStoreUnavailable() from None
+
+    def startup_recovery(self) -> list[RecoveryCandidate]:
+        dsn = os.getenv("DATABASE_URL")
+        if not dsn:
+            return []
+        try:
+            with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=5) as conn:
+                conn.execute("""
+                    UPDATE private.runs SET status = 'failed', failure_code = 'RUN_INTERRUPTED',
+                        failure_message = 'This run was interrupted and is too old to resume. Start a new run to try again.',
+                        finished_at = clock_timestamp()
+                    WHERE status IN ('queued', 'running') AND created_at <= clock_timestamp() - interval '10 minutes'
+                    """)
+                rows = conn.execute("""
+                    SELECT run.id, run.user_id, job.mode, job.input FROM private.runs AS run
+                    JOIN private.run_jobs AS job ON job.run_id = run.id
+                    WHERE run.status IN ('queued', 'running') AND run.created_at > clock_timestamp() - interval '10 minutes'
+                    ORDER BY run.created_at, run.id
+                    """).fetchall()
+        except psycopg.Error:
+            raise RunStoreUnavailable() from None
+        return [RecoveryCandidate(row["id"], row["user_id"], row["mode"], RunInputs.model_validate(row["input"]))
+                for row in rows]
+
+    def renew_for_recovery(self, user_id: UUID, run_id: UUID) -> float | None:
+        # Only the recovery worker may extend a deadline, after taking the worker lease.
+        dsn = os.getenv("DATABASE_URL")
+        if not dsn:
+            return None
+        try:
+            with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=5) as conn:
+                row = conn.execute("""
+                    UPDATE private.runs
+                    SET deadline_at = least(clock_timestamp() + interval '85 seconds', created_at + interval '10 minutes')
+                    WHERE id = %s AND user_id = %s AND status IN ('queued', 'running')
+                      AND created_at > clock_timestamp() - interval '10 minutes'
+                    RETURNING extract(epoch FROM deadline_at - clock_timestamp()) AS seconds
+                    """, (run_id, user_id)).fetchone()
+        except psycopg.Error:
+            raise RunStoreUnavailable() from None
+        return float(row["seconds"]) if row else None
+
+    def load_checkpoints(self, user_id: UUID, run_id: UUID) -> list[tuple[str, bytes]]:
+        with self.connection(user_id) as conn:
+            rows = conn.execute("""
+                SELECT checkpoint.codec, checkpoint.data FROM private.run_checkpoints AS checkpoint
+                JOIN private.runs AS run ON run.id = checkpoint.run_id
+                WHERE run.id = %s AND run.user_id = %s ORDER BY checkpoint.seq
+                """, (run_id, user_id)).fetchall()
+        return [(row["codec"], row["data"]) for row in rows]
+
+    def save_checkpoint(
+        self, user_id: UUID, run_id: UUID, codec: str, data: bytes, events: list[EventDraft],
+    ) -> None:
+        with self.connection(user_id) as conn:
+            if conn.execute("""
+                SELECT 1 FROM private.runs WHERE id = %s AND user_id = %s AND status IN ('queued', 'running')
+                  AND deadline_at > clock_timestamp() FOR UPDATE
+                """, (run_id, user_id)).fetchone() is None:
+                raise RunNoLongerActive()
+            conn.execute("""
+                INSERT INTO private.run_checkpoints (run_id, codec, data) VALUES (%s, %s, %s)
+                """, (run_id, codec, data))
+            self._insert_events(conn, run_id, events)
+
     def advance(self, user_id: UUID, run_id: UUID, step: str, progress: int) -> bool:
         with self.connection(user_id) as conn:
-            return conn.execute("""
+            updated = conn.execute("""
                 UPDATE private.runs SET status = 'running', current_step = %s,
                     progress = %s, started_at = coalesce(started_at, clock_timestamp())
                 WHERE id = %s AND user_id = %s AND status IN ('queued', 'running')
                     AND deadline_at > clock_timestamp()
                 """, (step, progress, run_id, user_id)).rowcount == 1
+            if updated:
+                self._insert_events(conn, run_id, [
+                    EventDraft(f"progress:{step}:{progress}", "progress", {"step": step, "progress": progress}),
+                ])
+            return updated
+
+    @staticmethod
+    def _insert_events(
+        conn: psycopg.Connection[dict[str, Any]], run_id: UUID, events: list[EventDraft],
+    ) -> None:
+        # The caller holds the parent-row write lock, so sequence numbers are local and stable.
+        for event in events:
+            conn.execute("""
+                INSERT INTO private.run_events (run_id, seq, event_key, kind, payload)
+                SELECT %s, coalesce(max(seq), 0) + 1, %s, %s, %s
+                FROM private.run_events WHERE run_id = %s
+                ON CONFLICT (run_id, event_key) DO NOTHING
+                """, (run_id, event.key, event.kind, Jsonb(event.payload), run_id))
+
+    def append_events(self, user_id: UUID, run_id: UUID, events: list[EventDraft]) -> None:
+        with self.connection(user_id) as conn:
+            if conn.execute("""
+                SELECT 1 FROM private.runs
+                WHERE id = %s AND user_id = %s AND status = 'running' AND deadline_at > clock_timestamp()
+                FOR UPDATE
+                """, (run_id, user_id)).fetchone() is None:
+                raise RunNoLongerActive()
+            self._insert_events(conn, run_id, events)
+
+    def events_since(self, user_id: UUID, run_id: UUID, after: int) -> EventBatch | None:
+        with self.connection(user_id) as conn:
+            self.reconcile(conn, user_id)
+            rows = conn.execute("""
+                SELECT run.status, event.seq, event.kind, event.payload FROM private.runs AS run
+                LEFT JOIN LATERAL (
+                    SELECT seq, kind, payload FROM private.run_events
+                    WHERE run_id = run.id AND seq > %s ORDER BY seq LIMIT 64
+                ) AS event ON true
+                WHERE run.id = %s AND run.user_id = %s ORDER BY event.seq
+                """, (after, run_id, user_id)).fetchall()
+        if not rows:
+            return None
+        return EventBatch(rows[0]["status"], [RunEvent(row["seq"], row["kind"], row["payload"])
+                                             for row in rows if row["seq"] is not None])
 
     @timed_step("storage.finalize")
-    def finish(self, user_id: UUID, run_id: UUID, result: SimulationResult) -> bool:
+    def finish(
+        self, user_id: UUID, run_id: UUID, result: SimulationResult | LearnerResult, *, prompt_hashes: dict[str, str] | None = None,
+        ai_usage: AIUsage | None = None, offer_evidence: SavedOfferEvidence | None = None,
+    ) -> bool:
         with self.connection(user_id) as conn:
             updated = conn.execute("""
                 UPDATE private.runs SET status = 'succeeded', current_step = 'done', progress = 100,
-                    finished_at = clock_timestamp()
+                    finished_at = clock_timestamp(), prompt_hashes = %s, ai_usage = %s
                 WHERE id = %s AND user_id = %s AND status = 'running'
                     AND deadline_at > clock_timestamp()
-                """, (run_id, user_id)).rowcount
+                """, (Jsonb(prompt_hashes) if prompt_hashes is not None else None,
+                      Jsonb(ai_usage.model_dump()) if ai_usage is not None else None, run_id, user_id)).rowcount
             if updated:
                 conn.execute(
                     """
@@ -180,10 +345,17 @@ class RunStore:
                     """,
                     (run_id, Jsonb(result.model_dump(mode="json"))),
                 )
+                if offer_evidence is not None:
+                    conn.execute("""
+                        INSERT INTO private.offer_replays (run_id, captured_at, evidence)
+                        SELECT %s, %s, %s WHERE %s > clock_timestamp() - interval '24 hours'
+                        """, (run_id, offer_evidence.captured_at, Jsonb(offer_evidence.evidence.model_dump(mode="json")),
+                              offer_evidence.captured_at))
         return updated == 1
 
     def fail(
         self, user_id: UUID, run_id: UUID, code: str, message: str, retry_after_seconds: int | None = None,
+        *, prompt_hashes: dict[str, str] | None = None, ai_usage: AIUsage | None = None,
     ) -> None:
         with self.connection(user_id) as conn:
             row = conn.execute("""
@@ -194,11 +366,14 @@ class RunStore:
                         THEN 'The simulation took too long. Please try again.' ELSE %(message)s END,
                     retry_after_seconds = CASE WHEN %(refund)s AND deadline_at <= statement_timestamp()
                         THEN NULL ELSE %(retry_after)s::integer END,
-                    finished_at = clock_timestamp()
+                    finished_at = clock_timestamp(), prompt_hashes = %(prompt_hashes)s, ai_usage = %(ai_usage)s
                 WHERE id = %(run_id)s AND user_id = %(user_id)s AND status IN ('queued', 'running')
                 RETURNING failure_code
                 """, {"refund": code in REFUNDABLE_FAILURES, "code": code, "message": message,
-                      "retry_after": retry_after_seconds, "run_id": run_id, "user_id": user_id}).fetchone()
+                      "retry_after": retry_after_seconds,
+                      "prompt_hashes": Jsonb(prompt_hashes) if prompt_hashes is not None else None,
+                      "ai_usage": Jsonb(ai_usage.model_dump()) if ai_usage is not None else None,
+                      "run_id": run_id, "user_id": user_id}).fetchone()
             if row is not None and row["failure_code"] in REFUNDABLE_FAILURES:
                 conn.execute("DELETE FROM private.admissions WHERE run_id = %s AND user_id = %s",
                              (run_id, user_id))
@@ -206,10 +381,14 @@ class RunStore:
     def reconcile(self, conn: psycopg.Connection[dict[str, Any]], user_id: UUID) -> None:
         conn.execute("""
             UPDATE private.runs SET status = 'failed', failure_code = 'RUN_INTERRUPTED',
-                failure_message = 'The simulation was interrupted. Please try again.',
+                failure_message = CASE WHEN created_at <= clock_timestamp() - interval '10 minutes'
+                    THEN 'This run was interrupted and is too old to resume. Start a new run to try again.'
+                    ELSE 'The simulation was interrupted. Please try again.' END,
                 finished_at = clock_timestamp()
             WHERE user_id = %s AND status IN ('queued', 'running')
                 AND deadline_at <= clock_timestamp()
+                AND (created_at <= clock_timestamp() - interval '10 minutes'
+                     OR NOT EXISTS (SELECT 1 FROM private.run_jobs WHERE run_id = private.runs.id))
             """, (user_id,))
 
     @timed_step("storage.list_runs")
@@ -218,7 +397,7 @@ class RunStore:
             self.reconcile(conn, user_id)
             rows = conn.execute(
                 """
-                SELECT id, idea_name, status, created_at
+                SELECT id, idea_name, status, created_at, simulation_kind
                 FROM private.runs WHERE user_id = %s
                 ORDER BY created_at DESC, id DESC LIMIT %s
                 """,
@@ -226,33 +405,95 @@ class RunStore:
             ).fetchall()
         return [RunSummary.model_validate(row) for row in rows]
 
+    def create_share(self, user_id: UUID, key: ShareKey) -> bool:
+        with self.connection(user_id) as conn:
+            return conn.execute("""
+                INSERT INTO private.report_shares (run_id, nonce, expires_at)
+                SELECT id, %s, to_timestamp(%s) FROM private.runs
+                WHERE id = %s AND user_id = %s AND status = 'succeeded' AND simulation_kind = 'product'
+                ON CONFLICT (run_id) DO UPDATE SET nonce = excluded.nonce, expires_at = excluded.expires_at
+                """, (key.nonce, key.expires_at, key.run_id, user_id)).rowcount == 1
+
+    def revoke_share(self, user_id: UUID, run_id: UUID) -> None:
+        with self.connection(user_id) as conn:
+            conn.execute("""
+                DELETE FROM private.report_shares AS share USING private.runs AS owned
+                WHERE share.run_id = owned.id AND owned.id = %s AND owned.user_id = %s
+                """, (run_id, user_id))
+
+    def read_share(self, key: ShareKey) -> SharedReport | None:
+        dsn = os.getenv("DATABASE_URL")
+        if not dsn:
+            raise ShareUnavailable()
+        try:
+            with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=5) as conn:
+                row = conn.execute("""
+                    SELECT report.payload, run.has_founder_vectors FROM private.report_shares AS share
+                    JOIN private.runs AS run ON run.id = share.run_id AND run.status = 'succeeded' AND run.simulation_kind = 'product'
+                    JOIN private.reports AS report ON report.run_id = run.id
+                    WHERE share.run_id = %s AND share.nonce = %s AND share.expires_at = to_timestamp(%s)
+                      AND share.expires_at > clock_timestamp()
+                    """, (key.run_id, key.nonce, key.expires_at)).fetchone()
+        except psycopg.Error:
+            raise ShareUnavailable() from None
+        if row is None:
+            return None
+        return public_report(SimulationResult.model_validate(row["payload"]), founder_run=row["has_founder_vectors"])
+
+    def get_offer_evidence(self, user_id: UUID, run_id: UUID) -> SavedOfferEvidence | None:
+        with self.connection(user_id) as conn:
+            row = conn.execute("""
+                SELECT replay.captured_at, replay.evidence FROM private.offer_replays AS replay
+                JOIN private.runs AS original ON original.id = replay.run_id
+                WHERE original.id = %s AND original.user_id = %s AND original.status = 'succeeded'
+                  AND replay.captured_at > clock_timestamp() - interval '24 hours'
+                """, (run_id, user_id)).fetchone()
+        return SavedOfferEvidence.model_validate(row) if row is not None else None
+
     @timed_step("storage.get_run")
     def get(self, user_id: UUID, run_id: UUID) -> RunDetail | None:
         with self.connection(user_id) as conn:
             self.reconcile(conn, user_id)
             row = conn.execute(
                 """
-                SELECT r.id, r.idea_name, r.status, r.created_at,
+                SELECT r.id, r.idea_name, r.status, r.created_at, r.simulation_kind,
                        r.description, r.target_customer, r.price_inr, r.category_input,
-                       r.current_step, r.progress, r.failure_code, r.failure_message, r.retry_after_seconds, p.payload
+                       r.current_step, r.progress, r.failure_code, r.failure_message, r.retry_after_seconds,
+                       r.prompt_hashes, r.ai_usage, r.rerun_of, p.payload, original_report.payload AS original_payload,
+                       EXISTS (SELECT 1 FROM private.offer_replays AS replay WHERE replay.run_id = r.id
+                         AND replay.captured_at > clock_timestamp() - interval '24 hours') AS can_test_offer
                 FROM private.runs AS r LEFT JOIN private.reports AS p ON p.run_id = r.id
+                LEFT JOIN private.runs AS original ON original.id = r.rerun_of AND original.user_id = r.user_id
+                LEFT JOIN private.reports AS original_report ON original_report.run_id = original.id
                 WHERE r.id = %s AND r.user_id = %s
                 """,
                 (run_id, user_id),
             ).fetchone()
         if row is None:
             return None
-        idea = IdeaInput(
-            name=row["idea_name"], description=row["description"],
-            target_customer=row["target_customer"], price_inr=str(row["price_inr"]),
-            category=row["category_input"],
-        )
+        idea = None
+        result: SimulationResult | LearnerResult | None = None
+        comparison = None
+        if row["simulation_kind"] == "product":
+            # Historical rows were validated by the admission rules in force at the time.
+            idea = IdeaInput.model_construct(
+                name=row["idea_name"], description=row["description"], target_customer=row["target_customer"],
+                price_inr=str(row["price_inr"]), category=row["category_input"],
+            )
+            if row["payload"] is not None:
+                result = SimulationResult.model_validate(row["payload"])
+                if row["original_payload"] is not None:
+                    comparison = compare_offers(SimulationResult.model_validate(row["original_payload"]), result)
+        elif row["payload"] is not None:
+            result = LearnerResult.model_validate(row["payload"])
         return RunDetail(**RunSummary.model_validate(row).model_dump(),
-                         idea=idea,
+                         idea=idea, prompt_hashes=row["prompt_hashes"], ai_usage=row["ai_usage"],
                          current_step=row["current_step"], progress=row["progress"],
                          failure_code=row["failure_code"], failure_message=row["failure_message"],
                          retry_after_seconds=row["retry_after_seconds"],
-                         result=SimulationResult.model_validate(row["payload"]) if row["payload"] else None)
+                         rerun_of=row["rerun_of"], can_test_offer=row["can_test_offer"],
+                         offer_comparison=comparison,
+                         result=result)
 
 
 def get_store() -> RunStore:

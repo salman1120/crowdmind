@@ -1,6 +1,8 @@
+import logging
 import os
 from functools import lru_cache
-from typing import Annotated
+from time import monotonic
+from typing import Annotated, Any
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -11,10 +13,11 @@ from jwt import PyJWKClient
 from jwt.exceptions import PyJWKClientConnectionError, PyJWTError
 
 from .runs import RunStore, get_store
-from .telemetry import timed_step
+from .telemetry import event, timed_step
 
 bearer = HTTPBearer(auto_error=False)
 ALGORITHMS = ("ES256", "RS256")
+JWKS_REFRESH_SECONDS = 30
 
 
 class AuthFailure(Exception):
@@ -24,9 +27,30 @@ class AuthFailure(Exception):
         self.message = message
 
 
+class ThrottledJWKS(PyJWKClient):
+    """Extend PyJWT's refresh cooldown to upstream failures."""
+
+    def __init__(self, uri: str) -> None:
+        super().__init__(uri, timeout=5, cooldown_duration=JWKS_REFRESH_SECONDS)
+        self._retry_at = 0.0
+
+    def fetch_data(self) -> Any:
+        # PyJWT serializes signing-key lookups and caches successful fetches.
+        if monotonic() < self._retry_at:
+            raise PyJWKClientConnectionError("Signing keys temporarily unavailable.")
+        try:
+            keys = super().fetch_data()
+        except (PyJWTError, ValueError):
+            self._retry_at = monotonic() + JWKS_REFRESH_SECONDS
+            event(logging.WARNING, "auth.jwks_refresh", "failed")
+            raise PyJWKClientConnectionError("Signing keys temporarily unavailable.") from None
+        event(logging.INFO, "auth.jwks_refresh", "succeeded")
+        return keys
+
+
 @lru_cache(maxsize=4)
 def jwks_client(issuer: str) -> PyJWKClient:
-    return PyJWKClient(f"{issuer}/.well-known/jwks.json", timeout=5)
+    return ThrottledJWKS(f"{issuer}/.well-known/jwks.json")
 
 
 def supabase_issuer() -> str:

@@ -58,6 +58,10 @@ def test_retention_batches_and_skips_overlapping_cycle(
                 INSERT INTO private.reports (run_id, payload, created_at)
                 VALUES (%s, %s, now() - %s * interval '31 days')
                 """, (run_id, Jsonb(report), age))
+            conn.execute("""
+                INSERT INTO private.offer_replays (run_id, captured_at, evidence)
+                VALUES (%s, now() - %s * interval '25 hours', '{}')
+                """, (run_id, age))
 
     requests: list[object] = []
     started, release = Event(), Event()
@@ -87,6 +91,7 @@ def test_retention_batches_and_skips_overlapping_cycle(
     assert after["key"] == "created_at"
     assert abs(after["range"]["lt"] - (int(time()) - 86400)) < 10
     assert "reports_redacted=2" in caplog.text
+    assert "qdrant_delete_completed=1" in caplog.text
     assert "old synthetic quote" not in caplog.text
 
     with psycopg.connect(dsn) as conn:
@@ -95,6 +100,9 @@ def test_retention_batches_and_skips_overlapping_cycle(
         ).fetchall() == [(ids[-1],)]
         assert conn.execute(
             "SELECT run_id FROM private.admissions WHERE run_id = ANY(%s)", (ids,),
+        ).fetchall() == [(ids[-1],)]
+        assert conn.execute(
+            "SELECT run_id FROM private.offer_replays WHERE run_id = ANY(%s)", (ids,),
         ).fetchall() == [(ids[-1],)]
         rows = dict(conn.execute(
             "SELECT run_id, payload FROM private.reports WHERE run_id = ANY(%s)", (ids,),
@@ -106,6 +114,16 @@ def test_retention_batches_and_skips_overlapping_cycle(
 
     cleanup.cleanup_once()
     assert "reports_redacted=0" in caplog.text
+
+
+def test_missing_vector_collection_has_no_completed_delete(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(cleanup, "qdrant_settings", lambda: ("https://qdrant.example", "fake"))
+
+    def missing(*_args: object, **_kwargs: object) -> dict:
+        raise cleanup.ProviderHttpError(404, "Collection not found")
+
+    monkeypatch.setattr(cleanup, "request_json", missing)
+    assert not cleanup.cleanup_vectors(1, 2)
 
 
 def test_cleanup_defaults_to_live_only(monkeypatch: pytest.MonkeyPatch) -> None:

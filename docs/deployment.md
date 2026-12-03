@@ -2,6 +2,8 @@
 
 Deploy the preview on Vercel Hobby and a single Render Free web service. Keep provider accounts on their free plans and confirm applicable usage, spending controls, and eligibility before enabling live traffic. Record the release SHA, GitHub Actions run, deployment URLs and smoke results in the [deployment evidence](../codex/07-deployment.md).
 
+Complete the [security release checks](security-operations.md) for OTP, ingress, hosted retention, browser and database hardening, and alerts.
+
 ## GitHub and the release gate
 
 1. Open a bootstrap PR that runs [CI](../.github/workflows/ci.yml). After GitHub has seen both check names, create a branch protection rule or ruleset for `main`. Require a pull request, require the **API checks** and **Web checks** statuses from GitHub Actions, and require the branch to be up to date before merging. Keep force pushes, deletion, and bypasses disabled where available. If the repository's plan does not support protection, enforce the same gate with a release owner and record the plan limitation. [GitHub protected branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches)
@@ -29,9 +31,10 @@ Render's `PYTHON_VERSION` variable takes a full released version. Pin a current 
 | --- | --- |
 | `APP_ENV`, `FRONTEND_ORIGIN` | Use `production` and the exact HTTPS Vercel production origin, without a path or trailing slash. |
 | `AI_MODE` | Start with `mock`. Enable `live` only after the planned provider and data-use checks pass. |
+| `REPORT_SHARE_SECRET` | Optional server-only random HMAC secret of at least 32 bytes. Set to enable seven-day report shares. Rotating the secret invalidates existing links. |
 | `CLEANUP_ENABLED` | Defaults to enabled in live mode and off in mock mode. Set `true` to opt in from mock or `false` to disable. |
 | `CLEANUP_INTERVAL_SECONDS` | Positive integer in seconds between cleanup cycles, default `900`. The first cycle starts during application startup. |
-| `SUPABASE_URL`, `DATABASE_URL` | Supabase base URL and a server-only TLS database connection usable for migrations and application transactions. Use direct or session-mode connectivity. The internal cleanup uses the server database role, which must have access to the private retention tables under RLS. |
+| `SUPABASE_URL`, `DATABASE_URL` | Supabase base URL and a server-only database connection usable for migrations and application transactions. Use direct or session-mode connectivity with `sslmode=verify-full` and the project CA. Configure this before deploying the startup guard. The internal cleanup uses the server database role, which must have access to the private retention tables under RLS. |
 | `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | REST endpoint and secret for run admission, Groq model token budgets, the delete throttle, and category cache metadata. Hosted mock admission still uses the configured limiter. |
 | `GROQ_API_KEY` | Server-side Groq key for live inference. |
 | `GROQ_FAST_MODEL`, `GROQ_REASONING_MODEL` | Category and batched persona reactions default to `openai/gpt-oss-20b`. Debate rounds default to `openai/gpt-oss-120b`. Use the GPT-OSS 20B or 120B IDs for the Q1 tokenizer and published-limit presets. `GROQ_MODEL` is a legacy fast-model fallback. |
@@ -45,6 +48,7 @@ Render's `PYTHON_VERSION` variable takes a full released version. Pin a current 
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | Live Workers AI embeddings configuration. |
 | `QDRANT_URL`, `QDRANT_API_KEY`, `QDRANT_COLLECTION` | Live vector search endpoint, secret, and optional collection override. |
 | `LOG_LEVEL`, `LOG_FILE` | Use `INFO` for hosted logs. Set `LOG_FILE` to empty to use stdout only. |
+| `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | Optional server-side tracing. Set both keys to export graph timing and token counts. Set the base URL for a different HTTPS region or instance. See [trace configuration and privacy](architecture.md#optional-langfuse-tracing). |
 
 Hacker News and App Store research use public endpoints and need no environment variables. Supply other provider values through their dashboards. Use the Supabase email OTP template and configure its SMTP sender separately. The authenticated hosted mock still requires database, auth, and rate-limit setup. The [keyless loopback launcher](../README.md#local-keyless-mock) is for local testing.
 
@@ -60,6 +64,12 @@ Use Vercel Hobby, the Next.js preset, Node.js 24 and `src/web` as the project ro
 | `NEXT_PUBLIC_LOG_LEVEL` | Optional browser log level. |
 
 Public values are built into the web bundle. Rebuild after changing them.
+
+The public web `/status` page calls the API without credentials. Render supplies the public build version through `RENDER_GIT_COMMIT`. Missing Postgres or Upstash telemetry appears as unavailable.
+
+The authenticated run stream uses Server-Sent Events with a 15-second heartbeat. Keep proxy buffering off for the stream and verify that a dropped stream falls back to polling.
+
+Recovery runs after the database migrations. Keep one Render API process and use the configured server role over a direct or session-mode Postgres connection for advisory leases and recovery writes. Check that a restart after a committed debate resumes under the same run ID and that interrupted runs older than 10 minutes fail. Terminal writes or retention clear the checkpoint and saved inputs.
 
 ## Health checks and smoke tests
 

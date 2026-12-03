@@ -5,6 +5,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
+from pydantic_core import PydanticCustomError
+
 from .demographics import PersonaProfile
 from .input_policy import contains_instruction_override
 
@@ -29,7 +31,9 @@ class IdeaInput(BaseModel):
     @classmethod
     def reject_instruction_overrides(cls, value: str | None) -> str | None:
         if value is not None and contains_instruction_override(value):
-            raise ValueError("Describe the product or customer without model instructions")
+            raise PydanticCustomError(
+                "instruction_override", "Remove instructions to the AI, requests for secrets, or encoded text."
+            )
         return value
 
     @field_validator("price_inr")
@@ -188,9 +192,78 @@ class VoteTally(BaseModel):
     buy_percent: int
 
 
+class SegmentTally(BaseModel):
+    label: str
+    total: int
+    before: VoteTally
+    after: VoteTally
+
+
+class Segmentation(BaseModel):
+    city_tier: list[SegmentTally]
+    income_band: list[SegmentTally]
+    age_band: list[SegmentTally]
+
+
+def segment_votes(customers: list[Customer], final_votes: list[Decision]) -> Segmentation | None:
+    groups: dict[str, dict[str, list[tuple[Decision, Decision]]]] = {
+        "city_tier": defaultdict(list), "income_band": defaultdict(list), "age_band": defaultdict(list),
+    }
+    for customer, final_vote in zip(customers, final_votes, strict=True):
+        profile = customer.profile
+        if profile is None:
+            continue
+        labels = {
+            "city_tier": profile.city_tier,
+            "income_band": f"₹{profile.income_min_inr:,}–₹{profile.income_max_inr:,}/month",
+            "age_band": profile.age_band,
+        }
+        for field, label in labels.items():
+            groups[field][label].append((customer.decision, final_vote))
+    if not groups["city_tier"]:
+        return None
+
+    def tally(votes: list[tuple[Decision, Decision]], position: int) -> VoteTally:
+        buyers = sum(vote[position] == "BUY" for vote in votes)
+        return VoteTally(buy_count=buyers, buy_percent=round(100 * buyers / len(votes)))
+
+    return Segmentation(**{
+        field: [SegmentTally(label=label, total=len(votes), before=tally(votes, 0), after=tally(votes, 1))
+                for label, votes in labels.items()]
+        for field, labels in groups.items()
+    })
+
+
 class Objection(BaseModel):
     label: str
     count: int
+    persona_ids: list[int] = Field(default_factory=list)
+
+
+class ObjectionNames(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    names: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=48)]] = Field(max_length=5)
+
+
+class QualityScore(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    score: int = Field(ge=1, le=5)
+    note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=140)]
+
+
+class QualityCheck(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    reason_support: QualityScore
+    objection_alignment: QualityScore
+    offer_fit: QualityScore
+    unsupported_persona_ids: list[Annotated[int, Field(ge=1, le=5)]] = Field(max_length=5)
+
+    @field_validator("unsupported_persona_ids")
+    @classmethod
+    def unique_ids(cls, ids: list[int]) -> list[int]:
+        if len(ids) != len(set(ids)):
+            raise ValueError("Expected unique persona IDs")
+        return sorted(ids)
 
 
 class PanelReport(BaseModel):
@@ -202,6 +275,8 @@ class PanelReport(BaseModel):
     debate: list[DebateRound]
     stop_reason: Literal["stable_votes", "round_cap"]
     bias_flags: list[BiasFlag] | None = None
+    segmentation: Segmentation | None = None
+    quality_check: QualityCheck | None = None
 
 
 class SimulationResult(BaseModel):
@@ -236,7 +311,7 @@ def build_result(
                 labels.setdefault(key, label)
                 raised_by[key].add(turn.persona_id)
     objections = [
-        Objection(label=labels[key], count=len(raised_by[key]))
+        Objection(label=labels[key], count=len(raised_by[key]), persona_ids=sorted(raised_by[key]))
         for key in sorted(raised_by, key=lambda key: (-len(raised_by[key]), key))
     ]
     stable = rounds[-2].vote_vector == final.vote_vector
@@ -249,6 +324,7 @@ def build_result(
         debate=rounds,
         stop_reason="stable_votes" if stable else "round_cap",
         bias_flags=bias_flags,
+        segmentation=segment_votes(customers, final_votes),
     )
     return SimulationResult(
         customers=[

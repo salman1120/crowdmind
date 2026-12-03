@@ -16,15 +16,18 @@ from langchain_groq import ChatGroq
 
 from .groq_budget import GroqBudget, ModelCapacityError, Reservation
 from .model_providers import GroqProvider, LiveProvider, Messages, Model, StructuredProvider, sampling_temperature
+from .model_usage import current_usage
 from .rate_limit import RateLimitUnavailable
 from .telemetry import event, model_call_context
 
 FAST_MODEL = "openai/gpt-oss-20b"
 REASONING_MODEL = "openai/gpt-oss-120b"
 # (maximum prompt + completion, maximum completion including reasoning)
-STEP_LIMITS = {"category": (600, 160), "personas": (2200, 750), "personas_sample": (2200, 750),
+STEP_LIMITS = {"learner_personas": (3500, 600), "learner_debate_1": (3600, 700),
+               "learner_debate_2": (3600, 700), "category": (600, 160), "personas": (2200, 750), "personas_sample": (2200, 750),
                "persona_vote_2": (1550, 550), "persona_vote_3": (1550, 550), "bias_recheck": (1500, 350),
-               "debate_round_1": (1500, 640), "debate_round_2": (1750, 640), "debate_round_3": (1750, 640)}
+               "objection_names": (850, 180), "quality_judge": (1900, 420), "debate_round_1": (1500, 640), "debate_round_2": (1750, 640), "debate_round_3": (1750, 640)}
+SINGLE_RESERVATION_STEPS = {"objection_names", "quality_judge", "learner_personas", "learner_debate_1", "learner_debate_2"}
 PROVIDER_FRAMING_ALLOWANCE = 80
 
 
@@ -67,7 +70,9 @@ class MeteredGroqClient:
             reservation = step.budget.claim_validation(held, total)
             del step.held[self.model]
         else:
-            reservation = step.budget.reserve(self.model, total, validation=not step.validation and held is None)
+            reservation = step.budget.reserve(
+                self.model, total, validation=step.name not in SINGLE_RESERVATION_STEPS and not step.validation and held is None,
+            )
             if reservation.validation is not None:
                 step.held[self.model] = reservation
         if monotonic() >= step.deadline:
@@ -79,6 +84,9 @@ class MeteredGroqClient:
         response_headers = None
         usage = None
         started = monotonic()
+        collector = current_usage.get()
+        if collector is not None:
+            collector.dispatch(step.name, "groq", self.model)
         try:
             if hasattr(self.client, "with_raw_response"):
                 raw = self.client.with_raw_response.create(**kwargs)
@@ -102,6 +110,9 @@ class MeteredGroqClient:
                     if type(value) is int and value >= 0:
                         numeric[key] = value
                 actual = numeric.get("total_tokens")
+            if collector is not None:
+                collector.tokens(step.name, "groq", self.model, numeric.get("prompt_tokens"),
+                                 numeric.get("completion_tokens"))
             event(logging.INFO, step.name, "model_usage" if numeric else "model_usage_unavailable",
                   started=started, provider="groq", model=self.model,
                   metrics={"reserved_tokens": total, "max_completion_tokens": completion, **numeric})
@@ -138,6 +149,10 @@ class GroqRouting:
             _step.reset(token)
             for pending in scope.held.values():
                 self.budget.release_validation(pending)
+
+    def optional(self, schema: type[Model], model_name: str) -> Runnable[Messages, Model] | None:
+        provider = next((item for item in (self.fast, self.reasoning) if item.model.model_name == model_name), None)
+        return provider.structured(schema) if provider is not None else None
 
     def structured(self, schema: type[Model], *, reasoning: bool = False) -> Runnable[Messages, Model]:
         primary, other = (self.reasoning, self.fast) if reasoning else (self.fast, self.reasoning)

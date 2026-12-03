@@ -145,6 +145,12 @@ def test_only_owner_can_read_or_delete_run(
     assert client.get("/runs", headers=owner).json()["items"][0]["id"] == run_id
     finished = wait_for_run(client, run_id, owner)
     assert finished["current_step"] == "done"
+    assert {"PERSONAS_V1", "PERSONA_REANSWER_V1", "DEBATE_V1"} <= finished["prompt_hashes"].keys()
+    assert "CATEGORY_V1" not in finished["prompt_hashes"]
+    assert finished["ai_usage"] == {
+        "mode": "mock", "duration_ms": 0, "input_tokens": 0, "output_tokens": 0, "model_calls": 0,
+        "calls_with_usage": 0, "validation_retries": 0, "transport_retries": 0, "gemini_used": False, "steps": [],
+    }
     assert finished["result"]["buyPercent"] == 20 * sum(
         person["profile"]["budget_inr"] >= 1799 for person in finished["result"]["customers"]
     )
@@ -303,7 +309,8 @@ def test_live_provider_failure_quota(
             )
             raise APIStatusError("Synthetic provider detail", response=response, body=None)
         content = '{"phrase":""}' if failure == "MODEL_OUTPUT_INVALID" else next(expected_output)
-        return {"choices": [{"message": {"role": "assistant", "content": content}, "finish_reason": "stop"}]}
+        return {"choices": [{"message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 91, "completion_tokens": 20, "total_tokens": 111}}
 
     monkeypatch.setenv("AI_MODE", "live")
     monkeypatch.setenv("GROQ_API_KEY", "test")
@@ -333,6 +340,16 @@ def test_live_provider_failure_quota(
         assert run["failure_message"] == "The AI model is busy right now. Please try again in about a minute."
     assert delays == waits
     assert calls == (2 if not errors else len(errors) + (6 if failure is None else 0))
+    usage = run["ai_usage"]
+    assert usage["mode"] == "live" and usage["duration_ms"] >= 0
+    assert usage["model_calls"] == calls and usage["calls_with_usage"] == calls - len(errors)
+    assert (usage["input_tokens"], usage["output_tokens"]) == (91 * (calls - len(errors)), 20 * (calls - len(errors)))
+    assert usage["validation_retries"] == int(failure == "MODEL_OUTPUT_INVALID")
+    assert usage["transport_retries"] == len(waits)
+    assert not usage["gemini_used"]
+    assert all(row["provider"] == "groq" and row["model"] == groq_routing.FAST_MODEL for row in usage["steps"])
+    assert usage["steps"][0]["step"] == "category"
+    assert sum(row["input_tokens"] for row in usage["steps"]) == usage["input_tokens"]
     refund = failure in {"MODEL_BUSY", "PROVIDER_UNAVAILABLE"}
     assert client.get("/runs/quota", headers=headers).json()["remaining"] == before - int(not refund)
 
@@ -384,7 +401,8 @@ def test_expired_run_rejects_late_progress_and_result(
 
     with psycopg.connect(os.environ["CROWDMIND_TEST_DATABASE_URL"]) as conn:
         conn.execute(
-            "UPDATE private.runs SET deadline_at = clock_timestamp() - interval '1 second' WHERE id = %s",
+            """UPDATE private.runs SET deadline_at = clock_timestamp() - interval '1 second',
+                created_at = clock_timestamp() - interval '11 minutes' WHERE id = %s""",
             (run_id,),
         )
 

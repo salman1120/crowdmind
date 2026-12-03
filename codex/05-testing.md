@@ -149,6 +149,22 @@ On 3 Dec 2026, Crowd Mind correctly classified 17 of 30 historical launches (56.
 
 On 3 Dec 2026, all 131 API tests passed with disposable PostgreSQL. The tests covered category selection, failed calls within the shared four-call budget, warm cache reuse, the fixed mock plan, and both optional adapters with local data or fake HTTP. Ruff, mypy, and the web typecheck and build passed. Component rendering verified Play Store and offline dataset labels. The browser smoke test remains pending after the automated permission review timed out on launching local servers. [Research configuration](../docs/deployment.md#render-api)
 
+## Prompt integrity, input guardrails, and AI usage
+
+On 3 Dec 2026, the API suite passed all 151 tests with disposable PostgreSQL. It checked the prompt manifest and retry hashes, both submission paths and quota behavior, shared evidence redaction, provider usage and retries, and owner-only access. Ruff, mypy, web typecheck, and the production web build passed. Static component rendering verified the live, mock, and legacy card states. Vitest remained blocked by the locked `ws@8.23.1` download.
+
+## Report segmentation, clustering, quality, and offer reruns
+
+On 3 Dec 2026, all 158 API tests passed with disposable PostgreSQL. Fake-provider tests covered final-vote segmentation, semantic grouping and the exact-label fallback, the optional judge, and a quota-consuming offer rerun. The rerun checks compared profiles and evidence, denied a second owner, and checked expiry and deletion. Web typecheck and build passed. Static report rendering checked the new sections. Vitest installation remained blocked on the locked `ws@8.23.1` download.
+
+## Platform status, sharing, streaming, and recovery
+
+On 3 Dec 2026, all 164 API tests passed with disposable PostgreSQL. Coverage includes the anonymous status schema, signed share lifecycle, owner-only event stream, and a restart from a saved debate. The recovered run kept the same canonical report and consumed no additional quota. Ruff, mypy, web typecheck, and the production web build passed. Static rendering and a fragmented-stream check verified web behavior locally. Vitest remained blocked on the locked `ws@8.23.1` download.
+
+## Learners mode
+
+On 3 Dec 2026, all 169 API tests passed with disposable PostgreSQL. Coverage includes deterministic Learners runs, exact sentence references and validation retries, the shared allowance with product runs, owner history and streaming, and checkpoint restoration. A keyless Chromium smoke test at 375 px verified mode switching, draft preservation, comprehension and rewrite rendering, the exact source sentence, one consumed slot, and page width. Ruff, mypy, web typecheck, and production build passed. Vitest installation remained blocked on `ws@8.23.1`.
+
 ## Web tests
 
 The existing browser smoke tests cover the successful keyless simulation, report rendering, and the last-run confirmation and cooldown. Before this change, the web app had no Vitest suite or instrumented coverage baseline.
@@ -211,3 +227,16 @@ The work Mac's npm mirror blocked the local Vitest rerun, and the local Python 3
 - An in-flight simulation POST can still apply its result after the active account changes. The account-switch tests cover history and poll responses.
 - Other untested branches include history retry, health failures, the optional Turnstile script-load path, live and partial report rendering, and telemetry filtering.
 - End-to-end keyless determinism remains a separate Stage 5 checklist item.
+
+### S08 through S11 security checks
+
+Verified locally on 2026-12-03. Ruff, mypy, the web app TypeScript check and the Next.js production build passed. All 179 API tests passed on Python 3.13 with disposable PostgreSQL and fake provider responses. GitHub CI uses Python 3.12.
+
+| Row | Verification |
+| --- | --- |
+| S08 | `test_jwks_network_errors_are_throttled_and_retried` verifies one upstream attempt during the 30-second outage cooldown, recovery after the cooldown, reuse of cached keys, and safe log text. [Auth regressions](../tests/api/test_security_controls.py) |
+| S09 | Disposable PostgreSQL and fake Qdrant cover age filtering, owner delete and cross-account isolation, report quote removal, and an overlapping cycle skipping the lock. A missing Qdrant collection records no completed delete. [Retention tests](../tests/api/test_cleanup.py) · [Founder evidence tests](../tests/api/test_founder_evidence.py) |
+| S10 | CORS and migration checks reject unsafe production settings. Chromium, Firefox, and WebKit verified fresh production CSP nonces, framing and referrer headers, Next.js hydration, a stubbed Turnstile script, and client navigation. [API regressions](../tests/api/test_security_controls.py) · [Browser check](../tests/web/automation/security-headers.cjs) |
+| S11 | The resolved Python environment had no known vulnerabilities after updating pytest to 9.0.3 and installing the already-pinned dotenv 1.2.2. npm audit reported zero for browser automation, while the application and Vitest lockfile advisory requests got HTTP 429 from the work feed. Vitest and its typecheck remain unverified locally because the feed returned 404 for `ws@8.23.1`. [CI steps](../.github/workflows/ci.yml) |
+
+Hosted checks, the first GitHub audit run, and alert delivery remain open. [Security release checks](../docs/security-operations.md)
