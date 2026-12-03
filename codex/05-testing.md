@@ -101,6 +101,50 @@ The labels identify relevant parent reviews in 52 synthetic reviews across three
 
 An initial 0.5 reranker cutoff yielded 3/50. After calibrating a lower cutoff on separate synthetic examples, reranking bare excerpts yielded 27/50. Examining candidate rankings on these ten queries led to prefixing passages with their category for the reranker. The benchmark measures that revision on the same fixture, so it does not estimate precision on unseen YouTube comments. Reproduce it with `python -m scripts.evaluate_research` using the configured Cloudflare credentials.
 
+## Live research source smoke test
+
+On 3 Dec 2026, all six adapters returned usable evidence from their live APIs. Each probe used a category suited to that source. Counts are after the shared text redaction and deduplication step.
+
+| Source | Category | Usable results |
+| --- | --- | ---: |
+| YouTube | Tiffin and home food delivery | 43 |
+| Hacker News | Code editor | 40 |
+| App Store | Fitness workout | 7 |
+| Stack Exchange | Python code editors | 5 |
+| Bluesky | Fitness app | 3 |
+| Mastodon | Fitness | 2 |
+
+The local Bluesky configuration used `BLUESKY_PASSWORD`. Renaming it to `BLUESKY_APP_PASSWORD` enabled authenticated post search. The credential value stayed in the local environment file.
+
+One live simulation for a synthetic office lunch idea then completed in **15.04 seconds** with five personas, two debate rounds, and a saved report. It used live source APIs, Cloudflare embeddings and reranking, Qdrant, Upstash, and Groq with disposable local PostgreSQL. The indexed batch included five sources, and the report cited three YouTube excerpts and two App Store excerpts. Stack Exchange returned evidence in its separate developer-tools probe. The smoke run's Qdrant vectors were removed and counted at zero afterward. This verified the local API workflow. The hosted sign-in and browser flow were outside the smoke run.
+
+## Persona profiles and founder CSV
+
+On 3 Dec 2026, the API suite checked deterministic profiles, CSV rejection before admission, contact redaction, scoped vector retrieval, and owner deletion. The deletion test also simulated a Qdrant outage and verified that the run could still be deleted on retry.
+
+A live smoke run with six invented CSV rows completed in 18.47 seconds with five personas and three debate rounds. One citation came from the CSV. Qdrant counted six private vectors under the owner and run IDs, zero under a different owner, and zero after owner deletion. The shared category cache contained only public sources. Local report rendering verified the profile, the “Your data” badge, and the absence of an external link.
+
+## Persona vote calibration
+
+On 3 Dec 2026, the benchmark ran each of five fixed ideas once per variant against live Groq inference, with five personas per run. Each persona’s vote moves the tally by 20 percentage points. Each pair used the same synthetic excerpts and demographic seed. The baseline used one initial answer and the existing debate. The calibrated run used the sampled offer budget, three initial answers at temperature 0.2, and a final bias recheck when the debate tally exceeded 70%. Both used the same configured GPT-OSS model pair and routing. The benchmark fixes retrieval to isolate voting changes. [Fixed ideas and replay script](../scripts/evaluate_persona_calibration.py)
+
+| Fixed idea | Initial baseline | Initial calibrated | Final baseline | Final calibrated | BUY votes reversed on recheck |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Weekday lunch subscription | 40% | 20% | 40% | 80% | 0 |
+| Ten-minute workout app | 80% | 100% | 100% | 100% | 0 |
+| Weekend Excel short course | 60% | 0% | 80% | 0% | Not triggered |
+| Simple budgeting app | 60% | 100% | 80% | 80% | 1 |
+| Fragrance-free sunscreen | 80% | 40% | 80% | 40% | Not triggered |
+| **Mean** | **64%** | **52%** | **76%** | **60%** | |
+
+The weekday lunch baseline stayed at two BUY votes (40%) from initial tally to final report. The calibrated majority started with one BUY (20%), then the debate raised the tally to four BUYs (80%), a net gain of three votes. The skeptical recheck ran at 80% and reversed zero votes. The benchmark recorded tallies and reversal counts, so it can identify the debate as the step that raised the tally. It did not record which arguments changed individual votes.
+
+The mean final tally dropped from 76% to 60%. With one pair per idea and five simulated voters per run, this is an indicative result. Repeatability and real purchase accuracy remain unmeasured. Three calibrated runs triggered the recheck, which reversed one BUY vote. Completed calibrated runs took 9.64–15.09 seconds, excluding waits between attempts for Groq capacity.
+
+## Blinded product-launch backtest
+
+On 3 Dec 2026, Crowd Mind correctly classified 17 of 30 historical launches (56.7%, Brier 0.4227). A plain LLM prompt classified 18 (60.0%, Brier 0.2201) and won on both metrics. The tied majority baseline got 15 right (50.0%, Brier 0.2500). Both live methods received the same blinded launch-day facts. [Method, source links, and per-launch forecasts](../data/launch_backtest/README.md#live-results)
+
 ## Web tests
 
 The existing browser smoke tests cover the successful keyless simulation, report rendering, and the last-run confirmation and cooldown. Before this change, the web app had no Vitest suite or instrumented coverage baseline.

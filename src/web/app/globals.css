@@ -188,6 +188,7 @@ textarea { resize: vertical; }
 .avatar { display: grid; place-items: center; width: 2rem; height: 2rem; background: var(--accent-soft); color: var(--accent-dark); font-weight: 720; border-radius: 50%; flex: none; }
 .quote { border-left: 2px solid var(--accent); padding-left: var(--s3); margin-top: var(--s3); color: var(--muted); font-size: .81rem; }
 .quote > :last-child:not(blockquote) { margin-top: var(--s1); }
+.quote .citation-source { margin: var(--s1) var(--s2) 0 0; }
 .quote a { display: inline-flex; gap: var(--s1); align-items: center; min-height: 1.5rem; }
 .round + .round { margin-top: var(--s5); padding-top: var(--s5); border-top: 1px solid var(--line); }
 .round ol { margin-top: var(--s3); display: grid; gap: var(--s3); }
@@ -245,3 +246,9 @@ textarea { resize: vertical; }
 .quota-dialog h2 { margin-block: var(--s3) var(--s1); font-size: 1.25rem; }
 .quota-dialog p { color: var(--muted); }
 .quota-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s2); margin-top: var(--s5); }
+
+.founder-evidence-fields, .persona-profile { display: grid; gap: var(--s1); }
+.founder-evidence-fields select { width: 100%; padding: var(--s2); font: inherit; color: inherit; background: var(--surface); }
+
+.bias-recheck { margin-top: var(--s3); color: var(--muted); font-size: .875rem; }
+.bias-recheck ul { margin: var(--s1) 0 0; padding-inline-start: 1.25rem; }

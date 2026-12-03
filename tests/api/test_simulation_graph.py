@@ -25,7 +25,7 @@ IDEA = IdeaInput(
 
 def test_mock_graph() -> None:
     result = run_simulation(IDEA, mock_chat(IDEA))
-    assert [c.model_dump(exclude={"citation"}) for c in result.customers] == [
+    assert [c.model_dump(exclude={"citation", "profile"}) for c in result.customers] == [
         c.model_dump() for c in mock_panel(Decimal("1799")).customers
     ]
     assert all(customer.citation and customer.citation.is_fixture for customer in result.customers)
@@ -133,7 +133,7 @@ def test_background_run_records_failure_after_two_invalid_outputs(
     fake = FakeListChatModel(responses=["invalid", "still invalid", "unexpected third call"])
     parser = PydanticOutputParser(pydantic_object=PersonaPanel)
     monkeypatch.setenv("AI_MODE", "mock")
-    monkeypatch.setattr(main, "mock_chat", lambda _idea: fake | parser)
+    monkeypatch.setattr(main, "mock_chat", lambda _idea, **_options: fake | parser)
     with TestClient(main.app) as client:
         response = client.post("/simulate", json=IDEA.model_dump())
         assert response.status_code == 202
@@ -153,7 +153,7 @@ def test_submit_returns_before_graph_completes_and_records_each_node(
     release_personas, release_reactions = Event(), Event()
     monkeypatch.setenv("AI_MODE", "mock")
 
-    def blocked_graph(idea, chat, on_node):
+    def blocked_graph(idea, chat, on_node, **kwargs):
         def observe(step: str, progress: int) -> None:
             on_node(step, progress)
             if step == "personas":
@@ -163,7 +163,7 @@ def test_submit_returns_before_graph_completes_and_records_each_node(
                 reactions_started.set()
                 assert release_reactions.wait(3)
 
-        return run_simulation(idea, chat, observe)
+        return run_simulation(idea, chat, observe, **kwargs)
 
     monkeypatch.setattr(main, "run_simulation", blocked_graph)
     with TestClient(main.app) as client:

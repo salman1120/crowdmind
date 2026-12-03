@@ -11,6 +11,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel
 
+from .founder_evidence import delete_founder_vectors
 from .rate_limit import RUN_LIMIT, RunQuota, UpstashRateLimiter, summarize_quota
 from .simulation import IdeaInput, SimulationResult
 from .telemetry import timed_step
@@ -83,7 +84,7 @@ class RunStore:
             return bool(require_row(row)["blocked"])
 
     @timed_step("storage.enqueue")
-    def enqueue(self, user_id: UUID, idea: IdeaInput, limiter: UpstashRateLimiter, *, live: bool = False) -> UUID:
+    def enqueue(self, user_id: UUID, idea: IdeaInput, limiter: UpstashRateLimiter, *, live: bool = False, has_founder_vectors: bool = False) -> UUID:
         run_id = uuid4()
         with self.connection(user_id) as conn:
             conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 37))", (str(user_id),))
@@ -102,10 +103,10 @@ class RunStore:
             conn.execute("""
                 INSERT INTO private.runs
                     (id, user_id, idea_name, description, target_customer, price_inr,
-                     category_input, deadline_at)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, clock_timestamp() + interval '85 seconds')
+                     category_input, deadline_at, has_founder_vectors)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, clock_timestamp() + interval '85 seconds', %s)
                 """, (run_id, user_id, idea.name, idea.description, idea.target_customer,
-                      idea.price_inr, idea.category or None))
+                      idea.price_inr, idea.category or None, has_founder_vectors))
             conn.execute(
                 "INSERT INTO private.admissions (run_id, user_id) VALUES (%s, %s)",
                 (run_id, user_id),
@@ -115,15 +116,30 @@ class RunStore:
     def delete(self, user_id: UUID, run_id: UUID) -> bool:
         with self.connection(user_id) as conn:
             deleted = conn.execute(
-                "DELETE FROM private.runs WHERE id = %s AND user_id = %s RETURNING id", (run_id, user_id),
+                "DELETE FROM private.runs WHERE id = %s AND user_id = %s RETURNING has_founder_vectors", (run_id, user_id),
             ).fetchone()
             if deleted is not None:
+                if deleted["has_founder_vectors"]:
+                    delete_founder_vectors(run_id, user_id)
                 return True
             if conn.execute(
                 "SELECT 1 FROM private.runs WHERE id = %s AND user_id = %s", (run_id, user_id),
             ).fetchone() is not None:
                 raise RunInProgress()
             return False
+
+    @contextmanager
+    def founder_write(self, user_id: UUID, run_id: UUID) -> Iterator[None]:
+        # Serialize the upsert with timeout and owner deletion. Never index after the run is terminal.
+        with self.connection(user_id) as conn:
+            row = conn.execute(
+                """SELECT 1 FROM private.runs WHERE id = %s AND user_id = %s AND status = 'running'
+                   AND deadline_at > clock_timestamp() AND has_founder_vectors FOR UPDATE""",
+                (run_id, user_id),
+            ).fetchone()
+            if row is None:
+                raise RunNoLongerActive()
+            yield
 
     @timed_step("storage.run_quota")
     def quota(self, user_id: UUID) -> RunQuota:

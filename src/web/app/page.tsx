@@ -9,7 +9,11 @@ import { EmailLogin, localDemo, supabase } from "./auth";
 import { PendingButton } from "./pending-button";
 import { log } from "./telemetry";
 
+import { FounderEvidenceFields, MAX_CSV_BYTES, readCsv } from "./founder-evidence-fields";
+
 type Idea = { name: string; description: string; price_inr: string; target_customer: string; category?: string };
+type FounderUpload = { file: File; text_column: number; date_column: number | null };
+type Submission = { idea: Idea; upload?: FounderUpload };
 
 type SimulationError = {
   code?: string;
@@ -94,7 +98,7 @@ export default function Home() {
   const runHeading = useRef<HTMLHeadingElement>(null);
   const canRun = Boolean(session || localDemo);
   const allowance = useRunQuota(apiUrl, canRun, accessToken);
-  const [pendingIdea, setPendingIdea] = useState<Idea | null>(null);
+  const [pendingIdea, setPendingIdea] = useState<Submission | null>(null);
   const canSubmit = Boolean(allowance.quota?.remaining) && !allowance.unavailable;
   const [history, setHistory] = useState<RunSummary[] | null>(null);
   const [historyError, setHistoryError] = useState(false);
@@ -283,11 +287,22 @@ export default function Home() {
       ...(category ? { category } : {}),
     };
 
-    if (allowance.quota?.remaining === 1) setPendingIdea(idea);
-    else void startIdea(idea);
+    const file = data.get("founder_csv");
+    const upload = file instanceof File && file.name ? file : null;
+    const textColumn = String(data.get("founder_text_column") ?? "");
+    const dateColumn = String(data.get("founder_date_column") ?? "");
+    if (upload && (!textColumn || dateColumn === textColumn || upload.size > MAX_CSV_BYTES)) {
+      setError({ message: "Choose a text column and a different date column if needed." });
+      return;
+    }
+    const submission = { idea, upload: upload ? {
+      file: upload, text_column: Number(textColumn), date_column: dateColumn ? Number(dateColumn) : null,
+    } : undefined };
+    if (allowance.quota?.remaining === 1) setPendingIdea(submission);
+    else void startIdea(submission);
   }
 
-  async function startIdea(idea: Idea) {
+  async function startIdea({ idea, upload }: Submission) {
     if (submission.current || loading || signingOut || !canRun || !canSubmit) return;
     const controller = new AbortController();
     submission.current = controller;
@@ -303,13 +318,18 @@ export default function Home() {
     setError(null);
 
     try {
-      const response = await fetch(`${apiUrl}/simulate`, {
+      const body = upload ? { idea, evidence: {
+        filename: upload.file.name, content: await readCsv(upload.file),
+        text_column: upload.text_column, date_column: upload.date_column,
+      } } : idea;
+      if (controller.signal.aborted) return;
+      const response = await fetch(`${apiUrl}/simulate${upload ? "/with-evidence" : ""}`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           ...(session ? { Authorization: `Bearer ${session.access_token}` } : {}),
         },
-        body: JSON.stringify(idea),
+        body: JSON.stringify(body),
         signal: requestSignal(15000, controller.signal),
       });
       if (controller.signal.aborted) return;
@@ -514,6 +534,7 @@ export default function Home() {
                       <input name="price_inr" inputMode="decimal" placeholder="1799.00" required /></span></label>
                     <label><span>Category <span className="muted">(optional)</span></span>
                       <input name="category" placeholder="Auto-detect from your idea" maxLength={500} /></label>
+                    {session && <FounderEvidenceFields />}
                     <button className="button primary run-button" type="submit" disabled={!canSubmit || signingOut}
                       data-pending={simulationPending} aria-describedby="run-allowance">
                       <Play size={16} />{simulationLabel}<ArrowRight size={17} />

@@ -36,12 +36,15 @@ Render's `PYTHON_VERSION` variable takes a full released version. Pin a current 
 | `GROQ_API_KEY` | Server-side Groq key for live inference. |
 | `GROQ_FAST_MODEL`, `GROQ_REASONING_MODEL` | Category and batched persona reactions default to `openai/gpt-oss-20b`. Debate rounds default to `openai/gpt-oss-120b`. Use the GPT-OSS 20B or 120B IDs for the Q1 tokenizer and published-limit presets. `GROQ_MODEL` is a legacy fast-model fallback. |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | Optional server-side fallback when both Groq choices lack budget or return eligible 429 or 5xx errors. Defaults to `gemini-3.1-flash-lite`. Use a free-tier project and approve its data-use terms before enabling the key for live traffic. Leave the key unset for Groq-only live mode. |
-| `YOUTUBE_API_KEY` | Live evidence search. Restrict the API key to the YouTube Data API. |
+| `YOUTUBE_API_KEY` | Live YouTube evidence search. Restrict the API key to the YouTube Data API. |
+| `BLUESKY_HANDLE`, `BLUESKY_APP_PASSWORD` | Optional Bluesky-hosted account handle and app password for post search. Leave either unset to skip Bluesky. |
+| `MASTODON_INSTANCES` | Comma-separated public HTTPS instance hostnames, up to two, such as `mastodon.social,mas.to`. Defaults to `mastodon.social`. |
+| `STACKEXCHANGE_KEY` | Optional Stack Exchange API registration key for a higher daily quota. Leave unset for keyless access. |
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | Live Workers AI embeddings configuration. |
 | `QDRANT_URL`, `QDRANT_API_KEY`, `QDRANT_COLLECTION` | Live vector search endpoint, secret, and optional collection override. |
 | `LOG_LEVEL`, `LOG_FILE` | Use `INFO` for hosted logs. Set `LOG_FILE` to empty to use stdout only. |
 
-Supply values through the provider dashboards. Use the Supabase email OTP template and configure its SMTP sender separately. The authenticated hosted mock still requires database, auth, and rate-limit setup. The [keyless loopback launcher](../README.md#local-keyless-mock) is for local testing.
+Hacker News and App Store research use public endpoints and need no environment variables. Supply other provider values through their dashboards. Use the Supabase email OTP template and configure its SMTP sender separately. The authenticated hosted mock still requires database, auth, and rate-limit setup. The [keyless loopback launcher](../README.md#local-keyless-mock) is for local testing.
 
 ## Vercel web
 

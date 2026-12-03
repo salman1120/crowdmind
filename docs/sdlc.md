@@ -48,6 +48,17 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 ## Stage 5 · Verification
 
+- [x] Backtest 30 blinded historical launches against a plain LLM prompt and the majority baseline. Verify accuracy and Brier scores from all saved predictions. [Live results](../data/launch_backtest/README.md#live-results)
+- [x] Verify sampled offer budgets, three-answer majority voting, and the final bias recheck. Compare baseline and calibrated live buy percentages on five fixed ideas. [Persona calibration benchmark](../codex/05-testing.md#persona-vote-calibration)
+- [x] Verify seeded Indian persona profiles, private CSV validation, run and owner filtering, and owner deletion. [Founder CSV test evidence](../codex/05-testing.md#persona-profiles-and-founder-csv)
+- [x] Close Q2h as skipped. The Amazon and Olist review datasets were excluded after checking licensing and category fit. [Skipped sources](architecture.md#skipped-sources)
+- [x] Verify Reddit's new-app access cutoff and commercial terms. [Skipped sources](architecture.md#skipped-sources)
+- [x] Recheck Google Play review access against Google's official API documentation. [Skipped sources](architecture.md#skipped-sources)
+- [x] Verify all six live research adapters and save a live five-person report through the local API workflow. [Live research smoke test](../codex/05-testing.md#live-research-source-smoke-test)
+- [x] Verify keyless social source fakes, Bluesky language and profile filtering, Mastodon post filtering and per-instance rate limits, and local citation rendering. Document the Google Play source review. Live social provider calls remain unverified.
+- [x] Verify Stack Exchange site routing, positive-score filtering, compressed API errors, method backoff, and attribution metadata with fake providers and disposable PostgreSQL. Verify the badge, author credit, post link, and license in local report rendering.
+- [x] Verify App Store search and review feed parsing with test doubles, including empty results, redaction, star ratings alongside quotes, and metadata persistence. Verify the App Store badge and canonical link in local report rendering. Hosted Apple feed behavior remains unmeasured.
+- [x] Verify YouTube and Hacker News source adapters, shared cache metadata, keyless mock citations, and 24-hour vector cleanup with fake providers and disposable PostgreSQL. Web typecheck, build, and local report rendering passed. Vitest installation remains blocked by the locked npm mirror tarball.
 - [x] Verify hybrid persona retrieval, overlap and parent attribution, and the one-retry evidence gate with fake providers. Measure precision on ten labelled queries using live Cloudflare embeddings and reranking. [Retrieval benchmark](../codex/05-testing.md#hybrid-retrieval-precision)
 - [x] Verify Q1 with keyless routing and accounting tests and three completed synthetic five-person runs using live inference and Upstash. Record the fallback and measured token usage in [Q1 performance evidence](architecture.md#q1-measured-and-reserved-tokens). Hosted peak-size and concurrency tests remain open.
 - [x] Verify the History delete icon’s 44 px touch target, confirmation flow, and neutral keyboard focus at 375 px and 1280 px in Chrome, Edge, Firefox, and WebKit. Web typecheck and build passed.

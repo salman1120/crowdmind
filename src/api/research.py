@@ -2,7 +2,8 @@ import hashlib
 import math
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import datetime
 from html import unescape
 from html.parser import HTMLParser
 from typing import Protocol
@@ -140,6 +141,65 @@ class Comment:
     is_fixture: bool = False
     similarity: float | None = None
     parent_ref: str | None = None
+    source: str | None = None
+    date: str | None = None
+    rating: int | None = None
+    author: str | None = None
+    license_name: str | None = None
+
+
+@dataclass(frozen=True)
+class SourceItem:
+    text: str
+    url: str
+    date: str | None = None
+    rating: int | None = None
+    author: str | None = None
+    license_name: str | None = None
+    title: str = ""
+
+
+class ResearchSource(Protocol):
+    @property
+    def name(self) -> str: ...
+    @property
+    def excerpt_limit(self) -> int: ...
+    def fetch(self, category: str) -> list[SourceItem]: ...
+
+
+def normalize_source_date(value: object) -> str | None:
+    if isinstance(value, str):
+        try:
+            return datetime.fromisoformat(value).date().isoformat()
+        except ValueError:
+            pass
+    return None
+
+
+def clean_source_items(
+    source: ResearchSource, category: str, seen: set[str], *, fetched: list[SourceItem] | None = None,
+) -> list[Comment]:
+    comments: list[Comment] = []
+    for item in source.fetch(category) if fetched is None else fetched:
+        # Sanitize full text before shortening or splitting passages.
+        text = clean_comment(item.text, max_bytes=max(MAX_REVIEW_BYTES, source.excerpt_limit))
+        if not text:
+            continue
+        title = clean_text(item.title)
+        if title and not contains_instruction_override(title):
+            title = title.encode()[:72].decode(errors="ignore").rstrip()
+            text = f"{title} — {text}"
+        key = text.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        excerpt = text.encode()[:source.excerpt_limit].decode(errors="ignore").rstrip()
+        author = clean_text(item.author)[:120] if item.author else ""
+        comments.append(Comment(f"{source.name}-{len(comments) + 1}", excerpt, item.url,
+                                source=source.name, date=item.date, rating=item.rating,
+                                author=author or None,
+                                license_name=item.license_name))
+    return comments
 
 
 class Research(Protocol):
@@ -184,7 +244,8 @@ def fake_embedding(text: str) -> list[float]:
 
 
 class MockResearch:
-    def __init__(self) -> None:
+    def __init__(self, founder_rows: list[Comment] | None = None) -> None:
+        self.founder_rows = founder_rows or []
         self.comments: list[Comment] = []
         self.vectors: list[list[float]] = []
 
@@ -199,6 +260,22 @@ class MockResearch:
                     f"https://www.youtube.com/watch?v=Demo{group}{i:06d}", is_fixture=True)
             for i, text in enumerate(FIXTURES[fixture_category], 1)
         ]
+        from .app_store_source import FakeAppStoreSource
+        from .bluesky_source import FakeBlueskySource
+        from .hacker_news_source import FakeHackerNewsSource
+        from .stack_exchange_source import FakeStackExchangeSource
+        from .mastodon_source import FakeMastodonSource
+
+        for position, source in (
+            (-5, FakeBlueskySource(self.comments[-5].text)),
+            (-4, FakeMastodonSource(self.comments[-4].text)),
+            (-3, FakeStackExchangeSource(self.comments[-3].text)),
+            (-2, FakeAppStoreSource(self.comments[-2].text, title="")),
+            (-1, FakeHackerNewsSource(self.comments[-1].text)),
+        ):
+            fixture = clean_source_items(source, fixture_category, set())[0]
+            self.comments[position] = replace(fixture, ref=self.comments[position].ref, is_fixture=True)
+        self.comments.extend(self.founder_rows)
         self.vectors = [fake_embedding(f"{fixture_category} {c.text}") for c in self.comments]
         return self.comments
 

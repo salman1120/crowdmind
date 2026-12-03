@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import cast
@@ -75,7 +76,7 @@ def test_graph_assigns_lenses_and_rejects_a_citation_from_another_pool() -> None
         def retrieve(self, queries: list[str], *, limit: int = 3) -> list[list[Comment]]:
             assert len(queries) == limit == 5
             assert queries[0].endswith("price and affordability")
-            common = self.comments[:3]
+            common = [replace(self.comments[0], rating=4), *self.comments[1:3]]
             return [common, [*common[:2], self.comments[3]], common, common, common]
 
     panel = mock_panel(Decimal("999"))
@@ -89,6 +90,7 @@ def test_graph_assigns_lenses_and_rejects_a_citation_from_another_pool() -> None
         content = messages[1].content
         assert isinstance(content, str)
         prompt = json.loads(content)
+        assert prompt["evidence"]["c1"][-1] == 4 and isinstance(prompt["evidence"]["c1"][1], str)
         assert "c4" in prompt["evidence"] and "c4" not in prompt["lenses"][0][1]
         return next(responses)
 

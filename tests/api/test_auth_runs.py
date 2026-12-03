@@ -23,7 +23,7 @@ from src.api.main import app
 from src.api.migrate import migrate
 from src.api.runs import RunStore, get_store
 from src.api.research import MockResearch
-from src.api.simulation import IdeaInput, mock_panel
+from src.api.simulation import IdeaInput, PersonaAnswer, PersonaAnswers, mock_panel
 from src.api.simulation_graph import mock_chat, run_simulation
 from tests.api.local_mock import LocalRateLimiter, MemoryRunStore
 from tests.api.test_simulate import wait_for_run
@@ -145,7 +145,9 @@ def test_only_owner_can_read_or_delete_run(
     assert client.get("/runs", headers=owner).json()["items"][0]["id"] == run_id
     finished = wait_for_run(client, run_id, owner)
     assert finished["current_step"] == "done"
-    assert finished["result"]["buyPercent"] == 60
+    assert finished["result"]["buyPercent"] == 20 * sum(
+        person["profile"]["budget_inr"] >= 1799 for person in finished["result"]["customers"]
+    )
     assert len(finished["result"]["report"]["debate"]) == 2
     assert client.get("/runs/quota", headers=owner).json()["remaining"] == 2
     assert client.get("/runs/quota", headers=other).json() == {
@@ -277,8 +279,12 @@ def test_live_provider_failure_quota(
         customer.evidence_ref = f"c{position}"
     mock_report = run_simulation(idea, mock_chat(idea)).report
     assert mock_report is not None
+    repeated_vote = PersonaAnswers(answers=[
+        PersonaAnswer(persona_id=i, decision=customer.decision, reason=customer.reason[:120])
+        for i, customer in enumerate(panel.customers, 1)
+    ]).model_dump_json()
     expected_output = iter([
-        '{"phrase":"tiffin lunches","city":null}', panel.model_dump_json(),
+        '{"phrase":"tiffin lunches","city":null}', panel.model_dump_json(), repeated_vote, repeated_vote,
         *(round_.model_dump_json() for round_ in mock_report.debate),
     ])
     pending_errors = iter(errors)
@@ -326,7 +332,7 @@ def test_live_provider_failure_quota(
     if failure == "MODEL_BUSY":
         assert run["failure_message"] == "The AI model is busy right now. Please try again in about a minute."
     assert delays == waits
-    assert calls == (2 if not errors else len(errors) + (4 if failure is None else 0))
+    assert calls == (2 if not errors else len(errors) + (6 if failure is None else 0))
     refund = failure in {"MODEL_BUSY", "PROVIDER_UNAVAILABLE"}
     assert client.get("/runs/quota", headers=headers).json()["remaining"] == before - int(not refund)
 

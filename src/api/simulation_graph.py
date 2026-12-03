@@ -19,10 +19,14 @@ from langgraph.types import Send
 from langsmith import tracing_context
 from pydantic import ValidationError
 
+from .demographics import PersonaProfile, sample_profiles
 from .model_providers import MODEL_TIMEOUT_SECONDS, FakeProvider, Messages, Model
 from .model_usage import RunModelUsage
 from .hybrid_search import EVIDENCE_LIMIT, MIN_RELEVANT_SOURCES, source_ref
-from .prompts import CATEGORY_V1, DEBATE_RETRY_V1, DEBATE_V1, PERSONAS_BY_LENS, PERSONAS_V1, RETRY_BY_LENS, RETRY_V1
+from .prompts import (
+    AFFORDABILITY, BIAS_RECHECK, CATEGORY_V1, DEBATE_RETRY_V1, DEBATE_V1, PERSONA_REANSWER, PERSONAS_BY_LENS,
+    PERSONAS_V1, RETRY_BY_LENS, RETRY_V1,
+)
 from .research import (
     Comment,
     InsufficientEvidence,
@@ -37,12 +41,17 @@ from .research import (
 )
 from .simulation import (
     BetterOffer,
+    BiasFlag,
+    BiasFlags,
     Citation,
     Customer,
     CustomerDraft,
     DebateRound,
+    DebateTurn,
     EvidenceSummary,
     IdeaInput,
+    PersonaAnswer,
+    PersonaAnswers,
     PersonaPanel,
     SearchPhrase,
     SimulationResult,
@@ -94,8 +103,9 @@ def fake_chat(output: Model, schema: type[Model]) -> Runnable[Messages, Model]:
     return FakeProvider(output).structured(schema)
 
 
-def mock_chat(idea: IdeaInput) -> Runnable[Messages, PersonaPanel]:
-    return fake_chat(mock_panel(Decimal(idea.price_inr)), PersonaPanel)
+def mock_chat(idea: IdeaInput, *, use_budgets: bool = False) -> Runnable[Messages, PersonaPanel]:
+    profiles = sample_profiles(idea.model_dump_json(), 5) if use_budgets else None
+    return fake_chat(mock_panel(Decimal(idea.price_inr), profiles), PersonaPanel)
 
 
 def mock_debate_round(idea: IdeaInput, customers: list[Customer], round_number: int) -> DebateRound:
@@ -136,7 +146,8 @@ def live_model(model_name: str | None = None) -> ChatGroq:
 
 def bind_citation(customer: CustomerDraft, source: Comment) -> Customer:
     return Customer(**customer.model_dump(), citation=Citation(
-        quote=source.text, video_url=source.video_url, is_fixture=source.is_fixture,
+        quote=source.text, video_url=source.video_url, is_fixture=source.is_fixture, source=source.source,
+        rating=source.rating, author=source.author, license_name=source.license_name, date=source.date if source.source in {"app_store", "founder"} else None,
     ))
 
 
@@ -166,6 +177,12 @@ def validate_persona_evidence(panel: PersonaPanel, pools: list[list[Comment]]) -
     return panel
 
 
+def over_budget_reason(price: Decimal, profile: PersonaProfile) -> str | None:
+    if profile.budget_inr is None or price <= profile.budget_inr:
+        return None
+    return f"The original price is above my ₹{profile.budget_inr:,} budget."
+
+
 def run_simulation(
     idea: IdeaInput,
     chat: Runnable[Messages, PersonaPanel],
@@ -177,8 +194,15 @@ def run_simulation(
     debate_chat: Runnable[Messages, DebateRound] | None = None,
     step_scope: Callable[[str], AbstractContextManager[None]] | None = None,
     use_persona_pools: bool = False,
+    profile_seed: str | None = None,
+    calibrate: bool = False,
+    answer_chat: Runnable[Messages, PersonaAnswers] | None = None,
+    bias_chat: Runnable[Messages, BiasFlags] | None = None,
 ) -> SimulationResult:
     index = research if research is not None else MockResearch()
+    profiles = sample_profiles(profile_seed or idea.model_dump_json(), 5)
+    price = Decimal(idea.price_inr)
+    budget_reasons = [over_budget_reason(price, profile) for profile in profiles] if calibrate else [None] * 5
     retry_available = True
     usage = RunModelUsage()
 
@@ -274,9 +298,19 @@ def run_simulation(
             "[CM] step=research.evidence_scope city_search_used=%s city_mentions=%d evidence_count=%d",
             city_search_used, city_mentions, len(evidence),
         )
+        has_hacker_news = any(comment.source == "hacker_news" for comment in evidence)
+        has_app_store = any(comment.source == "app_store" for comment in evidence)
+        has_stack_exchange = any(comment.source == "stack_exchange" for comment in evidence)
+        has_bluesky = any(comment.source == "bluesky" for comment in evidence)
+        has_mastodon = any(comment.source == "mastodon" for comment in evidence)
+        has_founder = any(comment.source == "founder" for comment in evidence)
+        counted_sources = evidence if any((has_founder, has_hacker_news, has_app_store, has_stack_exchange,
+                                           has_bluesky, has_mastodon)) else corpus
         return {"category": search_phrase, "evidence": evidence, "persona_evidence": pools, "summary": EvidenceSummary(
             search_phrase=search_phrase, city=city, city_search_used=city_search_used,
-            video_count=len({comment.video_url for comment in corpus}),
+            video_count=len({comment.video_url for comment in counted_sources if comment.source in (None, "youtube")}),
+            has_hacker_news=has_hacker_news, has_app_store=has_app_store, has_stack_exchange=has_stack_exchange,
+            has_bluesky=has_bluesky, has_mastodon=has_mastodon, has_founder_evidence=has_founder,
             comment_count=len({source_ref(comment) for comment in evidence}), city_mentions=city_mentions,
         )}
 
@@ -294,9 +328,19 @@ def run_simulation(
             "evidence": [{"source_ref": source.ref, "text": source.text} for source in evidence],
         }
         if pools:
-            payload["evidence"] = {source.ref: [source_ref(source), source.text] for source in evidence}
+            payload["evidence"] = {
+                source.ref: [source_ref(source), source.text, *([source.rating] if source.rating is not None else [])]
+                for source in evidence
+            }
             payload["lenses"] = [[lens, [source.ref for source in pool]]
                                  for lens, pool in zip(PERSONA_LENSES, pools, strict=True)]
+
+        if grounded:
+            payload["profiles"] = [
+                [p.age, p.income_min_inr, p.income_max_inr, p.city_tier, p.work_status, p.occupation,
+                 *([p.budget_inr] if calibrate else [])]
+                for p in profiles
+            ]
 
         def generate(messages: Messages) -> PersonaPanel:
             panel = PersonaPanel.model_validate(call_model(chat, messages))
@@ -304,15 +348,56 @@ def run_simulation(
                 return validate_persona_evidence(panel, pools)
             return validate_reason_evidence(panel, evidence) if grounded else panel
 
+        system = PERSONAS_BY_LENS if pools else PERSONAS_V1
+        if calibrate and grounded:
+            system += AFFORDABILITY
         panel = invoke(
-            "personas",
+            "personas_sample" if calibrate else "personas",
             generate,
-            [SystemMessage(content=PERSONAS_BY_LENS if pools else PERSONAS_V1),
+            [SystemMessage(content=system),
              HumanMessage(content=prompt_json(payload))],
             RETRY_BY_LENS if pools else RETRY_V1,
             InvalidPanelOutput,
         )
-        return {"panel": panel}
+        if not calibrate:
+            return {"panel": panel}
+
+        drafts = panel.customers
+        cited = {comment.ref: comment.text for comment in evidence}
+        prompt = [
+            SystemMessage(content=PERSONA_REANSWER),
+            HumanMessage(content=prompt_json({
+                "idea": [idea_data["name"], str(idea_data["description"])[:220], idea_data["price_inr"]],
+                "personas": [
+                    [i, draft.name, profile.income_min_inr, profile.income_max_inr, profile.budget_inr,
+                     profile.city_tier, profile.occupation, cited.get(draft.evidence_ref or "", "")]
+                    for i, (draft, profile) in enumerate(zip(drafts, profiles, strict=True), 1)
+                ],
+            })),
+        ]
+        voter = answer_chat or fake_chat(PersonaAnswers(answers=[
+            PersonaAnswer(persona_id=i, decision=draft.decision, reason=draft.reason[:120])
+            for i, draft in enumerate(drafts, 1)
+        ]), PersonaAnswers)
+
+        def answer(messages: Messages) -> PersonaAnswers:
+            return PersonaAnswers.model_validate(call_model(voter, messages))
+
+        repeated = [
+            invoke(f"persona_vote_{number}", answer, prompt, "Return one answer for each ID 1 through 5.",
+                   InvalidPanelOutput).answers
+            for number in (2, 3)
+        ]
+        calibrated = []
+        for i, (draft, repeated_a, repeated_b) in enumerate(zip(drafts, *repeated, strict=True)):
+            choices = (draft, repeated_a, repeated_b)
+            majority = "BUY" if sum(choice.decision == "BUY" for choice in choices) >= 2 else "NO"
+            explanation = next(choice.reason for choice in choices if choice.decision == majority)
+            cap_reason = budget_reasons[i]
+            calibrated.append(draft.model_copy(update={
+                "decision": "NO" if cap_reason else majority, "reason": cap_reason or explanation,
+            }))
+        return {"panel": PersonaPanel(customers=calibrated)}
 
     @timed_step("graph.reactions.prepare")
     def prepare_reactions(state: SimulationState) -> dict[str, object]:
@@ -357,7 +442,10 @@ def run_simulation(
         ]}
 
     def collect_reactions(state: SimulationState) -> dict[str, list[Customer]]:
-        customers = [customer for _, customer in sorted(state["reactions_by_position"], key=lambda item: item[0])]
+        customers = [
+            customer.model_copy(update={"profile": profiles[position]})
+            for position, customer in sorted(state["reactions_by_position"], key=lambda item: item[0])
+        ]
         event(logging.INFO, "graph.reactions", "succeeded", started=state["reaction_started"])
         return {"customers": customers}
 
@@ -386,16 +474,24 @@ def run_simulation(
             "previous_round": rounds[-1].model_dump() if rounds else None,
         }
 
+        if calibrate:
+            context["budgets_inr"] = [p.budget_inr for p in profiles]
+
         def generate(messages: Messages) -> DebateRound:
             output = DebateRound.model_validate(call_model(chat_model, messages))
             offer = output.better_offer
             if offer.kind == "price" and Decimal(offer.price_inr or "0") == Decimal(input_idea.price_inr):
                 raise InvalidPanelOutput()
+            if calibrate:
+                return output.model_copy(update={"turns": [
+                    DebateTurn(persona_id=turn.persona_id, text=cap, decision="NO", objection="Budget")
+                    if cap else turn for turn, cap in zip(output.turns, budget_reasons, strict=True)
+                ]})
             return output
 
         validated = invoke(
             f"debate_round_{round_number}",
-            generate, [SystemMessage(content=DEBATE_V1), HumanMessage(content=prompt_json(context))],
+            generate, [SystemMessage(content=DEBATE_V1 + AFFORDABILITY if calibrate else DEBATE_V1), HumanMessage(content=prompt_json(context))],
             DEBATE_RETRY_V1, InvalidPanelOutput,
         )
         return {"debate_rounds": [*rounds, validated]}
@@ -411,7 +507,35 @@ def run_simulation(
     @timed_step("graph.report", level=logging.INFO)
     def report(state: SimulationState) -> dict[str, SimulationResult]:
         progress("report", 95)
-        return {"result": build_result(state["customers"], state["debate_rounds"], state.get("summary"))}
+        rounds = state["debate_rounds"]
+        customers = state["customers"]
+        buyers = {turn.persona_id for turn in rounds[-1].turns if turn.decision == "BUY"}
+        flags: list[BiasFlag] | None = None
+        if calibrate and len(buyers) * 100 > 70 * len(customers):
+            event(logging.INFO, "report.bias_recheck", "started")
+            reviewer = bias_chat or fake_chat(BiasFlags(flags=[]), BiasFlags)
+
+            def review(messages: Messages) -> BiasFlags:
+                output = BiasFlags.model_validate(call_model(reviewer, messages))
+                ids = {flag.persona_id for flag in output.flags}
+                if len(ids) != len(output.flags) or not ids <= buyers:
+                    raise InvalidPanelOutput()
+                return output
+
+            flags = invoke(
+                "bias_recheck", review,
+                [SystemMessage(content=BIAS_RECHECK), HumanMessage(content=prompt_json({
+                    "original_offer": [clean_text(idea.name)[:100], clean_text(idea.description)[:200], idea.price_inr],
+                    "buyers": [
+                        [i, profile.budget_inr, clean_text(customer.reason)[:120], turn.text[:120],
+                         customer.citation.quote if customer.citation else None]
+                        for i, (customer, profile, turn) in enumerate(zip(customers, profiles, rounds[-1].turns, strict=True), 1)
+                        if i in buyers
+                    ],
+                }))],
+                "Return unique IDs from the given buyers only.", InvalidPanelOutput,
+            ).flags
+        return {"result": build_result(customers, rounds, state.get("summary"), bias_flags=flags)}
 
     graph = StateGraph(SimulationState, input_schema=SimulationInput)
     graph.add_node("research", find_evidence)

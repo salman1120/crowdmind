@@ -1,76 +1,39 @@
-import json
 import logging
 import math
 import os
-import re
-from collections.abc import Iterator
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from datetime import UTC, datetime
 from functools import lru_cache, partial
 from time import time
-from urllib.error import HTTPError
-from urllib.parse import quote, urlencode
-from urllib.request import Request, urlopen
+from urllib.parse import quote
 from uuid import UUID, uuid5
 
+from .app_store_source import AppStoreSource
+from .bluesky_source import bluesky_source
 from .category_cache import CategoryBatch, CategoryCache, PostgresCategoryCache
+from .founder_evidence import founder_filter
 from .hybrid_search import (
     BM25, CANDIDATE_LIMIT, EVIDENCE_LIMIT, MIN_RELEVANT_SOURCES, add_broader_sources,
     choose_sources, chunk_corpus, fuse_rankings,
 )
+from .mastodon_source import MastodonSource
 from .query_embeddings import QueryEmbeddingCache
-from .research import MAX_REVIEW_BYTES, Comment, InsufficientEvidence, ResearchUnavailable, clean_comment
+from .hacker_news_source import HackerNewsSource
+from .research import Comment, InsufficientEvidence, ResearchSource, ResearchUnavailable, clean_source_items
+from .research_http import ProviderHttpError, request_json
+from .stack_exchange_source import StackExchangeSource
+from .youtube_source import YouTubeSource
 from .telemetry import event, timed_step
 
-YOUTUBE = "https://www.googleapis.com/youtube/v3"
 EMBEDDING_MODEL = "@cf/baai/bge-small-en-v1.5"
 RERANK_MODEL = "@cf/baai/bge-reranker-base"
 VECTOR_DIMENSIONS = 384
-MAX_VIDEOS = 4
-COMMENTS_PER_VIDEO = 25
 EMBED_BATCH = 20
-VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 QUERY_EMBEDDINGS = QueryEmbeddingCache()
 logger = logging.getLogger(__name__)
-
-
-class ProviderHttpError(ResearchUnavailable):
-    def __init__(self, status: int, reason: str | None) -> None:
-        self.status = status
-        self.reason = reason
-
-
-def request_json(
-    url: str, headers: dict[str, str], *, method: str = "GET", body: object = None
-) -> dict:
-    data = json.dumps(body).encode() if body is not None else None
-    request = Request(
-        url, data=data, headers={"Content-Type": "application/json", **headers}, method=method
-    )
-    try:
-        with urlopen(request, timeout=5) as response:
-            result = json.load(response)
-    except HTTPError as exc:
-        reason = None
-        try:
-            reasons = json.load(exc).get("error", {}).get("errors", [])
-            if reasons:
-                reason = reasons[0].get("reason")
-        except (AttributeError, ValueError, TypeError, IndexError, OSError):
-            pass
-        finally:
-            exc.close()
-        raise ProviderHttpError(exc.code, reason) from None
-    except (OSError, ValueError):
-        raise ResearchUnavailable() from None
-    if not isinstance(result, dict):
-        raise ResearchUnavailable()
-    return result
-
-
-def youtube_search_query(category: str) -> str:
-    return f"{category} review price"
 
 
 def comment_point_id(batch_id: UUID, category: str, ref: str) -> str:
@@ -85,61 +48,6 @@ def qdrant_settings() -> tuple[str, str]:
         raise ResearchUnavailable()
     collection = quote(os.environ.get("QDRANT_COLLECTION") or "crowdmind_comments_v1", safe="")
     return f"{url}/collections/{collection}", key
-
-
-def youtube_video_threads(
-    category: str, key: str, *, include_text: bool
-) -> Iterator[tuple[str, list[dict]]]:
-    def youtube(path: str, **params: str | int) -> list[dict]:
-        response = request_json(f"{YOUTUBE}/{path}?{urlencode(params)}", {"X-Goog-Api-Key": key})
-        items = response.get("items")
-        if not isinstance(items, list):
-            raise ResearchUnavailable()
-        return [item for item in items if isinstance(item, dict)]
-
-    videos = youtube(
-        "search", part="snippet", type="video", q=youtube_search_query(category) if include_text else category, order="relevance",
-        maxResults=MAX_VIDEOS, regionCode="IN", relevanceLanguage="en", fields="items(id/videoId)",
-    )
-    seen_videos: set[str] = set()
-    for item in videos[:MAX_VIDEOS]:
-        video_id = item.get("id", {}).get("videoId", "")
-        if not isinstance(video_id, str) or not VIDEO_ID.fullmatch(video_id) or video_id in seen_videos:
-            continue
-        seen_videos.add(video_id)
-        try:
-            threads = youtube(
-                "commentThreads", part="snippet", videoId=video_id, textFormat="plainText",
-                order="relevance", maxResults=COMMENTS_PER_VIDEO,
-                fields=(
-                    "items(snippet(topLevelComment(snippet(textOriginal,textDisplay))))"
-                    if include_text else "items(id)"
-                ),
-            )
-        except ProviderHttpError as exc:
-            if exc.reason in {"commentsDisabled", "videoNotFound"}:
-                threads = []
-            else:
-                raise
-        yield video_id, threads[:COMMENTS_PER_VIDEO]
-
-
-@timed_step("provider.youtube.fetch")
-def youtube_comments(category: str, key: str) -> list[Comment]:
-    seen_text: set[str] = set()
-    comments: list[Comment] = []
-    for video_id, threads in youtube_video_threads(category, key, include_text=True):
-        for thread in threads:
-            snippet = thread.get("snippet", {}).get("topLevelComment", {}).get("snippet", {})
-            raw = snippet.get("textOriginal") or snippet.get("textDisplay")
-            text = clean_comment(raw, max_bytes=MAX_REVIEW_BYTES) if isinstance(raw, str) else ""
-            if not text or text.casefold() in seen_text:
-                continue
-            seen_text.add(text.casefold())
-            comments.append(Comment(
-                f"c{len(comments) + 1}", text, f"https://www.youtube.com/watch?v={video_id}",
-            ))
-    return comments
 
 
 def cloudflare_model_url(account: str, model: str = EMBEDDING_MODEL) -> str:
@@ -213,7 +121,8 @@ def prepare_collection(base: str, key: str) -> None:
         except ProviderHttpError:
             # Another API process may have initialized the shared collection.
             request_json(base, headers)
-    for name, schema in (("run_id", "keyword"), ("category", "keyword"), ("created_at", "integer")):
+    for name, schema in (("run_id", "keyword"), ("category", "keyword"), ("created_at", "integer"),
+                         ("source", "keyword"), ("user_id", "keyword")):
         request_json(
             f"{base}/index?wait=true", headers, method="PUT",
             body={"field_name": name, "field_schema": schema},
@@ -221,18 +130,33 @@ def prepare_collection(base: str, key: str) -> None:
 
 
 class LiveResearch:
-    def __init__(self, run_id: UUID, cache: CategoryCache | None = None) -> None:
+    def __init__(
+        self, run_id: UUID, cache: CategoryCache | None = None, *, sources: tuple[ResearchSource, ...] | None = None,
+        owner_id: UUID | None = None, founder_rows: list[Comment] | None = None,
+        founder_write: Callable[[], AbstractContextManager[None]] | None = None,
+    ) -> None:
         self.run_id = run_id
-        self.youtube_key = os.environ.get("YOUTUBE_API_KEY", "")
+        self.owner_id = owner_id
+        self.founder_rows = founder_rows or []
+        self.founder_write = founder_write
+        self.founder_points: dict[str, Comment] = {}
+
+        youtube_key = os.environ.get("YOUTUBE_API_KEY", "")
         account = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
         self.cloudflare_token = os.environ.get("CLOUDFLARE_API_TOKEN", "")
-        if not all((self.youtube_key, account, self.cloudflare_token)):
+        if not all((account, self.cloudflare_token)) or (sources is None and not youtube_key):
             raise ResearchUnavailable()
+        self.sources: tuple[ResearchSource, ...] = sources if sources is not None else (
+            YouTubeSource(youtube_key, request_json), HackerNewsSource(request_json), AppStoreSource(request_json),
+            StackExchangeSource(os.environ.get("STACKEXCHANGE_KEY", "").strip(), request_json),
+            bluesky_source(os.environ.get("BLUESKY_HANDLE", "").strip(), os.environ.get("BLUESKY_APP_PASSWORD", "").strip()),
+            MastodonSource(os.environ.get("MASTODON_INSTANCES", "")),
+        )
         self.qdrant_base, self.qdrant_key = qdrant_settings()
         self.cloudflare_url = cloudflare_model_url(account)
         self.rerank_url = cloudflare_model_url(account, RERANK_MODEL)
         self.cache = cache if cache is not None else PostgresCategoryCache(
-            f"{self.qdrant_base}/{EMBEDDING_MODEL}/mean/review-price-v6-hybrid-chunks"
+            f"{self.qdrant_base}/{EMBEDDING_MODEL}/mean/v10-social-sources"
         )
         self.category = ""
         self.batch_id = run_id
@@ -252,29 +176,84 @@ class LiveResearch:
 
     def index(self, category: str) -> list[Comment]:
         self.category = category
-        batch = self.cache.load(category, self.refresh)
-        self.batch_committed = True
-        self.batch_id = batch.id
-        if not batch.comments:
+        if self.founder_rows and not self.founder_points:
+            self.index_founder()
+        public_comments: list[Comment] = []
+        try:
+            batch = self.cache.load(category, self.refresh)
+        except ResearchUnavailable:
+            if not self.founder_points:
+                raise
+            self.batch_id = self.run_id
+        else:
+            self.batch_committed = True
+            self.batch_id = batch.id
+            public_comments = batch.comments
+        if not public_comments and not self.founder_points:
             raise InsufficientEvidence()
-        self.comments = {comment_point_id(batch.id, category, comment.ref): comment for comment in batch.comments}
+        self.comments = {
+            comment_point_id(self.batch_id, category, comment.ref): comment for comment in public_comments
+        } | self.founder_points
         self.keyword_index = BM25(self.comments)
-        return batch.comments
+        return [*public_comments, *self.founder_points.values()]
+
+    def index_founder(self) -> None:
+        if self.owner_id is None or self.founder_write is None:
+            raise ResearchUnavailable()
+        points = {comment_point_id(self.run_id, "founder", row.ref): row for row in self.founder_rows}
+        texts = [row.text for row in points.values()]
+        # Up to 500 rows with 20 excerpts per request. Keep provider concurrency bounded.
+        with ThreadPoolExecutor(max_workers=4) as workers:
+            jobs = [workers.submit(copy_context().run, partial(self.embed, texts[start:start + EMBED_BATCH]))
+                    for start in range(0, len(texts), EMBED_BATCH)]
+            vectors = [vector for job in jobs for vector in job.result()]
+        prepare_collection(self.qdrant_base, self.qdrant_key)
+        observed_at = int(time())
+        with self.founder_write():
+            response = self.qdrant("/points?wait=true", "PUT", {"points": [
+                {"id": key, "vector": vector, "payload": {
+                    "source": "founder", "run_id": str(self.run_id), "user_id": str(self.owner_id),
+                    "created_at": observed_at, "date": row.date,
+                }} for (key, row), vector in zip(points.items(), vectors, strict=True)
+            ]})
+            result = response.get("result")
+            if not isinstance(result, dict) or result.get("status") != "completed":
+                raise ResearchUnavailable()
+        self.founder_points = points
 
     def refresh(self) -> CategoryBatch:
         observed_at = datetime.now(UTC)
-        comments = chunk_corpus(youtube_comments(self.category, self.youtube_key))
+        items = []
+        failures = 0
+        seen: set[str] = set()
+        with ThreadPoolExecutor(max_workers=4) as workers:
+            futures = [
+                workers.submit(copy_context().run, partial(source.fetch, self.category)) for source in self.sources
+            ]
+            for source, future in zip(self.sources, futures, strict=True):
+                try:
+                    items.extend(clean_source_items(source, self.category, seen, fetched=future.result()))
+                except ResearchUnavailable:
+                    failures += 1
+                    logger.warning("[CM] step=research.source_fetch status=failed source=%s", source.name)
+        if not items and failures:
+            raise ResearchUnavailable()
+        comments = chunk_corpus(items)
         if not comments:
             return CategoryBatch(self.run_id, [], observed_at)
         vectors = self.embed([comment.text for comment in comments])
         prepare_collection(self.qdrant_base, self.qdrant_key)
-        payload = {
-            "run_id": str(self.run_id), "category": self.category,
-            "created_at": int(observed_at.timestamp()),
-        }
         self.upsert_attempted = True
         self.qdrant("/points?wait=true", "PUT", {"points": [
-            {"id": comment_point_id(self.run_id, self.category, comment.ref), "vector": vector, "payload": payload}
+            {
+                "id": comment_point_id(self.run_id, self.category, comment.ref), "vector": vector,
+                "payload": {
+                    "run_id": str(self.run_id), "category": self.category,
+                    "created_at": int(observed_at.timestamp()), "source": comment.source,
+                    "url": comment.video_url, "date": comment.date,
+                    **({"rating": comment.rating} if comment.rating is not None else {}),
+                },
+            }
             for comment, vector in zip(comments, vectors, strict=True)
         ]})
         return CategoryBatch(self.run_id, comments, observed_at)
@@ -317,18 +296,25 @@ class LiveResearch:
             return [future.result() for future in futures]
 
     def vector_rankings(self, queries: list[str]) -> list[list[str]]:
-        restrictions = [
+        public_restrictions = [
             {"key": "run_id", "match": {"value": str(self.batch_id)}},
             {"key": "category", "match": {"value": self.category}},
             {"key": "created_at", "range": {"gt": int(time()) - 24 * 3600}},
         ]
+        public_filter = {"must": public_restrictions, "must_not": [{"key": "source", "match": {"value": "founder"}}]}
+        search_filter: dict = public_filter
+        if self.owner_id is not None and self.founder_points:
+            search_filter = {"should": [public_filter, {"must": [
+                *founder_filter(self.run_id, self.owner_id),
+                {"key": "created_at", "range": {"gt": int(time()) - 24 * 3600}},
+            ]}]}
         vectors, embedded = QUERY_EMBEDDINGS.get(
             self.cloudflare_url, self.category, queries, self.embed,
         )
         event(logging.DEBUG, "research.query_embeddings", "succeeded",
               metrics={"queries": len(queries), "embedded": embedded})
         searches = [
-            {"query": vector, "filter": {"must": restrictions}, "limit": CANDIDATE_LIMIT,
+            {"query": vector, "filter": search_filter, "limit": CANDIDATE_LIMIT,
              "with_payload": False, "with_vector": False}
             for vector in vectors
         ]
@@ -366,7 +352,10 @@ class LiveResearch:
             return
         try:
             self.qdrant("/points/delete?wait=true", "POST", {
-                "filter": {"must": [{"key": "run_id", "match": {"value": str(self.run_id)}}]},
+                "filter": {
+                    "must": [{"key": "run_id", "match": {"value": str(self.run_id)}}],
+                    "must_not": [{"key": "source", "match": {"value": "founder"}}],
+                },
             })
         except ResearchUnavailable:
             logger.warning(

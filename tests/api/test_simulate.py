@@ -33,7 +33,7 @@ def test_capacity_stays_reserved_while_timed_out_worker_exits(
     monkeypatch.setattr(main, "MAX_ACTIVE_SIMULATIONS", 1)
     monkeypatch.setattr(main, "SIMULATION_TIMEOUT_SECONDS", 0.05)
 
-    def blocked_graph(*args: object) -> None:
+    def blocked_graph(*args: object, **kwargs: object) -> None:
         started.set()
         release.wait(3)
 
@@ -149,10 +149,10 @@ def test_five_runs_overlap_and_sixth_is_rejected(monkeypatch: pytest.MonkeyPatch
     def require_test_user(request: Request) -> UUID:
         return UUID(request.headers["X-Test-User"])
 
-    def blocked_graph(idea, chat, on_node):
+    def blocked_graph(idea, chat, on_node, **kwargs):
         ready.wait(timeout=5)
         assert release.wait(5)
-        return original(idea, chat, on_node)
+        return original(idea, chat, on_node, **kwargs)
 
     monkeypatch.setitem(app.dependency_overrides, require_user, require_test_user)
     monkeypatch.setattr(main, "run_simulation", blocked_graph)

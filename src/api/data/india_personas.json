@@ -170,6 +170,12 @@
       "period": "workday"
     }
   },
+  "purchase_budget_model": {
+    "income_shares": [0.05, 0.10, 0.15],
+    "weights": [25, 50, 25],
+    "rounding_inr": 100,
+    "note": "Application assumptions for the offer as priced. These are neither PLFS estimates nor household disposable income."
+  },
   "income_model": {
     "casual_workdays_per_month": 22,
     "multipliers": [

@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from src.api import research_providers
+from src.api import research_http, research_providers
 from src.api.category_cache import CategoryBatch
 from src.api.research import Comment, InsufficientEvidence, MockResearch, clean_comment, reason_query, resolve_category
 from src.api.simulation import IdeaInput, PersonaPanel, SearchPhrase, mock_panel
@@ -41,7 +41,7 @@ def test_mock_research_pipeline_is_deterministic_and_offline(monkeypatch: pytest
     def no_network(*args: object, **kwargs: object) -> None:
         pytest.fail("Mock attempted a provider request")
 
-    monkeypatch.setattr(research_providers, "urlopen", no_network)
+    monkeypatch.setattr(research_http, "urlopen", no_network)
     steps = []
     first = run_simulation(IDEA, mock_chat(IDEA), lambda name, value: steps.append((name, value)))
     assert first == run_simulation(IDEA, mock_chat(IDEA))
@@ -103,6 +103,12 @@ def test_live_provider_flow_caps_youtube_and_filters_qdrant(
     def provider(url, headers, *, method="GET", body=None):
         parsed = urlsplit(url)
         params = parse_qs(parsed.query)
+        if parsed.hostname == "api.stackexchange.com":
+            return {"items": []}
+        if parsed.hostname == "itunes.apple.com":
+            return {"results": []}
+        if parsed.hostname == "hn.algolia.com":
+            return {"hits": []}
         if parsed.path.endswith("/search"):
             assert params["q"] == ["tiffin review price"]
             assert params["maxResults"] == ["4"]
@@ -136,7 +142,8 @@ def test_live_provider_flow_caps_youtube_and_filters_qdrant(
             for point in body["points"]:
                 point_ids.append(point["id"])
                 assert point["payload"]["run_id"] == str(run_id)
-                assert set(point["payload"]) == {"run_id", "category", "created_at"}
+                assert set(point["payload"]) == {"run_id", "category", "created_at", "source", "url", "date"}
+                assert point["payload"]["source"] == "youtube"
             return {"result": {}}
         if parsed.path.endswith("/points/query/batch"):
             for search in body["searches"]:
@@ -155,6 +162,10 @@ def test_live_provider_flow_caps_youtube_and_filters_qdrant(
 
     monkeypatch.setattr(research_providers, "request_json", provider)
     cache = TestCategoryCache()
+    mastodon = research_providers.MastodonSource(request=lambda _url: ([], {}))
+    monkeypatch.setattr(research_providers, "MastodonSource", lambda _config: mastodon)
+    monkeypatch.delenv("BLUESKY_HANDLE", raising=False)
+    monkeypatch.delenv("BLUESKY_APP_PASSWORD", raising=False)
     research = research_providers.LiveResearch(run_id, cache)
     comments = research.index("tiffin")
     try:
@@ -186,7 +197,9 @@ def test_failed_vector_upsert_cleans_only_the_uncommitted_batch(
     research = research_providers.LiveResearch(run_id, cache)
     comment = Comment("c1", "Weekday tiffin meals cost too much.",
                       "https://www.youtube.com/watch?v=Fixture0001")
-    monkeypatch.setattr(research_providers, "youtube_comments", lambda category, key: [comment])
+    from src.api.hacker_news_source import FakeHackerNewsSource
+
+    research.sources = (FakeHackerNewsSource(comment.text),)
     monkeypatch.setattr(research, "embed", lambda texts: [[1.0] * research_providers.VECTOR_DIMENSIONS])
     requests: list[tuple[str, str, dict]] = []
 
@@ -199,7 +212,7 @@ def test_failed_vector_upsert_cleans_only_the_uncommitted_batch(
         assert path == "/points/delete"
         return BytesIO(b'{"result":{}}')
 
-    monkeypatch.setattr(research_providers, "urlopen", qdrant)
+    monkeypatch.setattr(research_http, "urlopen", qdrant)
     with pytest.raises(research_providers.ProviderHttpError) as error:
         run_simulation(IDEA, mock_chat(IDEA), research=research)
 
@@ -208,7 +221,10 @@ def test_failed_vector_upsert_cleans_only_the_uncommitted_batch(
     assert upsert[:2] == ("PUT", "/points")
     assert upsert[2]["points"][0]["payload"]["run_id"] == str(run_id)
     assert cleanup == ("POST", "/points/delete", {
-        "filter": {"must": [{"key": "run_id", "match": {"value": str(run_id)}}]},
+        "filter": {
+            "must": [{"key": "run_id", "match": {"value": str(run_id)}}],
+            "must_not": [{"key": "source", "match": {"value": "founder"}}],
+        },
     })
     assert cache.batches == {}
 

@@ -28,6 +28,10 @@ MODEL_TIMEOUT_SECONDS = 15
 DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite"
 
 
+def sampling_temperature(step: str) -> float:
+    return 0.2 if step in {"personas_sample", "persona_vote_2", "persona_vote_3"} else 0.0
+
+
 class StructuredProvider(Protocol):
     def structured(self, schema: type[Model]) -> Runnable[Messages, Model]: ...
 
@@ -92,7 +96,7 @@ class GeminiProvider:
                 "generationConfig": {
                     "responseMimeType": "application/json",
                     "responseJsonSchema": response_schema,
-                    "temperature": 0,
+                    "temperature": sampling_temperature(step),
                     "maxOutputTokens": completion,
                     "thinkingConfig": {"thinkingLevel": "MINIMAL"},
                 },

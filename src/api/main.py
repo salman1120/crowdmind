@@ -33,9 +33,10 @@ from .runs import (
     AcceptedRun, RunDetail, RunInProgress, RunNoLongerActive, RunStore, RunStoreUnavailable,
     RunSummary, get_store,
 )
-from .research import InsufficientEvidence, ResearchUnavailable
+from .founder_evidence import MAX_CSV_BYTES, FounderCSV, InvalidFounderCSV
+from .research import Comment, InsufficientEvidence, MockResearch, ResearchUnavailable
 from .research_providers import LiveResearch
-from .simulation import DebateRound, IdeaInput, PersonaPanel, SearchPhrase
+from .simulation import BiasFlags, DebateRound, IdeaInput, PersonaAnswers, PersonaPanel, SearchPhrase
 from .simulation_graph import (
     InvalidCitationOutput, InvalidPanelOutput, live_model, mock_chat, run_simulation,
 )
@@ -49,6 +50,7 @@ if is_local_dev:
 
 configure_logging()
 MAX_SIMULATION_BODY_BYTES = 32 * 1024
+MAX_UPLOAD_BODY_BYTES = MAX_SIMULATION_BODY_BYTES + 6 * MAX_CSV_BYTES
 MAX_ACTIVE_SIMULATIONS = 5
 SIMULATION_TIMEOUT_SECONDS = 85
 
@@ -149,16 +151,18 @@ class SimulationBodyLimit:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or scope["method"] != "POST" or scope["path"].rstrip("/") != "/simulate":
+        path = scope["path"].rstrip("/") if scope["type"] == "http" else ""
+        if scope["type"] != "http" or scope["method"] != "POST" or path not in {"/simulate", "/simulate/with-evidence"}:
             await self.app(scope, receive, send)
             return
+        limit = MAX_UPLOAD_BODY_BYTES if path == "/simulate/with-evidence" else MAX_SIMULATION_BODY_BYTES
         body = bytearray()
         while True:
             message = await receive()
             if message["type"] == "http.disconnect":
                 return
             chunk = message.get("body", b"")
-            if len(body) + len(chunk) > MAX_SIMULATION_BODY_BYTES:
+            if len(body) + len(chunk) > limit:
                 response = error_response(413, "PAYLOAD_TOO_LARGE", "The simulation request is too large.")
                 await response(scope, receive, send)
                 return
@@ -218,7 +222,8 @@ async def validation_error(
 
 
 async def complete_run(
-    store: RunStore, user_id: UUID, run_id: UUID, idea: IdeaInput, mode: str
+    store: RunStore, user_id: UUID, run_id: UUID, idea: IdeaInput, mode: str,
+    founder_rows: list[Comment] | None = None,
 ) -> None:
     started = monotonic()
     deadline = started + SIMULATION_TIMEOUT_SECONDS
@@ -237,7 +242,8 @@ async def complete_run(
 
     def execute() -> None:
         if mode == "mock":
-            result = run_simulation(idea, mock_chat(idea), on_node)
+            chat = mock_chat(idea, use_budgets=True)
+            result = run_simulation(idea, chat, on_node, research=MockResearch(founder_rows), calibrate=True)
         else:
             gemini_key = os.environ.get("GEMINI_API_KEY")
             gemini_model = os.environ.get("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL
@@ -251,12 +257,19 @@ async def complete_run(
             )
             result = run_simulation(
                 idea, provider.structured(PersonaPanel), on_node,
-                research=LiveResearch(run_id),
+                research=LiveResearch(
+                    run_id, owner_id=user_id if founder_rows else None, founder_rows=founder_rows,
+                    founder_write=lambda: store.founder_write(user_id, run_id),
+                ),
+                profile_seed=str(run_id),
                 grounded=True,
                 category_chat=provider.structured(SearchPhrase),
                 debate_chat=provider.structured(DebateRound, reasoning=True),
                 step_scope=provider.step,
                 use_persona_pools=True,
+                calibrate=True,
+                answer_chat=provider.structured(PersonaAnswers),
+                bias_chat=provider.structured(BiasFlags, reasoning=True),
             )
         if previous_node:
             event(logging.INFO, previous_node, "succeeded", started=node_started)
@@ -344,6 +357,30 @@ async def simulate(
     store: Annotated[RunStore, Depends(get_store)],
     limiter: Annotated[UpstashRateLimiter, Depends(get_rate_limiter)],
 ) -> AcceptedRun | JSONResponse:
+    return await admit_simulation(idea, request, response, user_id, store, limiter)
+
+
+@app.post("/simulate/with-evidence", response_model=AcceptedRun, status_code=202)
+async def simulate_with_evidence(
+    idea: IdeaInput,
+    evidence: FounderCSV,
+    request: Request,
+    response: Response,
+    user_id: Annotated[UUID, Depends(require_user)],
+    store: Annotated[RunStore, Depends(get_store)],
+    limiter: Annotated[UpstashRateLimiter, Depends(get_rate_limiter)],
+) -> AcceptedRun | JSONResponse:
+    try:
+        rows = await run_in_threadpool(evidence.comments, mock=os.environ.get("AI_MODE", "mock") == "mock")
+    except InvalidFounderCSV as exc:
+        return error_response(422, "INVALID_CSV", str(exc))
+    return await admit_simulation(idea, request, response, user_id, store, limiter, founder_rows=rows)
+
+
+async def admit_simulation(
+    idea: IdeaInput, request: Request, response: Response, user_id: UUID,
+    store: RunStore, limiter: UpstashRateLimiter, *, founder_rows: list[Comment] | None = None,
+) -> AcceptedRun | JSONResponse:
     mode = os.environ.get("AI_MODE", "mock")
     if mode not in {"mock", "live"}:
         return error_response(503, "LIVE_DISABLED", "This simulation mode is unavailable.")
@@ -356,7 +393,10 @@ async def simulate(
     await slots.acquire()
     started = monotonic()
     try:
-        run_id = await run_in_threadpool(store.enqueue, user_id, idea, limiter, live=mode == "live")
+        if founder_rows and mode == "live":
+            run_id = await run_in_threadpool(store.enqueue, user_id, idea, limiter, live=True, has_founder_vectors=True)
+        else:
+            run_id = await run_in_threadpool(store.enqueue, user_id, idea, limiter, live=mode == "live")
     except ProviderBudgetExhausted as exc:
         slots.release()
         return error_response(503, "PROVIDER_QUOTA", "Live simulation is at its shared limit. Try again later.",
@@ -381,7 +421,7 @@ async def simulate(
     event(logging.INFO, "simulation.admission", "accepted", started=started, run_id=run_id)
     token = run_context.set(run_id)
     try:
-        task = asyncio.create_task(complete_run(store, user_id, run_id, idea, mode))
+        task = asyncio.create_task(complete_run(store, user_id, run_id, idea, mode, founder_rows))
     finally:
         run_context.reset(token)
     tasks.add(task)
@@ -440,6 +480,9 @@ def delete_run(
                               retry_after=exc.retry_after)
     except RateLimitUnavailable:
         return error_response(503, "RATE_LIMIT_UNAVAILABLE", "Run deletion is temporarily unavailable.",
+                              retryable=True)
+    except ResearchUnavailable:
+        return error_response(503, "RETRIEVAL_UNAVAILABLE", "Private evidence could not be deleted. Try again shortly.",
                               retryable=True)
     except RunInProgress:
         return error_response(409, "RUN_IN_PROGRESS", "This simulation is still running. Try deleting it again shortly.",

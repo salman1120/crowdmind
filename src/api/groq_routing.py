@@ -15,14 +15,15 @@ from langchain_core.runnables import Runnable, RunnableLambda
 from langchain_groq import ChatGroq
 
 from .groq_budget import GroqBudget, ModelCapacityError, Reservation
-from .model_providers import GroqProvider, LiveProvider, Messages, Model, StructuredProvider
+from .model_providers import GroqProvider, LiveProvider, Messages, Model, StructuredProvider, sampling_temperature
 from .rate_limit import RateLimitUnavailable
 from .telemetry import event, model_call_context
 
 FAST_MODEL = "openai/gpt-oss-20b"
 REASONING_MODEL = "openai/gpt-oss-120b"
 # (maximum prompt + completion, maximum completion including reasoning)
-STEP_LIMITS = {"category": (600, 160), "personas": (2200, 750),
+STEP_LIMITS = {"category": (600, 160), "personas": (2200, 750), "personas_sample": (2200, 750),
+               "persona_vote_2": (1550, 550), "persona_vote_3": (1550, 550), "bias_recheck": (1500, 350),
                "debate_round_1": (1500, 640), "debate_round_2": (1750, 640), "debate_round_3": (1750, 640)}
 PROVIDER_FRAMING_ALLOWANCE = 80
 
@@ -73,6 +74,7 @@ class MeteredGroqClient:
             step.budget.release_validation(reservation)
             raise TimeoutError
         kwargs["max_completion_tokens"] = completion
+        kwargs["temperature"] = sampling_temperature(step.name)
         kwargs.pop("max_tokens", None)
         response_headers = None
         usage = None
