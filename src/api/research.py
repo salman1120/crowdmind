@@ -289,11 +289,19 @@ class MockResearch:
         self.comments: list[Comment] = []
         self.vectors: list[list[float]] = []
 
-    def index(self, category: str) -> list[Comment]:
-        fixture_category = next(
-            (name for name in FIXTURES if name == category or category in name),
-            next(iter(FIXTURES)),
+    @staticmethod
+    def fixture_category(category: str) -> str:
+        return next(
+            (name for name in FIXTURES if name == category or category in name), next(iter(FIXTURES)),
         )
+
+    def restore(self, category: str, corpus: list[Comment]) -> None:
+        fixture = self.fixture_category(category)
+        self.comments = list(corpus)
+        self.vectors = [fake_embedding(f"{fixture} {comment.text}") for comment in self.comments]
+
+    def index(self, category: str) -> list[Comment]:
+        fixture_category = self.fixture_category(category)
         group = list(FIXTURES).index(fixture_category)
         from .research_agent import MOCK_PLAN
 
@@ -314,9 +322,7 @@ class MockResearch:
                 position: replace(row, ref=f"c{position}", is_fixture=True)
                 for position, row in zip(positions, clean_source_items(source, fixture_category, set()), strict=True)
             })
-        self.comments = [fixture_comments[i] for i in sorted(fixture_comments)]
-        self.comments.extend(self.founder_rows)
-        self.vectors = [fake_embedding(f"{fixture_category} {c.text}") for c in self.comments]
+        self.restore(category, [fixture_comments[i] for i in sorted(fixture_comments)] + self.founder_rows)
         return self.comments
 
     def retrieve(self, queries: list[str], *, limit: int = TOP_K) -> list[list[Comment]]:

@@ -26,3 +26,18 @@ it("reassembles fragmented authenticated frames and ignores heartbeat comments",
     mocked.mockRestore();
   }
 });
+
+it("accepts resumed events starting after the original checkpoint and completes cleanly", async () => {
+  const resumed = new Response(
+    'id: 18\nevent: progress\ndata: {"step":"report","progress":95}\n\nevent: done\ndata: {}\n\n',
+    { headers: { "Content-Type": "text/event-stream" } },
+  );
+  const mocked = vi.spyOn(globalThis, "fetch").mockResolvedValue(resumed);
+  try {
+    const receive = vi.fn();
+    await readRunStream("https://api.example/runs/1/events?after=17", "owner", new AbortController().signal, receive);
+    expect(receive).toHaveBeenCalledExactlyOnceWith({ kind: "progress", seq: 18, step: "report", progress: 95 });
+  } finally {
+    mocked.mockRestore();
+  }
+});

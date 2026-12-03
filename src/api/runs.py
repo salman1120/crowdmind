@@ -16,6 +16,7 @@ from .model_usage import AIUsage
 from .offer_replay import OfferComparison, SavedOfferEvidence, compare_offers
 from .rate_limit import RUN_LIMIT, RunQuota, UpstashRateLimiter, summarize_quota
 from .report_shares import ShareKey, ShareUnavailable, SharedReport, public_report
+from .run_checkpoint import RecoveryCandidate, RunInputs, RunLeaseBusy
 from .run_events import EventBatch, EventDraft, RunEvent
 from .simulation import IdeaInput, SimulationResult
 from .telemetry import timed_step
@@ -97,6 +98,7 @@ class RunStore:
     def enqueue(
         self, user_id: UUID, idea: IdeaInput, limiter: UpstashRateLimiter, *, live: bool = False,
         has_founder_vectors: bool = False, rerun_of: UUID | None = None,
+        inputs: RunInputs | None = None,
     ) -> UUID:
         run_id = uuid4()
         with self.connection(user_id) as conn:
@@ -132,6 +134,9 @@ class RunStore:
                 "INSERT INTO private.admissions (run_id, user_id) VALUES (%s, %s)",
                 (run_id, user_id),
             )
+            conn.execute("""
+                INSERT INTO private.run_jobs (run_id, mode, input) VALUES (%s, %s, %s)
+                """, (run_id, "live" if live else "mock", Jsonb(inputs.model_dump(mode="json") if inputs else {})))
         return run_id
 
     def delete(self, user_id: UUID, run_id: UUID) -> bool:
@@ -175,6 +180,90 @@ class RunStore:
                 GROUP BY clock.now
                 """, (user_id,)).fetchone())
         return summarize_quota(window["now_ms"], window["used"], window["oldest_ms"])
+
+    def durable_checkpoints(self) -> bool:
+        return bool(os.getenv("DATABASE_URL"))
+
+    @contextmanager
+    def worker_lease(self, run_id: UUID) -> Iterator[None]:
+        dsn = os.getenv("DATABASE_URL")
+        if not dsn or not self.durable_checkpoints():
+            yield
+            return
+        try:
+            with psycopg.connect(dsn, autocommit=True, connect_timeout=5) as conn:
+                result = conn.execute(
+                    "SELECT pg_try_advisory_lock(hashtextextended(%s, 151))", (str(run_id),)
+                ).fetchone()
+                if not result or not result[0]:
+                    raise RunLeaseBusy()
+                yield
+        except psycopg.Error:
+            raise RunStoreUnavailable() from None
+
+    def startup_recovery(self) -> list[RecoveryCandidate]:
+        dsn = os.getenv("DATABASE_URL")
+        if not dsn:
+            return []
+        try:
+            with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=5) as conn:
+                conn.execute("""
+                    UPDATE private.runs SET status = 'failed', failure_code = 'RUN_INTERRUPTED',
+                        failure_message = 'This run was interrupted and is too old to resume. Start a new run to try again.',
+                        finished_at = clock_timestamp()
+                    WHERE status IN ('queued', 'running') AND created_at <= clock_timestamp() - interval '10 minutes'
+                    """)
+                rows = conn.execute("""
+                    SELECT run.id, run.user_id, job.mode, job.input FROM private.runs AS run
+                    JOIN private.run_jobs AS job ON job.run_id = run.id
+                    WHERE run.status IN ('queued', 'running') AND run.created_at > clock_timestamp() - interval '10 minutes'
+                    ORDER BY run.created_at, run.id
+                    """).fetchall()
+        except psycopg.Error:
+            raise RunStoreUnavailable() from None
+        return [RecoveryCandidate(row["id"], row["user_id"], row["mode"], RunInputs.model_validate(row["input"]))
+                for row in rows]
+
+    def renew_for_recovery(self, user_id: UUID, run_id: UUID) -> float | None:
+        # Only the recovery worker may extend a deadline, after taking the worker lease.
+        dsn = os.getenv("DATABASE_URL")
+        if not dsn:
+            return None
+        try:
+            with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=5) as conn:
+                row = conn.execute("""
+                    UPDATE private.runs
+                    SET deadline_at = least(clock_timestamp() + interval '85 seconds', created_at + interval '10 minutes')
+                    WHERE id = %s AND user_id = %s AND status IN ('queued', 'running')
+                      AND created_at > clock_timestamp() - interval '10 minutes'
+                    RETURNING extract(epoch FROM deadline_at - clock_timestamp()) AS seconds
+                    """, (run_id, user_id)).fetchone()
+        except psycopg.Error:
+            raise RunStoreUnavailable() from None
+        return float(row["seconds"]) if row else None
+
+    def load_checkpoints(self, user_id: UUID, run_id: UUID) -> list[tuple[str, bytes]]:
+        with self.connection(user_id) as conn:
+            rows = conn.execute("""
+                SELECT checkpoint.codec, checkpoint.data FROM private.run_checkpoints AS checkpoint
+                JOIN private.runs AS run ON run.id = checkpoint.run_id
+                WHERE run.id = %s AND run.user_id = %s ORDER BY checkpoint.seq
+                """, (run_id, user_id)).fetchall()
+        return [(row["codec"], row["data"]) for row in rows]
+
+    def save_checkpoint(
+        self, user_id: UUID, run_id: UUID, codec: str, data: bytes, events: list[EventDraft],
+    ) -> None:
+        with self.connection(user_id) as conn:
+            if conn.execute("""
+                SELECT 1 FROM private.runs WHERE id = %s AND user_id = %s AND status IN ('queued', 'running')
+                  AND deadline_at > clock_timestamp() FOR UPDATE
+                """, (run_id, user_id)).fetchone() is None:
+                raise RunNoLongerActive()
+            conn.execute("""
+                INSERT INTO private.run_checkpoints (run_id, codec, data) VALUES (%s, %s, %s)
+                """, (run_id, codec, data))
+            self._insert_events(conn, run_id, events)
 
     def advance(self, user_id: UUID, run_id: UUID, step: str, progress: int) -> bool:
         with self.connection(user_id) as conn:
@@ -285,10 +374,14 @@ class RunStore:
     def reconcile(self, conn: psycopg.Connection[dict[str, Any]], user_id: UUID) -> None:
         conn.execute("""
             UPDATE private.runs SET status = 'failed', failure_code = 'RUN_INTERRUPTED',
-                failure_message = 'The simulation was interrupted. Please try again.',
+                failure_message = CASE WHEN created_at <= clock_timestamp() - interval '10 minutes'
+                    THEN 'This run was interrupted and is too old to resume. Start a new run to try again.'
+                    ELSE 'The simulation was interrupted. Please try again.' END,
                 finished_at = clock_timestamp()
             WHERE user_id = %s AND status IN ('queued', 'running')
                 AND deadline_at <= clock_timestamp()
+                AND (created_at <= clock_timestamp() - interval '10 minutes'
+                     OR NOT EXISTS (SELECT 1 FROM private.run_jobs WHERE run_id = private.runs.id))
             """, (user_id,))
 
     @timed_step("storage.list_runs")

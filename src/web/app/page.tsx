@@ -281,6 +281,7 @@ export default function Home() {
       if (!viewingSavedRun) {
         try {
           await readRunStream(`${apiUrl}/runs/${currentRun}/events`, accessToken, controller.signal, (event) => {
+            if (controller.signal.aborted) return;
             if (event.kind === "progress") {
               setProgress({ current_step: event.step, progress: event.progress });
             } else {

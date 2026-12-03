@@ -13,6 +13,7 @@ from src.api.model_usage import AIUsage
 from src.api.offer_replay import SavedOfferEvidence, compare_offers
 from src.api.rate_limit import RunQuota, UpstashRateLimiter, UserRateLimited, get_rate_limiter, summarize_quota
 from src.api.report_shares import ShareKey, SharedReport, public_report
+from src.api.run_checkpoint import RunInputs
 from src.api.run_events import EventBatch, EventDraft, RunEvent
 from src.api.runs import REFUNDABLE_FAILURES, RunDetail, RunInProgress, RunNoLongerActive, RunStore, RunSummary, get_store
 from src.api.simulation import IdeaInput, SimulationResult
@@ -29,12 +30,16 @@ class MemoryRunStore(RunStore):
         self.offer_evidence: dict[UUID, SavedOfferEvidence] = {}
         self.lock = Lock()
 
+    def durable_checkpoints(self) -> bool:
+        return False
+
     def is_disposable(self, user_id: UUID, email: str) -> bool:
         return False
 
     def enqueue(
         self, user_id: UUID, idea: IdeaInput, limiter: UpstashRateLimiter, *, live: bool = False,
         has_founder_vectors: bool = False, rerun_of: UUID | None = None,
+        inputs: RunInputs | None = None,
     ) -> UUID:
         with self.lock:
             rows = self.rows.setdefault(user_id, {})

@@ -66,6 +66,8 @@ The public web `/status` page calls the API without credentials. Render supplies
 
 The authenticated run stream uses Server-Sent Events with a 15-second heartbeat. Keep proxy buffering off for the stream and verify that a dropped stream falls back to polling.
 
+Recovery runs after the database migrations. Keep one Render API process and use the configured server role over a direct or session-mode Postgres connection for advisory leases and recovery writes. Check that a restart after a committed debate resumes under the same run ID and that interrupted runs older than 10 minutes fail. Terminal writes or retention clear the checkpoint and saved inputs.
+
 ## Health checks and smoke tests
 
 - Run `curl --fail-with-body --max-time 90 <render-url>/health` and verify HTTP 200 with `{"status":"ok"}`. The endpoint is a liveness check. Verify database, auth, and provider access through a signed-in run.

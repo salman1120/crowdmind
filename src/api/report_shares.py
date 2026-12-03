@@ -10,7 +10,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field
 
 from .research import clean_text
-from .simulation import Citation, ConfidenceRange, Decision, PanelReport, SimulationResult
+from .simulation import BetterOffer, Citation, ConfidenceRange, Decision, PanelReport, SimulationResult
 
 SHARE_LIFETIME_SECONDS = 7 * 24 * 3600
 
@@ -108,6 +108,10 @@ def public_report(result: SimulationResult, *, founder_run: bool) -> SharedRepor
                 if turn.objection:
                     turn.objection = redact(turn.objection, "Private objection")
         if private_evidence:
+            private_offer = BetterOffer(kind="plan", summary="The offer details are private.", price_inr=None)
+            report.better_offer = private_offer
+            for round_ in report.debate:
+                round_.better_offer = private_offer
             report.bias_flags = None
             report.quality_check = None
         else:

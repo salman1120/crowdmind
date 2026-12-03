@@ -24,6 +24,8 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 ## Stage 4 · Implementation
 
+- [x] Verify crash recovery after a committed debate, preserved quota, and terminal checkpoint cleanup.
+
 - [x] Verify the authenticated stream journal, event order, and the canonical final report.
 
 - [x] Verify read-only report sharing, signed expiry, owner revocation, and private evidence filtering.

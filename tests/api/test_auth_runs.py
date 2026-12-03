@@ -401,7 +401,8 @@ def test_expired_run_rejects_late_progress_and_result(
 
     with psycopg.connect(os.environ["CROWDMIND_TEST_DATABASE_URL"]) as conn:
         conn.execute(
-            "UPDATE private.runs SET deadline_at = clock_timestamp() - interval '1 second' WHERE id = %s",
+            """UPDATE private.runs SET deadline_at = clock_timestamp() - interval '1 second',
+                created_at = clock_timestamp() - interval '11 minutes' WHERE id = %s""",
             (run_id,),
         )
 

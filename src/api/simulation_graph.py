@@ -4,6 +4,7 @@ import os
 import re
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from operator import add
 from time import monotonic
@@ -42,6 +43,7 @@ from .research import (
     sanitize_city,
     sanitize_search_phrase,
 )
+from .run_checkpoint import CheckpointSaver
 from .run_events import EventDraft
 from .simulation import (
     BetterOffer,
@@ -100,6 +102,10 @@ class SimulationState(SimulationInput):
     reactions_by_position: Annotated[list[tuple[int, Customer]], add]
     debate_rounds: NotRequired[list[DebateRound]]
     result: NotRequired[SimulationResult]
+    durable_events: Annotated[list[EventDraft], add]
+    mock_corpus: NotRequired[list[Comment]]
+    evidence_captured_at: NotRequired[datetime]
+    offer_snapshot: NotRequired[OfferEvidence]
 
 
 def prompt_json(value: object) -> str:
@@ -215,8 +221,10 @@ def run_simulation(
     optional_deadline: float | None = None,
     quality_chat: Runnable[Messages, QualityCheck] | None = None,
     offer_replay: OfferReplay | None = None,
-    save_offer_evidence: Callable[[OfferEvidence], None] | None = None,
+    save_offer_evidence: Callable[[OfferEvidence, datetime | None], None] | None = None,
     publish_events: Callable[[list[EventDraft]], None] | None = None,
+    checkpointer: CheckpointSaver | None = None,
+    checkpoint_thread: str = "",
 ) -> SimulationResult:
     index = research if research is not None else MockResearch()
     profiles = ([persona.profile for persona in offer_replay.personas] if offer_replay is not None
@@ -319,7 +327,8 @@ def run_simulation(
         if offer_replay is not None:
             snapshot = offer_replay.evidence
             return {"category": snapshot.summary.search_phrase, "evidence": snapshot.evidence,
-                    "persona_evidence": snapshot.pools, "summary": snapshot.summary}
+                    "persona_evidence": snapshot.pools, "summary": snapshot.summary,
+                    "evidence_captured_at": offer_replay.captured_at}
         input_idea = state["idea"]
         city = None
         if category_chat is None:
@@ -363,7 +372,9 @@ def run_simulation(
         has_founder = any(comment.source == "founder" for comment in evidence)
         counted_sources = evidence if any((has_founder, has_hacker_news, has_app_store, has_stack_exchange,
                                            has_bluesky, has_mastodon, has_play_store, has_dataset)) else corpus
-        return {"category": search_phrase, "evidence": evidence, "persona_evidence": pools, "summary": EvidenceSummary(
+        return {"category": search_phrase, "evidence": evidence, "persona_evidence": pools,
+                "evidence_captured_at": getattr(index, "evidence_created_at", None) or datetime.now(UTC),
+                "mock_corpus": list(corpus) if isinstance(index, MockResearch) else [], "summary": EvidenceSummary(
             search_phrase=search_phrase, city=city, city_search_used=city_search_used,
             video_count=len({comment.video_url for comment in counted_sources if comment.source in (None, "youtube")}),
             has_hacker_news=has_hacker_news, has_app_store=has_app_store, has_stack_exchange=has_stack_exchange,
@@ -474,6 +485,8 @@ def run_simulation(
             raise InvalidCitationOutput()
         # Keep the mock fallback as one batched retrieval. Live reactions use the
         # already verified evidence, with no concurrent access to the research client.
+        if unanchored and offer_replay is None and isinstance(index, MockResearch) and not index.comments:
+            index.restore(state["category"], state.get("mock_corpus", []))
         fallback = iter(index.retrieve([
             reason_query(customer.reason) or state["category"] for customer in unanchored
         ]) if unanchored and offer_replay is None else [])
@@ -492,27 +505,27 @@ def run_simulation(
                     raise InvalidCitationOutput()
                 source = matched_source
             inputs.append({"position": position, "customer": customer, "source": source})
-        if save_offer_evidence is not None:
-            save_offer_evidence(OfferEvidence(
-                summary=state["summary"], evidence=state["evidence"], pools=state.get("persona_evidence", []),
-                citations=[item["source"] for item in inputs],
-            ))
-        return {"reaction_inputs": inputs, "reaction_started": started}
+        return {"reaction_inputs": inputs, "reaction_started": started, "offer_snapshot": OfferEvidence(
+            summary=state["summary"], evidence=state["evidence"], pools=state.get("persona_evidence", []),
+            citations=[item["source"] for item in inputs],
+        )}
+
 
     def fan_out(state: SimulationState) -> list[Send]:
         return [Send("react_persona", reaction) for reaction in state["reaction_inputs"]]
 
     @timed_step("graph.reactions.persona")
-    def react_persona(state: ReactionInput) -> dict[str, list[tuple[int, Customer]]]:
+    def react_persona(state: ReactionInput) -> dict[str, object]:
         source = state["source"]
         event(logging.DEBUG, "reactions.citation", "bound", evidence_ref=source.ref)
         customer = bind_citation(state["customer"], source)
         position = state["position"]
-        if publish_events is not None:
-            publish_events([EventDraft(f"reaction:{position}", "reaction", {
-                "persona_id": position + 1, "name": customer.name, "decision": customer.decision, "text": customer.reason,
-            })])
-        return {"reactions_by_position": [(position, customer)]}
+        events = [EventDraft(f"reaction:{position}", "reaction", {
+            "persona_id": position + 1, "name": customer.name, "decision": customer.decision, "text": customer.reason,
+        })]
+        if publish_events is not None and checkpointer is None:
+            publish_events(events)
+        return {"reactions_by_position": [(position, customer)], "durable_events": events}
 
 
     def collect_reactions(state: SimulationState) -> dict[str, list[Customer]]:
@@ -524,7 +537,7 @@ def run_simulation(
         return {"customers": customers}
 
     @timed_step("graph.debate", level=logging.INFO)
-    def debate(state: SimulationState) -> dict[str, list[DebateRound]]:
+    def debate(state: SimulationState) -> dict[str, object]:
         rounds = state.get("debate_rounds", [])
         progress("debate", 78 + 5 * len(rounds))
         round_number = len(rounds) + 1
@@ -568,12 +581,13 @@ def run_simulation(
             generate, ("DEBATE_V1", "AFFORDABILITY_V1") if calibrate else ("DEBATE_V1",),
             prompt_json(context), "DEBATE_RETRY_V1", InvalidPanelOutput,
         )
-        if publish_events is not None:
-            publish_events([EventDraft(f"debate:{round_number}:{turn.persona_id}", "debate_turn", {
-                "round": round_number, "persona_id": turn.persona_id, "decision": turn.decision,
-                "name": customers[turn.persona_id - 1].name, "text": turn.text,
-            }) for turn in validated.turns])
-        return {"debate_rounds": [*rounds, validated]}
+        events = [EventDraft(f"debate:{round_number}:{turn.persona_id}", "debate_turn", {
+            "round": round_number, "persona_id": turn.persona_id, "decision": turn.decision,
+            "name": customers[turn.persona_id - 1].name, "text": turn.text,
+        }) for turn in validated.turns]
+        if publish_events is not None and checkpointer is None:
+            publish_events(events)
+        return {"debate_rounds": [*rounds, validated], "durable_events": events}
 
     def after_debate(state: SimulationState) -> Literal["debate", "report"]:
         rounds = state["debate_rounds"]
@@ -686,9 +700,21 @@ def run_simulation(
     status = "failed"
     try:
         with tracing_context(enabled=False):
-            initial: SimulationInput = {"idea": idea}
+            initial: SimulationInput | None = {"idea": idea}
             config: RunnableConfig = {"max_concurrency": 5}
-            result = graph.compile().invoke(initial, config=config)["result"]
+            runner = graph.compile(checkpointer=checkpointer)
+            if checkpointer is not None:
+                config["configurable"] = {"thread_id": checkpoint_thread}
+                restored = runner.get_state(config)
+                if restored.values:
+                    initial = None
+                    captured_at = restored.values.get("evidence_captured_at")
+                    if captured_at is not None and captured_at <= datetime.now(UTC) - timedelta(hours=24):
+                        raise InsufficientEvidence()
+            output = runner.invoke(initial, config=config, durability="sync" if checkpointer is not None else None)
+            if save_offer_evidence is not None and output.get("offer_snapshot") is not None:
+                save_offer_evidence(output["offer_snapshot"], output.get("evidence_captured_at"))
+            result = output["result"]
         status = "succeeded"
         return result
     finally:

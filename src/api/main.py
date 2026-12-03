@@ -3,7 +3,7 @@ import logging
 import os
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from math import ceil
 from pathlib import Path
 from time import monotonic, time
@@ -37,6 +37,7 @@ from .report_shares import (
     SHARE_LIFETIME_SECONDS, ShareInput, ShareKey, ShareLink, ShareUnavailable, SharedReport,
     share_secret, sign_share, verify_share,
 )
+from .run_checkpoint import CheckpointSaver, RecoveryCandidate, RunInputs, RunLeaseBusy
 from .run_events import EventBatch, EventDraft
 from .runs import (
     AcceptedRun, RunDetail, RunInProgress, RunNoLongerActive, RunStore, RunStoreUnavailable,
@@ -79,9 +80,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.simulation_slots = asyncio.BoundedSemaphore(MAX_ACTIVE_SIMULATIONS)
     app.state.public_status = StatusCache()
     cleanup_task = asyncio.create_task(cleanup_loop()) if cleanup_enabled() else None
+    recovery_task = asyncio.create_task(recover_at_startup(app)) if os.getenv("DATABASE_URL") else None
     try:
         yield
     finally:
+        if recovery_task is not None:
+            recovery_task.cancel()
+            await asyncio.gather(recovery_task, return_exceptions=True)
         if cleanup_task is not None:
             cleanup_task.cancel()
             await asyncio.gather(cleanup_task, return_exceptions=True)
@@ -246,9 +251,53 @@ async def validation_error(
     return error_response(422, "INVALID_INPUT", message, fields)
 
 
+async def recover_at_startup(app: FastAPI) -> None:
+    store = RunStore()
+    try:
+        candidates = await run_in_threadpool(store.startup_recovery)
+    except RunStoreUnavailable:
+        event(logging.ERROR, "simulation.recovery", "failed", code="STORAGE_UNAVAILABLE")
+        return
+    await asyncio.gather(*(resume_candidate(app, store, candidate) for candidate in candidates))
+
+
+async def resume_candidate(app: FastAPI, store: RunStore, candidate: RecoveryCandidate) -> None:
+    slots = app.state.simulation_slots
+    tasks = app.state.simulations
+    async with slots:
+        task = asyncio.current_task()
+        tasks.add(task)
+        token = run_context.set(candidate.run_id)
+        try:
+            while True:
+                run = await run_in_threadpool(store.get, candidate.owner_id, candidate.run_id)
+                if run is None or run.status not in {"queued", "running"}:
+                    return
+                if run.created_at <= datetime.now(UTC) - timedelta(minutes=10):
+                    await persist_failure(store, candidate.owner_id, candidate.run_id, "RUN_INTERRUPTED",
+                                          "This run was interrupted and is too old to resume. Start a new run to try again.")
+                    return
+                if candidate.mode == "live" and (os.getenv("AI_MODE") != "live" or not os.getenv("GROQ_API_KEY")):
+                    await persist_failure(store, candidate.owner_id, candidate.run_id, "RUN_INTERRUPTED",
+                                          "Live mode is unavailable. This interrupted run could not resume.")
+                    return
+                try:
+                    await complete_run(store, candidate.owner_id, candidate.run_id, run.idea, candidate.mode,
+                                       candidate.inputs.founder_rows, candidate.inputs.offer_replay, recovering=True)
+                    return
+                except RunLeaseBusy:
+                    await asyncio.sleep(1)
+        except RunStoreUnavailable:
+            event(logging.ERROR, "simulation.recovery", "failed", code="STORAGE_UNAVAILABLE")
+        finally:
+            run_context.reset(token)
+            tasks.discard(task)
+
+
 async def complete_run(
     store: RunStore, user_id: UUID, run_id: UUID, idea: IdeaInput, mode: str,
     founder_rows: list[Comment] | None = None, offer_replay: OfferReplay | None = None,
+    *, recovering: bool = False,
 ) -> None:
     started = monotonic()
     deadline = started + SIMULATION_TIMEOUT_SECONDS
@@ -259,12 +308,16 @@ async def complete_run(
     offer_evidence: OfferEvidence | None = None
     captured_at = offer_replay.captured_at if offer_replay is not None else datetime.now(UTC)
 
-    def save_offer_evidence(evidence: OfferEvidence) -> None:
-        nonlocal offer_evidence
+    prior_runtime = 0
+
+    def save_offer_evidence(evidence: OfferEvidence, evidence_time: datetime | None) -> None:
+        nonlocal offer_evidence, captured_at
         offer_evidence = evidence
+        if evidence_time is not None:
+            captured_at = evidence_time
 
     def usage_snapshot() -> AIUsage:
-        return run_usage.snapshot(mock=mode == "mock", duration_ms=round((monotonic() - started) * 1000))
+        return run_usage.snapshot(mock=mode == "mock", duration_ms=prior_runtime + round((monotonic() - started) * 1000))
     event(logging.INFO, "simulation", "started")
 
     def on_node(step: str, progress: int) -> None:
@@ -280,7 +333,27 @@ async def complete_run(
         store.append_events(user_id, run_id, events)
 
     def execute() -> None:
-        nonlocal captured_at
+        with store.worker_lease(run_id):
+            execute_with_lease()
+
+    def execute_with_lease() -> None:
+        nonlocal deadline, prior_runtime
+        if recovering:
+            remaining = store.renew_for_recovery(user_id, run_id)
+            if remaining is None or remaining <= 0:
+                raise RunNoLongerActive()
+            deadline = monotonic() + remaining
+        checkpointer = None
+        if store.durable_checkpoints():
+            checkpointer = CheckpointSaver(
+                store.load_checkpoints(user_id, run_id) if recovering else [],
+                lambda codec, data, events: store.save_checkpoint(user_id, run_id, codec, data, events),
+                lambda: (used_prompt_hashes.copy(), usage_snapshot()),
+            )
+            used_prompt_hashes.update(checkpointer.previous_hashes)
+            if checkpointer.previous_usage is not None:
+                run_usage.restore(checkpointer.previous_usage)
+                prior_runtime = checkpointer.previous_usage.duration_ms
         if mode == "mock":
             profiles = [persona.profile for persona in offer_replay.personas] if offer_replay is not None else None
             chat = (mock_chat(idea, use_budgets=True, profiles=profiles) if profiles is not None
@@ -289,6 +362,7 @@ async def complete_run(
                 idea, chat, on_node, research=MockResearch(founder_rows), calibrate=True,
                 used_prompt_hashes=used_prompt_hashes, run_usage=run_usage,
                 offer_replay=offer_replay, save_offer_evidence=save_offer_evidence, publish_events=publish_events,
+                checkpointer=checkpointer, checkpoint_thread=str(run_id),
             )
         else:
             gemini_key = os.environ.get("GEMINI_API_KEY")
@@ -301,6 +375,8 @@ async def complete_run(
                 live_model(fast), live_model(reasoning),
                 GeminiProvider(gemini_key, gemini_model) if gemini_key else None, deadline, GroqBudget(),
             )
+            if checkpointer is not None and checkpointer.previous_usage is not None:
+                provider.provider.retry_available = checkpointer.previous_usage.transport_retries == 0
             research = LiveResearch(
                 run_id, owner_id=user_id if founder_rows else None, founder_rows=founder_rows,
                 founder_write=lambda: store.founder_write(user_id, run_id),
@@ -322,9 +398,8 @@ async def complete_run(
                 quality_chat=provider.optional(QualityCheck, REASONING_MODEL),
                 used_prompt_hashes=used_prompt_hashes, run_usage=run_usage,
                 offer_replay=offer_replay, save_offer_evidence=save_offer_evidence, publish_events=publish_events,
+                checkpointer=checkpointer, checkpoint_thread=str(run_id),
             )
-            if offer_replay is None:
-                captured_at = getattr(research, "evidence_created_at", None) or captured_at
         if previous_node:
             event(logging.INFO, previous_node, "succeeded", started=node_started)
         saved = SavedOfferEvidence(captured_at=captured_at, evidence=offer_evidence) if offer_evidence is not None else None
@@ -342,9 +417,14 @@ async def complete_run(
     except asyncio.CancelledError:
         worker.cancel()
         event(logging.WARNING, previous_node or "simulation", "interrupted", started=started, code=failure[0])
-        await persist_failure(store, user_id, run_id, *failure, prompt_hashes=used_prompt_hashes.copy(),
-                              ai_usage=usage_snapshot())
+        if not store.durable_checkpoints():
+            await persist_failure(store, user_id, run_id, *failure, prompt_hashes=used_prompt_hashes.copy(),
+                                  ai_usage=usage_snapshot())
         raise
+    except RunLeaseBusy:
+        if recovering:
+            raise
+        return
     except (TimeoutError, APITimeoutError):
         failure = ("RUN_TIMEOUT", "The simulation took too long. Please try again.")
     except RunNoLongerActive:
@@ -384,7 +464,8 @@ async def complete_run(
         else:
             failure = ("PROVIDER_UNAVAILABLE", "Could not reach the simulation model.")
     except Exception:
-        failure = ("INTERNAL_ERROR", "The simulation could not complete. Please try again.")
+        failure = (("RUN_INTERRUPTED", "The saved run could not be resumed. Start a new run to try again.")
+                   if recovering else ("INTERNAL_ERROR", "The simulation could not complete. Please try again."))
     event(logging.ERROR, previous_node or "simulation", "failed", started=started, code=failure[0])
     try:
         await persist_failure(store, user_id, run_id, *failure, retry_after_seconds=retry_after,
@@ -482,9 +563,12 @@ async def admit_simulation(
     try:
         if offer_replay is not None:
             run_id = await run_in_threadpool(store.enqueue, user_id, idea, limiter, live=mode == "live",
-                                             rerun_of=offer_replay.parent_id)
-        elif founder_rows and mode == "live":
-            run_id = await run_in_threadpool(store.enqueue, user_id, idea, limiter, live=True, has_founder_vectors=True)
+                                             rerun_of=offer_replay.parent_id, inputs=RunInputs(offer_replay=offer_replay))
+        elif founder_rows:
+            run_id = await run_in_threadpool(
+                store.enqueue, user_id, idea, limiter, live=mode == "live", has_founder_vectors=mode == "live",
+                inputs=RunInputs(founder_rows=founder_rows),
+            )
         else:
             run_id = await run_in_threadpool(store.enqueue, user_id, idea, limiter, live=mode == "live")
     except RunNoLongerActive:

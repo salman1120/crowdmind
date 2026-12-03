@@ -25,6 +25,8 @@ Public report links are revocable signed capabilities with a seven-day lifetime 
 
 The live journal and stream use the verified owner ID and database RLS. Event frames carry only run progress, reactions, and debate turns. They are private, uncached, and removed by retention cleanup or run deletion.
 
+The recovery journal and saved redacted inputs are owner-scoped private tables. Worker leases are server-owned. Checkpoints use an allowlisted serializer with pickle disabled and exclude exception bodies. Terminal writes clear the journal, and retention clears stale jobs.
+
 ## OWASP coverage and control checks
 
 | Standard | Coverage |

@@ -27,6 +27,12 @@ class RunModelUsage(BaseCallbackHandler):
         self._validation_retries = 0
         self._transport_retries = 0
 
+    def restore(self, prior: AIUsage) -> None:
+        with self._lock:
+            self._steps = {(row.step, row.provider, row.model): row.model_copy() for row in prior.steps}
+            self._validation_retries = prior.validation_retries
+            self._transport_retries = prior.transport_retries
+
     def dispatch(self, step: str, provider: Literal["groq", "gemini"], model: str) -> None:
         key = (step, provider, model)
         with self._lock:
