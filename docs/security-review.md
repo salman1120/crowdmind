@@ -19,6 +19,8 @@ Review date 2026-11-29. Scope covers repository source, database migrations and 
 | S11 Supply-chain monitoring and operational alerting | Medium | [requirements.txt:1](../src/api/requirements.txt#L1), [package-lock.json](../src/web/package-lock.json), [telemetry.py:18](../src/api/telemetry.py#L18) | Audit lockfiles and resolved Python environments in CI, review transitive changes, and configure alerts for authentication, capacity, and provider failure rates. | Local audit run. CI and alerts remain open. |
 | S12 Per-run model usage could disclose another account’s activity | Medium | [runs.py](../src/api/runs.py) · [model_usage.py](../src/api/model_usage.py) | Save only counters, duration, provider and model identifiers, and prompt hashes. Return them only through authenticated owner-scoped run detail. | Verified with owner and second-account tests on disposable PostgreSQL. |
 
+The public status endpoint returns a fixed operational schema and only reads aggregate counters. Secrets, account and request fields, run IDs, and provider error bodies are outside that schema.
+
 ## OWASP coverage and control checks
 
 | Standard | Coverage |

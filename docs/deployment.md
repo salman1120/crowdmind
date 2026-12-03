@@ -61,6 +61,8 @@ Use Vercel Hobby, the Next.js preset, Node.js 24 and `src/web` as the project ro
 
 Public values are built into the web bundle. Rebuild after changing them.
 
+The public web `/status` page calls the API without credentials. Render supplies the public build version through `RENDER_GIT_COMMIT`. Missing Postgres or Upstash telemetry appears as unavailable.
+
 ## Health checks and smoke tests
 
 - Run `curl --fail-with-body --max-time 90 <render-url>/health` and verify HTTP 200 with `{"status":"ok"}`. The endpoint is a liveness check. Verify database, auth, and provider access through a signed-in run.

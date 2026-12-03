@@ -29,6 +29,7 @@ from .model_providers import (
 )
 from .model_usage import AIUsage, RunModelUsage
 from .offer_replay import OfferEvidence, OfferPersona, OfferReplay, SavedOfferEvidence, revised_idea
+from .platform_status import PublicStatus, StatusCache
 from .rate_limit import (
     ProviderBudgetExhausted, RateLimitUnavailable, RunQuota, UpstashRateLimiter, UserRateLimited, get_rate_limiter,
 )
@@ -71,6 +72,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     tasks: set[asyncio.Task[None]] = set()
     app.state.simulations = tasks
     app.state.simulation_slots = asyncio.BoundedSemaphore(MAX_ACTIVE_SIMULATIONS)
+    app.state.public_status = StatusCache()
     cleanup_task = asyncio.create_task(cleanup_loop()) if cleanup_enabled() else None
     try:
         yield
@@ -125,6 +127,13 @@ async def log_request(
 @app.get("/health")
 def health() -> dict[str, Literal["ok"]]:
     return {"status": "ok"}
+
+
+@app.get("/status", response_model=PublicStatus)
+def public_status(request: Request, response: Response) -> PublicStatus:
+    response.headers["Cache-Control"] = "no-store"
+    cache: StatusCache = request.app.state.public_status
+    return cache.get(len(request.app.state.simulations), MAX_ACTIVE_SIMULATIONS)
 
 
 def error_response(

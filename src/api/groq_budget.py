@@ -8,7 +8,8 @@ from uuid import uuid4
 from .rate_limit import RateLimitUnavailable, UpstashRateLimiter
 
 MINUTE_LIMIT = 7_200
-DAY_LIMIT = 180_000
+PUBLISHED_DAY_LIMIT = 200_000
+DAY_LIMIT = PUBLISHED_DAY_LIMIT * 9 // 10
 PUBLISHED_MINUTE_LIMIT = 8_000
 # All keys for one model share a Redis Cluster hash tag.
 LEDGER = """
@@ -70,6 +71,18 @@ redis.call('PEXPIRE', KEYS[1], 86400000)
 return 0
 """
 
+DAILY_USAGE = """
+local clock = redis.call('TIME')
+local cutoff = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000) - 86400000
+local entries = redis.call('ZRANGEBYSCORE', KEYS[1], '(' .. cutoff, '+inf')
+local total = 0
+for _, member in ipairs(entries) do
+    total = total + (tonumber(string.match(member, ':s:(%d+)$')) or 0)
+end
+return total
+"""
+
+
 DURATION_PART = re.compile(r"([0-9]+(?:\.[0-9]+)?)(ms|s|m|h)")
 UNITS_MS = {"ms": 1, "s": 1000, "m": 60_000, "h": 3_600_000}
 
@@ -102,6 +115,12 @@ class Reservation:
 
 
 class GroqBudget:
+    def daily_usage(self, model: str) -> int:
+        url, token = UpstashRateLimiter.settings()
+        return UpstashRateLimiter.eval_command(url, token, [
+            "EVAL", DAILY_USAGE, 1, f"crowdmind:groq:{{{model}}}:ledger",
+        ], 2_147_483_647)
+
     def command(self, model: str, action: str, debit: str = "", hold: str = "", amount: int = 0,
                 count: int = 1, remaining: int = -1, reset: int = 60_000, provider_limit: int = 8_000) -> int:
         url, token = UpstashRateLimiter.settings()

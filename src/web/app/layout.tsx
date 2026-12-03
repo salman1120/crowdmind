@@ -12,7 +12,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
     <html lang="en">
       <body>
         {children}
-        <footer className="site-footer"><Link href="/privacy">Privacy</Link></footer>
+        <footer className="site-footer"><Link href="/privacy">Privacy</Link> <Link href="/status">Status</Link></footer>
       </body>
     </html>
   );
