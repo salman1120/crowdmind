@@ -145,6 +145,8 @@ def test_only_owner_can_read_or_delete_run(
     assert client.get("/runs", headers=owner).json()["items"][0]["id"] == run_id
     finished = wait_for_run(client, run_id, owner)
     assert finished["current_step"] == "done"
+    assert {"PERSONAS_V1", "PERSONA_REANSWER_V1", "DEBATE_V1"} <= finished["prompt_hashes"].keys()
+    assert "CATEGORY_V1" not in finished["prompt_hashes"]
     assert finished["result"]["buyPercent"] == 20 * sum(
         person["profile"]["budget_inr"] >= 1799 for person in finished["result"]["customers"]
     )

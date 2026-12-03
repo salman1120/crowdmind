@@ -55,14 +55,18 @@ class MemoryRunStore(RunStore):
     def advance(self, user_id: UUID, run_id: UUID, step: str, progress: int) -> bool:
         return self.update(user_id, run_id, status="running", current_step=step, progress=progress)
 
-    def finish(self, user_id: UUID, run_id: UUID, result: SimulationResult) -> bool:
-        return self.update(user_id, run_id, status="succeeded", current_step="done", progress=100, result=result)
+    def finish(
+        self, user_id: UUID, run_id: UUID, result: SimulationResult, *, prompt_hashes: dict[str, str] | None = None,
+    ) -> bool:
+        return self.update(user_id, run_id, status="succeeded", current_step="done", progress=100, result=result,
+                           prompt_hashes=prompt_hashes)
 
     def fail(
         self, user_id: UUID, run_id: UUID, code: str, message: str, retry_after_seconds: int | None = None,
+        *, prompt_hashes: dict[str, str] | None = None,
     ) -> None:
         self.update(user_id, run_id, status="failed", failure_code=code, failure_message=message,
-                    retry_after_seconds=retry_after_seconds)
+                    retry_after_seconds=retry_after_seconds, prompt_hashes=prompt_hashes)
 
     def update(self, user_id: UUID, run_id: UUID, **updates: object) -> bool:
         with self.lock:

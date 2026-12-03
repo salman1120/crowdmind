@@ -24,6 +24,8 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 ## Stage 4 · Implementation
 
+- [x] Verify versioned prompts against a golden SHA-256 manifest and save the hashes attempted by each run.
+
 - [x] Route existing category and batched reactions calls to the fast model and debate calls to the reasoning model. Reserve a validation retry per live step, meter model usage in Upstash, and keep the Phase B judge and report narrative out of Q1.
 - [x] Initialize the web and API projects and document their commands. Verified the health endpoint and status page in iteration I1.
 - [x] Implement and test the deterministic keyless `POST /simulate` endpoint.

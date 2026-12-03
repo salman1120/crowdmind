@@ -23,10 +23,7 @@ from .demographics import PersonaProfile, sample_profiles
 from .model_providers import MODEL_TIMEOUT_SECONDS, FakeProvider, Messages, Model
 from .model_usage import RunModelUsage
 from .hybrid_search import EVIDENCE_LIMIT, MIN_RELEVANT_SOURCES, source_ref
-from .prompts import (
-    AFFORDABILITY, BIAS_RECHECK, CATEGORY_V1, DEBATE_RETRY_V1, DEBATE_V1, PERSONA_REANSWER, PERSONAS_BY_LENS,
-    PERSONAS_V1, RETRY_BY_LENS, RETRY_V1,
-)
+from .prompts import prompt_hashes, prompt_text
 from .research import (
     Comment,
     InsufficientEvidence,
@@ -198,6 +195,7 @@ def run_simulation(
     calibrate: bool = False,
     answer_chat: Runnable[Messages, PersonaAnswers] | None = None,
     bias_chat: Runnable[Messages, BiasFlags] | None = None,
+    used_prompt_hashes: dict[str, str] | None = None,
 ) -> SimulationResult:
     index = research if research is not None else MockResearch()
     profiles = sample_profiles(profile_seed or idea.model_dump_json(), 5)
@@ -205,6 +203,7 @@ def run_simulation(
     budget_reasons = [over_budget_reason(price, profile) for profile in profiles] if calibrate else [None] * 5
     retry_available = True
     usage = RunModelUsage()
+    available_hashes = prompt_hashes() if used_prompt_hashes is not None else {}
 
     def call_model(model: Runnable[Messages, Model], messages: Messages) -> Model:
         usage.model_attempts += 1
@@ -214,14 +213,19 @@ def run_simulation(
     def invoke(
         step: str,
         operation: Callable[[Messages], Model],
-        messages: Messages,
+        names: tuple[str, ...],
+        payload: str,
         correction: str,
         error: type[InvalidPanelOutput],
     ) -> Model:
         nonlocal retry_available
         can_retry = retry_available if step_scope is None else True
+        messages: Messages = [SystemMessage(content="".join(map(prompt_text, names))), HumanMessage(content=payload)]
+        used_names = names
         with step_scope(step) if step_scope is not None else nullcontext():
             while True:
+                if used_prompt_hashes is not None:
+                    used_prompt_hashes.update({name: available_hashes[name] for name in used_names})
                 try:
                     return operation(messages)
                 except (OutputParserException, ValidationError, InvalidPanelOutput):
@@ -238,7 +242,8 @@ def run_simulation(
                 if step_scope is None:
                     retry_available = False
                 can_retry = False
-                messages = [*messages, HumanMessage(content=correction)]
+                messages = [*messages, HumanMessage(content=prompt_text(correction))]
+                used_names = (*names, correction)
 
     def progress(step: str, value: int) -> None:
         if on_node is not None:
@@ -276,11 +281,11 @@ def run_simulation(
             phrase = invoke(
                 "category",
                 lambda messages: SearchPhrase.model_validate(call_model(category_chat, messages)),
-                [SystemMessage(content=CATEGORY_V1), HumanMessage(content=prompt_json({
+                ("CATEGORY_V1",), prompt_json({
                     "name": clean_text(input_idea.name), "description": clean_text(input_idea.description),
                     "target_customer": clean_text(input_idea.target_customer),
-                }))],
-                "Return two to five product-specific search words and the named city or null.",
+                }),
+                "CATEGORY_RETRY_V1",
                 InvalidPanelOutput,
             )
             category = resolve_category(input_idea) if input_idea.category else sanitize_search_phrase(phrase.phrase)
@@ -354,15 +359,14 @@ def run_simulation(
                 return validate_persona_evidence(panel, pools)
             return validate_reason_evidence(panel, evidence) if grounded else panel
 
-        system = PERSONAS_BY_LENS if pools else PERSONAS_V1
+        system: tuple[str, ...] = ("PERSONAS_BY_LENS_V1" if pools else "PERSONAS_V1",)
         if calibrate and grounded:
-            system += AFFORDABILITY
+            system += ("AFFORDABILITY_V1",)
         panel = invoke(
             "personas_sample" if calibrate else "personas",
             generate,
-            [SystemMessage(content=system),
-             HumanMessage(content=prompt_json(payload))],
-            RETRY_BY_LENS if pools else RETRY_V1,
+            system, prompt_json(payload),
+            "RETRY_BY_LENS_V1" if pools else "RETRY_V1",
             InvalidPanelOutput,
         )
         if not calibrate:
@@ -370,17 +374,14 @@ def run_simulation(
 
         drafts = panel.customers
         cited = {comment.ref: comment.text for comment in evidence}
-        prompt = [
-            SystemMessage(content=PERSONA_REANSWER),
-            HumanMessage(content=prompt_json({
-                "idea": [idea_data["name"], str(idea_data["description"])[:220], idea_data["price_inr"]],
-                "personas": [
-                    [i, draft.name, profile.income_min_inr, profile.income_max_inr, profile.budget_inr,
-                     profile.city_tier, profile.occupation, cited.get(draft.evidence_ref or "", "")]
-                    for i, (draft, profile) in enumerate(zip(drafts, profiles, strict=True), 1)
-                ],
-            })),
-        ]
+        vote_payload = prompt_json({
+            "idea": [idea_data["name"], str(idea_data["description"])[:220], idea_data["price_inr"]],
+            "personas": [
+                [i, draft.name, profile.income_min_inr, profile.income_max_inr, profile.budget_inr,
+                 profile.city_tier, profile.occupation, cited.get(draft.evidence_ref or "", "")]
+                for i, (draft, profile) in enumerate(zip(drafts, profiles, strict=True), 1)
+            ],
+        })
         voter = answer_chat or fake_chat(PersonaAnswers(answers=[
             PersonaAnswer(persona_id=i, decision=draft.decision, reason=draft.reason[:120])
             for i, draft in enumerate(drafts, 1)
@@ -390,7 +391,7 @@ def run_simulation(
             return PersonaAnswers.model_validate(call_model(voter, messages))
 
         repeated = [
-            invoke(f"persona_vote_{number}", answer, prompt, "Return one answer for each ID 1 through 5.",
+            invoke(f"persona_vote_{number}", answer, ("PERSONA_REANSWER_V1",), vote_payload, "PERSONA_REANSWER_RETRY_V1",
                    InvalidPanelOutput).answers
             for number in (2, 3)
         ]
@@ -497,8 +498,8 @@ def run_simulation(
 
         validated = invoke(
             f"debate_round_{round_number}",
-            generate, [SystemMessage(content=DEBATE_V1 + AFFORDABILITY if calibrate else DEBATE_V1), HumanMessage(content=prompt_json(context))],
-            DEBATE_RETRY_V1, InvalidPanelOutput,
+            generate, ("DEBATE_V1", "AFFORDABILITY_V1") if calibrate else ("DEBATE_V1",),
+            prompt_json(context), "DEBATE_RETRY_V1", InvalidPanelOutput,
         )
         return {"debate_rounds": [*rounds, validated]}
 
@@ -530,7 +531,7 @@ def run_simulation(
 
             flags = invoke(
                 "bias_recheck", review,
-                [SystemMessage(content=BIAS_RECHECK), HumanMessage(content=prompt_json({
+                ("BIAS_RECHECK_V1",), prompt_json({
                     "original_offer": [clean_text(idea.name)[:100], clean_text(idea.description)[:200], idea.price_inr],
                     "buyers": [
                         [i, profile.budget_inr, clean_text(customer.reason)[:120], turn.text[:120],
@@ -538,8 +539,8 @@ def run_simulation(
                         for i, (customer, profile, turn) in enumerate(zip(customers, profiles, rounds[-1].turns, strict=True), 1)
                         if i in buyers
                     ],
-                }))],
-                "Return unique IDs from the given buyers only.", InvalidPanelOutput,
+                }),
+                "BIAS_RECHECK_RETRY_V1", InvalidPanelOutput,
             ).flags
         return {"result": build_result(customers, rounds, state.get("summary"), bias_flags=flags)}
 
