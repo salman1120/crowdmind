@@ -245,6 +245,27 @@ class ObjectionNames(BaseModel):
     names: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=48)]] = Field(max_length=5)
 
 
+class QualityScore(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    score: int = Field(ge=1, le=5)
+    note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=140)]
+
+
+class QualityCheck(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    reason_support: QualityScore
+    objection_alignment: QualityScore
+    offer_fit: QualityScore
+    unsupported_persona_ids: list[Annotated[int, Field(ge=1, le=5)]] = Field(max_length=5)
+
+    @field_validator("unsupported_persona_ids")
+    @classmethod
+    def unique_ids(cls, ids: list[int]) -> list[int]:
+        if len(ids) != len(set(ids)):
+            raise ValueError("Expected unique persona IDs")
+        return sorted(ids)
+
+
 class PanelReport(BaseModel):
     before: VoteTally
     after: VoteTally
@@ -255,6 +276,7 @@ class PanelReport(BaseModel):
     stop_reason: Literal["stable_votes", "round_cap"]
     bias_flags: list[BiasFlag] | None = None
     segmentation: Segmentation | None = None
+    quality_check: QualityCheck | None = None
 
 
 class SimulationResult(BaseModel):

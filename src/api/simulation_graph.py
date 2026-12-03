@@ -53,6 +53,8 @@ from .simulation import (
     EvidenceSummary,
     IdeaInput,
     ObjectionNames,
+    QualityCheck,
+    QualityScore,
     PersonaAnswer,
     PersonaAnswers,
     PersonaPanel,
@@ -206,6 +208,7 @@ def run_simulation(
     objection_embed: Callable[[list[str]], list[list[float]]] | None = None,
     objection_names: Runnable[Messages, ObjectionNames] | None = None,
     optional_deadline: float | None = None,
+    quality_chat: Runnable[Messages, QualityCheck] | None = None,
 ) -> SimulationResult:
     index = research if research is not None else MockResearch()
     profiles = sample_profiles(profile_seed or idea.model_dump_json(), 5)
@@ -264,7 +267,7 @@ def run_simulation(
         return optional_deadline is None or monotonic() + seconds < optional_deadline
 
     def invoke_optional(step: str, model: Runnable[Messages, Model], name: str, payload: str) -> Model | None:
-        if not time_for(MODEL_TIMEOUT_SECONDS + 2):
+        if not time_for(MODEL_TIMEOUT_SECONDS + 8):
             return None
         try:
             with step_scope(step) if step_scope is not None else nullcontext():
@@ -597,6 +600,32 @@ def run_simulation(
                                 and all(2 <= len(name.split()) <= 4 for name in cleaned)):
                             names = cleaned
                 panel.objections = summarize_groups(groups, names)
+        if panel is not None and quality_chat is not None:
+            payload = prompt_json({
+                "panel": [
+                    [i, clean_text(customer.reason)[:150], clean_text(customer.citation.quote or "") if customer.citation else ""]
+                    for i, customer in enumerate(result.customers, 1)
+                ],
+                "debate": [
+                    [[turn.persona_id, clean_text(turn.objection or ""), clean_text(turn.text)[:72]]
+                     for turn in round_.turns] for round_ in rounds
+                ],
+                "objections": [[clean_text(item.label), item.persona_ids] for item in panel.objections],
+                "better_offer": [panel.better_offer.kind, clean_text(panel.better_offer.summary), panel.better_offer.price_inr],
+            })
+            panel.quality_check = invoke_optional("quality_judge", quality_chat, "QUALITY_JUDGE_V1", payload)
+        elif panel is not None and calibrate and not grounded:
+            unsupported = [
+                i for i, customer in enumerate(result.customers, 1)
+                if not (customer.citation and set(re.findall(r"\w{4,}", customer.reason.casefold()))
+                        & set(re.findall(r"\w{4,}", (customer.citation.quote or "").casefold())))
+            ]
+            panel.quality_check = QualityCheck(
+                reason_support=QualityScore(score=max(1, 5 - len(unsupported)), note="Mock check uses shared words."),
+                objection_alignment=QualityScore(score=5, note="Mock objections come from the debate turns."),
+                offer_fit=QualityScore(score=3, note="Mock offer tests an introductory discount."),
+                unsupported_persona_ids=unsupported,
+            )
         return {"result": result}
 
     graph = StateGraph(SimulationState, input_schema=SimulationInput)

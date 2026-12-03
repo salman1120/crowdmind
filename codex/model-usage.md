@@ -79,3 +79,4 @@ The historical rows record work items. Some rows span multiple related prompts, 
 | 72 | Not recorded | 2026-12-03 | Implementation | Persist owner-only AI usage and render the report card | GPT-6.2 Sol | Medium | Verify model dispatches, retries, provider token metadata, ownership, migration, and rendering | Approx. 3.40M tokens (3.38M cached input), before final checks | Yes | No |
 | 73 | Not recorded | 2026-12-03 | Implementation | Report buyer segmentation | GPT-6.2 Sol | Medium | Verify group counts against the initial and final votes | Not recorded | Yes | No |
 | 74 | Not recorded | 2026-12-03 | Implementation | Cluster and attribute report objections | GPT-6.2 Sol | Medium | Verify semantic groups and the exact-label fallback | Not recorded | Yes | No |
+| 75 | Not recorded | 2026-12-03 | Implementation | Add optional report quality judge | GPT-6.2 Sol | Medium | Verify scores, flags, and report completion without a judge result | Not recorded | Yes | No |

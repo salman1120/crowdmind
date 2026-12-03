@@ -11,6 +11,14 @@ type SegmentTally = {
   after: { buy_count: number; buy_percent: number };
 };
 
+type QualityScore = { score: number; note: string };
+type QualityCheck = {
+  reason_support: QualityScore;
+  objection_alignment: QualityScore;
+  offer_fit: QualityScore;
+  unsupported_persona_ids: number[];
+};
+
 type Segmentation = Record<"city_tier" | "income_band" | "age_band", SegmentTally[]>;
 
 export type Simulation = {
@@ -44,6 +52,7 @@ export type Simulation = {
     before: { buy_percent: number };
     after: { buy_percent: number };
     segmentation?: Segmentation | null;
+    quality_check?: QualityCheck | null;
     bias_flags?: { persona_id: number; blocker: string }[] | null;
     objections: { label: string; count: number; persona_ids?: number[] }[];
     better_offer: { summary: string; price_inr: string | null };
@@ -302,6 +311,25 @@ export function Report({ result, usage }: { result: Simulation; usage?: AIUsage 
           </section>
         ))}
       </div>
+    </section>}
+    {report?.quality_check && <section className="card" aria-labelledby="quality-check-heading">
+      <div className="report-section-heading"><h3 id="quality-check-heading">Quality check</h3>
+        {demo && <span className="chip">Mock</span>}
+      </div>
+      <ul className="objections">
+        {([
+          ["Reasons and sources", report.quality_check.reason_support],
+          ["Objections and debate", report.quality_check.objection_alignment],
+          ["Better offer", report.quality_check.offer_fit],
+        ] as const).map(([label, score]) =>
+          <li key={label}><div>{label}<small className="muted persona-profile">{score.note}</small></div>
+            <span className="chip">{score.score}/5</span></li>
+        )}
+      </ul>
+      {report.quality_check.unsupported_persona_ids.length > 0 && <p className="muted">
+        Unsupported reasons flagged for {report.quality_check.unsupported_persona_ids.map((id) =>
+          result.customers[id - 1]?.name ?? `Persona ${id}`).join(", ")}.
+      </p>}
     </section>}
     {usage && <UsageCard usage={usage} />}
   </div>;

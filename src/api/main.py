@@ -37,7 +37,7 @@ from .runs import (
 from .founder_evidence import MAX_CSV_BYTES, FounderCSV, InvalidFounderCSV
 from .research import Comment, InsufficientEvidence, MockResearch, ResearchUnavailable
 from .research_providers import LiveResearch
-from .simulation import BiasFlags, DebateRound, IdeaInput, ObjectionNames, PersonaAnswers, PersonaPanel, SearchPhrase
+from .simulation import BiasFlags, DebateRound, IdeaInput, ObjectionNames, PersonaAnswers, PersonaPanel, QualityCheck, SearchPhrase
 from .simulation_graph import (
     InvalidCitationOutput, InvalidPanelOutput, live_model, mock_chat, run_simulation,
 )
@@ -290,6 +290,7 @@ async def complete_run(
                 objection_embed=getattr(research, "embed", None),
                 objection_names=provider.optional(ObjectionNames, FAST_MODEL),
                 optional_deadline=deadline,
+                quality_chat=provider.optional(QualityCheck, REASONING_MODEL),
                 used_prompt_hashes=used_prompt_hashes, run_usage=run_usage,
             )
         if previous_node:

@@ -24,6 +24,8 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 ## Stage 4 · Implementation
 
+- [x] Verify the optional quality judge, unsupported reason flags, and successful reports when judging is unavailable.
+
 - [x] Verify objection clustering, distinct persona attribution, and the exact-match fallback.
 
 - [x] Verify server-side buyer segmentation against initial and bias-adjusted final votes.
