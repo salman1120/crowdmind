@@ -1,0 +1,144 @@
+"""Atomic per-model reservations and usage reconciliation in Upstash."""
+
+import re
+from dataclasses import dataclass
+from math import ceil
+from uuid import uuid4
+
+from .rate_limit import RateLimitUnavailable, UpstashRateLimiter
+
+MINUTE_LIMIT = 7_200
+DAY_LIMIT = 180_000
+PUBLISHED_MINUTE_LIMIT = 8_000
+# All keys for one model share a Redis Cluster hash tag.
+LEDGER = """
+local clock = redis.call('TIME')
+local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
+local minute = now - 60000
+local day = now - 86400000
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', day)
+local action, debit, hold = ARGV[1], ARGV[2], ARGV[3]
+local amount, count = tonumber(ARGV[4]), tonumber(ARGV[5])
+local remaining, reset = tonumber(ARGV[6]), tonumber(ARGV[7])
+local minute_limit, day_limit, provider_limit = tonumber(ARGV[8]), tonumber(ARGV[9]), tonumber(ARGV[10])
+local minute_tokens, day_tokens, minute_requests, day_requests, completed = 0, 0, 0, 0, 0
+if action == 'release' then
+    redis.call('ZREM', KEYS[1], hold)
+    return 0
+end
+if action == 'settle' and remaining < 0 and amount < 0 then return 0 end
+local score
+if action == 'settle' then
+    score = redis.call('ZSCORE', KEYS[1], debit)
+    if score and amount >= 0 then
+        redis.call('ZREM', KEYS[1], debit)
+        redis.call('ZADD', KEYS[1], score, hold .. ':s:' .. amount)
+    end
+    if remaining < 0 then return 0 end
+end
+local entries = redis.call('ZRANGE', KEYS[1], 0, -1, 'WITHSCORES')
+for i = 1, #entries, 2 do
+    local member, at = entries[i], tonumber(entries[i + 1])
+    if action ~= 'claim' or member ~= debit then
+        local cost = tonumber(string.match(member, ':(%d+)$'))
+        day_tokens = day_tokens + cost
+        day_requests = day_requests + 1
+        if at > minute then
+            minute_tokens = minute_tokens + cost
+            minute_requests = minute_requests + 1
+            if string.find(member, ':s:', 1, true) then completed = completed + cost end
+        end
+    end
+end
+local other = tonumber(redis.call('GET', KEYS[2]) or '0')
+if action == 'settle' then
+    -- The minute header includes our settled calls. Add only observed usage beyond them.
+    local provider_guard = math.min(minute_limit, math.floor(provider_limit * 0.9))
+    other = math.max(other, minute_limit - provider_guard + math.max(0, provider_limit - remaining - completed))
+    local ttl = math.max(reset, redis.call('PTTL', KEYS[2]))
+    redis.call('SET', KEYS[2], other, 'PX', ttl)
+    return 0
+end
+if minute_tokens + other + amount * count > minute_limit or day_tokens + amount * count > day_limit
+    or minute_requests + count > 27 or day_requests + count > 900 then
+    return 60
+end
+if action == 'claim' then redis.call('ZREM', KEYS[1], debit) end
+redis.call('ZADD', KEYS[1], now, debit)
+if count == 2 then redis.call('ZADD', KEYS[1], now, hold) end
+redis.call('PEXPIRE', KEYS[1], 86400000)
+return 0
+"""
+
+DURATION_PART = re.compile(r"([0-9]+(?:\.[0-9]+)?)(ms|s|m|h)")
+UNITS_MS = {"ms": 1, "s": 1000, "m": 60_000, "h": 3_600_000}
+
+
+def reset_ms(value: str | None) -> int:
+    if not value or len(value) > 32:
+        return 60_000
+    parts = DURATION_PART.findall(value)
+    if "".join(number + unit for number, unit in parts) != value:
+        return 60_000
+    return min(60_000, max(1, ceil(sum(float(n) * UNITS_MS[u] for n, u in parts))))
+
+
+def remaining_tokens(value: str | None) -> int:
+    if value is None or not value.isascii() or not value.isdecimal() or len(value) > 10:
+        return -1
+    return int(value)
+
+
+class ModelCapacityError(Exception):
+    def __init__(self, retry_after: int = 60) -> None:
+        self.retry_after = retry_after
+
+
+@dataclass(frozen=True)
+class Reservation:
+    model: str
+    debit: str
+    validation: str | None = None
+
+
+class GroqBudget:
+    def command(self, model: str, action: str, debit: str = "", hold: str = "", amount: int = 0,
+                count: int = 1, remaining: int = -1, reset: int = 60_000, provider_limit: int = 8_000) -> int:
+        url, token = UpstashRateLimiter.settings()
+        key = f"crowdmind:groq:{{{model}}}"
+        return UpstashRateLimiter.eval_command(url, token, [
+            "EVAL", LEDGER, 2, f"{key}:ledger", f"{key}:observation",
+            action, debit, hold, amount, count, remaining, reset, MINUTE_LIMIT, DAY_LIMIT, provider_limit,
+        ], 60)
+
+    def reserve(self, model: str, tokens: int, *, validation: bool = False) -> Reservation:
+        identifier = uuid4().hex
+        debit = f"{identifier}:r:{tokens}"
+        hold = f"{identifier}-validation:r:{tokens}" if validation else None
+        wait = self.command(model, "reserve", debit, hold or "", tokens, 2 if validation else 1)
+        if wait:
+            raise ModelCapacityError(wait)
+        return Reservation(model, debit, hold)
+
+    def claim_validation(self, reservation: Reservation, tokens: int) -> Reservation:
+        assert reservation.validation is not None
+        wait = self.command(reservation.model, "claim", reservation.validation, amount=tokens)
+        if wait:
+            raise ModelCapacityError(wait)
+        return Reservation(reservation.model, reservation.validation)
+
+    def settle(self, reservation: Reservation, actual: int | None, remaining: str | None,
+               reset: str | None, limit: str | None) -> None:
+        identifier = reservation.debit.split(":", 1)[0]
+        limit_tokens = remaining_tokens(limit)
+        self.command(reservation.model, "settle", reservation.debit, identifier,
+                     -1 if actual is None else actual, remaining=remaining_tokens(remaining),
+                     reset=reset_ms(reset), provider_limit=limit_tokens if limit_tokens > 0 else PUBLISHED_MINUTE_LIMIT)
+
+    def release_validation(self, reservation: Reservation) -> None:
+        if reservation.validation is not None:
+            try:
+                self.command(reservation.model, "release", hold=reservation.validation)
+            except RateLimitUnavailable:
+                # An uncertain release stays charged until the rolling window ages it out.
+                pass

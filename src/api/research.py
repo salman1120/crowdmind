@@ -1,8 +1,10 @@
 import hashlib
+import logging
 import math
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import datetime
 from html import unescape
 from html.parser import HTMLParser
 from typing import Protocol
@@ -11,6 +13,7 @@ from .input_policy import contains_instruction_override
 from .simulation import IdeaInput
 
 MAX_COMMENT_BYTES = 240
+MAX_REVIEW_BYTES = 960
 TOP_K = 3
 CATEGORIES = {
     "tiffin and home food delivery": ("tiffin", "lunchbox", "lunch subscription", "meal", "food"),
@@ -76,7 +79,7 @@ def clean_text(raw: str) -> str:
     return " ".join(text.split())
 
 
-def clean_comment(raw: str) -> str:
+def clean_comment(raw: str, *, max_bytes: int = MAX_COMMENT_BYTES) -> str:
     text = clean_text(raw)
     if contains_instruction_override(text):
         return ""
@@ -85,7 +88,7 @@ def clean_comment(raw: str) -> str:
     symbols = sum(unicodedata.category(char) in {"So", "Sk"} for char in content)
     if len(words) < 5 or symbols > len(words):
         return ""
-    return text.encode()[:MAX_COMMENT_BYTES].decode(errors="ignore").rstrip()
+    return text.encode()[:max_bytes].decode(errors="ignore").rstrip()
 
 
 def resolve_category(idea: IdeaInput) -> str:
@@ -138,6 +141,66 @@ class Comment:
     video_url: str
     is_fixture: bool = False
     similarity: float | None = None
+    parent_ref: str | None = None
+    source: str | None = None
+    date: str | None = None
+    rating: int | None = None
+    author: str | None = None
+    license_name: str | None = None
+
+
+@dataclass(frozen=True)
+class SourceItem:
+    text: str
+    url: str
+    date: str | None = None
+    rating: int | None = None
+    author: str | None = None
+    license_name: str | None = None
+    title: str = ""
+
+
+class ResearchSource(Protocol):
+    @property
+    def name(self) -> str: ...
+    @property
+    def excerpt_limit(self) -> int: ...
+    def fetch(self, category: str) -> list[SourceItem]: ...
+
+
+def normalize_source_date(value: object) -> str | None:
+    if isinstance(value, str):
+        try:
+            return datetime.fromisoformat(value).date().isoformat()
+        except ValueError:
+            pass
+    return None
+
+
+def clean_source_items(
+    source: ResearchSource, category: str, seen: set[str], *, fetched: list[SourceItem] | None = None,
+) -> list[Comment]:
+    comments: list[Comment] = []
+    for item in source.fetch(category) if fetched is None else fetched:
+        # Sanitize full text before shortening or splitting passages.
+        text = clean_comment(item.text, max_bytes=max(MAX_REVIEW_BYTES, source.excerpt_limit))
+        if not text:
+            continue
+        title = clean_text(item.title)
+        if title and not contains_instruction_override(title):
+            title = title.encode()[:72].decode(errors="ignore").rstrip()
+            text = f"{title} — {text}"
+        key = text.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        excerpt = text.encode()[:source.excerpt_limit].decode(errors="ignore").rstrip()
+        author = clean_text(item.author)[:120] if item.author else ""
+        comments.append(Comment(f"{source.name}-{len(comments) + 1}", excerpt, item.url,
+                                source=source.name, date=item.date, rating=item.rating,
+                                author=author or None,
+                                license_name=item.license_name))
+    return comments
 
 
 class Research(Protocol):
@@ -181,8 +244,19 @@ def fake_embedding(text: str) -> list[float]:
     return [value / norm for value in vector]
 
 
+@dataclass(frozen=True)
+class FixtureSource:
+    name: str
+    rows: list[SourceItem]
+    excerpt_limit: int = 300
+
+    def fetch(self, category: str) -> list[SourceItem]:
+        return self.rows
+
+
 class MockResearch:
-    def __init__(self) -> None:
+    def __init__(self, founder_rows: list[Comment] | None = None) -> None:
+        self.founder_rows = founder_rows or []
         self.comments: list[Comment] = []
         self.vectors: list[list[float]] = []
 
@@ -192,11 +266,27 @@ class MockResearch:
             next(iter(FIXTURES)),
         )
         group = list(FIXTURES).index(fixture_category)
-        self.comments = [
-            Comment(f"c{i}", clean_comment(text),
-                    f"https://www.youtube.com/watch?v=Demo{group}{i:06d}", is_fixture=True)
-            for i, text in enumerate(FIXTURES[fixture_category], 1)
-        ]
+        from .research_agent import MOCK_PLAN
+
+        texts = FIXTURES[fixture_category]
+        items = {
+            "youtube": [(i, SourceItem(texts[i - 1], f"https://www.youtube.com/watch?v=Demo{group}{i:06d}"))
+                        for i in (1, 2)],
+            "hacker_news": [(5, SourceItem(texts[4], "https://news.ycombinator.com/item?id=1001"))],
+            "play_store": [(3, SourceItem(texts[2], "https://play.google.com/store/apps/details?id=example.demo"))],
+            "dataset": [(4, SourceItem(texts[3], ""))],
+        }
+        fixture_comments = {}
+        for name in MOCK_PLAN:
+            logging.getLogger(__name__).info("[CM] step=research.tool_plan tool=%s reason=fixed_mock scope=category", name)
+            positions, rows = zip(*items[name], strict=True)
+            source = FixtureSource(name, list(rows))
+            fixture_comments.update({
+                position: replace(row, ref=f"c{position}", is_fixture=True)
+                for position, row in zip(positions, clean_source_items(source, fixture_category, set()), strict=True)
+            })
+        self.comments = [fixture_comments[i] for i in sorted(fixture_comments)]
+        self.comments.extend(self.founder_rows)
         self.vectors = [fake_embedding(f"{fixture_category} {c.text}") for c in self.comments]
         return self.comments
 

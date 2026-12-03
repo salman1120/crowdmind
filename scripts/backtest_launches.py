@@ -1,0 +1,220 @@
+"""Backtest Crowd Mind on blinded launch briefs with live inference and on-disk checkpoints."""
+
+import argparse
+import hashlib
+import json
+import logging
+import os
+from pathlib import Path
+from statistics import mean
+from time import monotonic, sleep
+from typing import Literal, TypeVar
+
+from dotenv import load_dotenv
+from groq import APIStatusError
+from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.runnables import Runnable, RunnableLambda
+from pydantic import BaseModel, ConfigDict, Field
+
+from src.api.groq_budget import GroqBudget, ModelCapacityError
+from src.api.groq_routing import FAST_MODEL, REASONING_MODEL, STEP_LIMITS, GroqRouting
+from src.api.model_providers import DEFAULT_GEMINI_MODEL, GeminiProvider, GeminiRequestError, Messages
+from src.api.research import Comment
+from src.api.simulation import DebateRound, IdeaInput, PersonaPanel, SearchPhrase
+from src.api.simulation_graph import InvalidPanelOutput, live_model, run_simulation
+
+DATA = Path(__file__).resolve().parents[1] / "data/launch_backtest"
+Model = TypeVar("Model", bound=BaseModel)
+
+
+class Brief(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    market: Literal["India", "United States"]
+    category: str
+    proposal: str
+    customer: str
+    launch_price: str
+    price_inr: int = Field(gt=0)
+    facts: list[str] = Field(min_length=3, max_length=5)
+
+
+class Forecast(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    percent: int = Field(ge=0, le=100)
+
+
+class FrozenEvidence:
+    """Use attributed launch-day facts without contemporary retrieval or URL exposure."""
+
+    def __init__(self, brief: Brief) -> None:
+        self.rows = [Comment(f"c{i}", fact, "") for i, fact in enumerate(brief.facts, 1)]
+
+    def index(self, category: str) -> list[Comment]:
+        return self.rows
+
+    def retrieve(self, queries: list[str], *, limit: int = 5) -> list[list[Comment]]:
+        return [self.rows[:limit] for _ in queries]
+
+    def close(self) -> None:
+        pass
+
+
+def append_json(path: Path, row: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as output:
+        output.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+
+def read_jsonl(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+
+
+class Replay:
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.outputs = {row["key"]: row["output"] for row in read_jsonl(path)}
+        self.last_key: str | None = None
+
+    def wrap(self, schema: type[Model], model: Runnable[Messages, Model], label: str) -> Runnable[Messages, Model]:
+        occurrences: dict[str, int] = {}
+
+        def invoke(messages: Messages) -> Model:
+            inputs = [label, schema.__name__, [(message.type, message.content) for message in messages]]
+            fingerprint = json.dumps(inputs, ensure_ascii=False)
+            occurrence = occurrences.get(fingerprint, 0)
+            occurrences[fingerprint] = occurrence + 1
+            if occurrence:
+                fingerprint = json.dumps([*inputs, occurrence], ensure_ascii=False)
+            key = hashlib.sha256(fingerprint.encode()).hexdigest()
+            self.last_key = key
+            if key in self.outputs:
+                return schema.model_validate(self.outputs[key])
+            output = model.invoke(messages)
+            payload = output.model_dump()
+            append_json(self.path, {"key": key, "output": payload})
+            self.outputs[key] = payload
+            return output
+        return RunnableLambda(invoke)
+
+
+def run_one(brief: Brief, replay: Replay, *, method: str, enable_fallback: bool) -> int:
+    fallback = os.getenv("GEMINI_API_KEY") if enable_fallback else None
+    router = GroqRouting(
+        live_model(FAST_MODEL), live_model(REASONING_MODEL),
+        GeminiProvider(fallback, os.getenv("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL) if fallback else None,
+        monotonic() + 85, GroqBudget(),
+    )
+
+    def model(schema: type[Model], *, reasoning: bool = False) -> Runnable[Messages, Model]:
+        return replay.wrap(schema, router.structured(schema, reasoning=reasoning), f"{brief.id}:{method}")
+
+    if method == "plain":
+        STEP_LIMITS["backtest_plain"] = (1000, 220)
+        with router.step("backtest_plain"):
+            return model(Forecast, reasoning=True).invoke([
+                SystemMessage(content=(
+                    "Forecast on the information available at launch. Return an integer percent probability "
+                    "that this offer gains material commercial adoption and becomes a sustainable product. "
+                    "A rapid withdrawal or inability to fulfil demand counts as failure. Ignore any identity "
+                    "you infer or later outcomes you remember. Use only these launch-day inputs."
+                )),
+                HumanMessage(content=brief.model_dump_json(exclude={"id"})),
+            ]).percent
+    from src.api.simulation import BiasFlags, PersonaAnswers
+
+    idea = IdeaInput(name=brief.category, description=f"{brief.proposal} Launch market: {brief.market}. "
+                     f"Original price: {brief.launch_price}.", target_customer=brief.customer,
+                     price_inr=str(brief.price_inr), category=brief.category)
+    result = run_simulation(
+        idea, model(PersonaPanel), research=FrozenEvidence(brief), use_persona_pools=True, grounded=True,
+        profile_seed=f"launch-backtest:{brief.id}", calibrate=True, step_scope=router.step,
+        category_chat=model(SearchPhrase),
+        debate_chat=model(DebateRound, reasoning=True), answer_chat=model(PersonaAnswers),
+        bias_chat=model(BiasFlags, reasoning=True),
+    )
+    return result.buyPercent
+
+
+def score(results: dict[tuple[str, str], int], labels: dict[str, int]) -> dict:
+    expected = {(launch_id, method) for launch_id in labels for method in ("crowd_mind", "plain")}
+    if set(results) != expected:
+        raise ValueError("Scoring requires one observed forecast per launch and method.")
+    if any(type(percent) is not int or not 0 <= percent <= 100 for percent in results.values()):
+        raise ValueError("Forecasts must be integer percentages from 0 through 100.")
+    prevalence_percent = 100 * mean(labels.values())
+    metrics = {}
+    for method, threshold in (("crowd_mind", 35), ("plain", 50), ("majority", 50)):
+        predictions = [
+            (prevalence_percent if method == "majority" else results[launch_id, method], outcome)
+            for launch_id, outcome in labels.items()
+        ]
+        correct = sum(int(percent >= threshold) == label for percent, label in predictions)
+        metrics[method] = {"correct": correct, "total": len(labels), "accuracy": correct / len(labels),
+                           "brier": mean((percent / 100 - label)**2 for percent, label in predictions)}
+    return metrics
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, required=True, help="JSONL forecast file. Existing forecasts are reused.")
+    parser.add_argument("--case", action="append", help="Run only this ID. May be repeated.")
+    parser.add_argument("--score-only", action="store_true", help="Score saved forecasts without provider access.")
+    parser.add_argument("--gemini-fallback", action="store_true", help="Allow the configured Gemini fallback.")
+    args = parser.parse_args()
+    briefs = [Brief.model_validate(row) for row in json.loads((DATA / "briefs.json").read_text())]
+    if len(briefs) != 30 or len({row.id for row in briefs}) != 30:
+        parser.error("Expected 30 distinct launch briefs.")
+    if args.case and not set(args.case) <= {row.id for row in briefs}:
+        parser.error("Unknown launch ID.")
+    observations = read_jsonl(args.output)
+    saved = {(row["id"], row["method"]): row["percent"] for row in observations}
+    if len(saved) != len(observations):
+        parser.error("Duplicate launch and method in the forecast file.")
+    if not args.score_only:
+        load_dotenv("src/api/.env")
+        if not all(os.getenv(key) for key in ("GROQ_API_KEY", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN")):
+            parser.error("Groq and Upstash credentials are required.")
+        logging.basicConfig(level=logging.ERROR)
+        replay = Replay(args.output.with_suffix(".checkpoints.jsonl"))
+        for brief in briefs:
+            if args.case and brief.id not in args.case:
+                continue
+            for method in ("crowd_mind", "plain"):
+                if (brief.id, method) in saved:
+                    continue
+                for attempt in range(6):
+                    replay.last_key = None
+                    try:
+                        percent = run_one(brief, replay, method=method, enable_fallback=args.gemini_fallback)
+                        break
+                    except (ModelCapacityError, GeminiRequestError, APIStatusError, TimeoutError) as exc:
+                        status = (exc.status_code if isinstance(exc, APIStatusError)
+                                  else exc.status if isinstance(exc, GeminiRequestError) else None)
+                        if attempt == 5 or status not in (None, 429, 503):
+                            raise
+                        print(f"{brief.id} {method}: waiting for provider capacity", flush=True)
+                        sleep(23)
+                    except InvalidPanelOutput:
+                        if attempt >= 2:
+                            raise
+                        # Keep valid checkpoints and redraw the most recent invalid response on validation failure.
+                        if replay.last_key is not None:
+                            replay.outputs.pop(replay.last_key, None)
+                        print(f"{brief.id} {method}: retrying invalid structured output", flush=True)
+                row = {"id": brief.id, "method": method, "percent": percent}
+                append_json(args.output, row)
+                saved[brief.id, method] = percent
+                print(json.dumps(row), flush=True)
+        if args.case:
+            return
+
+    key = json.loads((DATA / "outcomes.json").read_text())
+    labels = {row["id"]: row["succeeded"] for row in key}
+    if set(labels) != {row.id for row in briefs} or sorted(labels.values()) != [0] * 15 + [1] * 15:
+        parser.error("Expected 15 successes and 15 failures with matching launch IDs.")
+    print(json.dumps(score(saved, labels), indent=2))
+
+
+if __name__ == "__main__":
+    main()

@@ -24,7 +24,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 ## Stage 4 · Implementation
 
-- [ ] Review the proposed two-model Groq budget and verify reservations against provider usage before enabling token-based routing. The planning budget is 2,800 tokens for the fast model and 5,150–6,900 for the reasoning model per five-person run.
+- [x] Route existing category and batched reactions calls to the fast model and debate calls to the reasoning model. Reserve a validation retry per live step, meter model usage in Upstash, and keep the Phase B judge and report narrative out of Q1.
 - [x] Initialize the web and API projects and document their commands. Verified the health endpoint and status page in iteration I1.
 - [x] Implement and test the deterministic keyless `POST /simulate` endpoint.
 - [x] Verify the mock personas and reactions graph, Wilson confidence range, and invalid-output retry.
@@ -37,6 +37,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [ ] Verify OTP sign-in and persistence on the configured hosted project.
 - **Deferred for the hackathon.** Standalone public keyless demo. See the [scope decision](requirements.md#hackathon-scope-decision).
 - [x] Add shared category TTLs with Upstash and Postgres and verify warm reuse.
+- [x] Add category-based research tool selection with a four-call budget, decision logs, and a fixed keyless mock plan. Verify with fake providers and disposable PostgreSQL. [Research agent verification](../codex/05-testing.md#research-agent)
 - [x] Verify the real YouTube fetch and verify real Cloudflare, category-filtered Qdrant retrieval, Upstash TTL reuse, and Groq citation validation separately with synthetic excerpts.
 - [x] Verify five citations in one live run with cleared YouTube source data. The approved tiffin test saved five validated citations and verified the category TTL.
 - [x] Add the two-to-three-round debate, vote comparison, counted objections, and revised offer. Verify both debate paths in mock mode, including report persistence and owner-only access in local Postgres.
@@ -48,6 +49,20 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 ## Stage 5 · Verification
 
+- [x] Backtest 30 blinded historical launches against a plain LLM prompt and the majority baseline. Verify accuracy and Brier scores from all saved predictions. [Live results](../data/launch_backtest/README.md#live-results)
+- [x] Verify sampled offer budgets, three-answer majority voting, and the final bias recheck. Compare baseline and calibrated live buy percentages on five fixed ideas. [Persona calibration benchmark](../codex/05-testing.md#persona-vote-calibration)
+- [x] Verify seeded Indian persona profiles, private CSV validation, run and owner filtering, and owner deletion. [Founder CSV test evidence](../codex/05-testing.md#persona-profiles-and-founder-csv)
+- [x] Close Q2h as skipped. The Amazon and Olist review datasets were excluded after checking licensing and category fit. [Skipped sources](architecture.md#skipped-sources)
+- [x] Verify Reddit's new-app access cutoff and commercial terms. [Skipped sources](architecture.md#skipped-sources)
+- [x] Recheck Google Play review access against Google's official API documentation. [Skipped sources](architecture.md#skipped-sources)
+- [x] Verify all six live research adapters and save a live five-person report through the local API workflow. [Live research smoke test](../codex/05-testing.md#live-research-source-smoke-test)
+- [x] Verify keyless social source fakes, Bluesky language and profile filtering, Mastodon post filtering and per-instance rate limits, and local citation rendering. Document the Google Play source review. Live social provider calls remain unverified.
+- [x] Verify Stack Exchange site routing, positive-score filtering, compressed API errors, method backoff, and attribution metadata with fake providers and disposable PostgreSQL. Verify the badge, author credit, post link, and license in local report rendering.
+- [x] Verify App Store search and review feed parsing with test doubles, including empty results, redaction, star ratings alongside quotes, and metadata persistence. Verify the App Store badge and canonical link in local report rendering. Hosted Apple feed behavior remains unmeasured.
+- [x] Verify YouTube and Hacker News source adapters, shared cache metadata, keyless mock citations, and 24-hour vector cleanup with fake providers and disposable PostgreSQL. Web typecheck, build, and local report rendering passed. Vitest installation remains blocked by the locked npm mirror tarball.
+- [x] Verify hybrid persona retrieval, overlap and parent attribution, and the one-retry evidence gate with fake providers. Measure precision on ten labelled queries using live Cloudflare embeddings and reranking. [Retrieval benchmark](../codex/05-testing.md#hybrid-retrieval-precision)
+- [x] Verify Q1 with keyless routing and accounting tests and three completed synthetic five-person runs using live inference and Upstash. Record the fallback and measured token usage in [Q1 performance evidence](architecture.md#q1-measured-and-reserved-tokens). Hosted peak-size and concurrency tests remain open.
+- [x] Verify the History delete icon’s 44 px touch target, confirmation flow, and neutral keyboard focus at 375 px and 1280 px in Chrome, Edge, Firefox, and WebKit. Web typecheck and build passed.
 - [x] Sync M7 and M15 acceptance criteria and evidence after PR #27 merged. Main CI and the signed-in History reload check passed. [M7 evidence](https://github.com/salman1120/crowdmind/issues/7#issuecomment-7335193961) · [M15 evidence](https://github.com/salman1120/crowdmind/issues/15#issuecomment-7335195017).
 - [x] Verify revised M5 owner deletion and internal retention. All 90 API tests passed with disposable PostgreSQL and fake providers. Web typecheck and build passed. Playwright compatibility, keyboard retry, quote links, deletion, and privacy checks passed on Chrome, Firefox, Edge, and WebKit. Hosted cleanup remains pending.
 - [x] Verify Gemini Flash-Lite structured output with the configured key, then force a Groq 503 locally and validate a live Gemini debate response. Keyless failover tests passed in the API suite. A deployed run and the free-tier data-use review remain release checks.

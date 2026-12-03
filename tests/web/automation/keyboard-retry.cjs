@@ -54,7 +54,7 @@ async function checkRetry(page, button, request, initialFailures, errorText, suc
   }
 }
 
-async function checkViewport(browser, width) {
+async function checkViewport(browser, width, tabKey) {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   try {
     // Seed a browser-only session. All API and auth requests are intercepted.
@@ -104,10 +104,22 @@ async function checkViewport(browser, width) {
     });
     await page.route(api + "/runs?limit=8", route => route.fulfill({ headers, json: { items: [] } }));
     const remove = page.getByRole("button", { name: "Delete Archived lunch report" });
+    assert.equal(await remove.innerText(), "");
+    assert.equal(await remove.locator("svg[aria-hidden=true]").count(), 1);
+    const hitArea = await remove.boundingBox();
+    assert.ok(hitArea.width >= 44 && hitArea.height >= 44);
     await remove.focus();
     await page.keyboard.press("Enter");
     const confirmation = page.getByRole("dialog", { name: "Delete this simulation?" });
     await confirmation.waitFor();
+    const cancel = confirmation.getByRole("button", { name: "Cancel" });
+    assert.equal(await cancel.evaluate(el => el === document.activeElement), true);
+    await page.keyboard.press(tabKey);
+    await page.keyboard.press(`Shift+${tabKey}`);
+    assert.deepEqual(await cancel.evaluate(el => {
+      const style = getComputedStyle(el);
+      return [el === document.activeElement, style.outlineWidth, style.outlineStyle, style.outlineColor];
+    }), [true, "2px", "solid", "rgb(84, 81, 106)"]);
     await page.keyboard.press("Escape");
     await confirmation.waitFor({ state: "hidden" });
     assert.equal(deletes, 0);
@@ -135,7 +147,9 @@ async function checkViewport(browser, width) {
     const [engine, options] = browsers[name];
     const browser = await engine.launch(options);
     try {
-      for (const width of [1280, 375]) await checkViewport(browser, width);
+      // Safari uses Option-Tab to visit buttons with its default keyboard settings.
+      const tabKey = name === "WebKit" ? "Alt+Tab" : "Tab";
+      for (const width of [1280, 375]) await checkViewport(browser, width, tabKey);
       console.log(name, browser.version(), "passed keyboard retry, null citation, and delete checks at 1280 px and 375 px");
     } finally {
       await browser.close();

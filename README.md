@@ -40,7 +40,7 @@ flowchart LR
     E --> W
 ```
 
-In live mode, research resolves the category, tries a city-specific search when applicable, and filters YouTube comments before embedding. Postgres stores the redacted category corpus. Upstash tracks the category cache and rolling quotas. Qdrant retrieves relevant excerpts within a category and batch. The graph binds exact quotes from the retrieved set, runs two debate rounds and a third if votes changed in round two, then calculates the report server-side. See the [architecture](docs/architecture.md#2-langgraph-design).
+In live mode, research resolves the category and selects up to four source tool calls per run. Postgres stores the redacted category corpus for 24 hours, and Upstash tracks cache pointers and rolling quotas. Qdrant retrieves relevant excerpts within a category and batch. The graph binds exact quotes from the retrieved set, runs two debate rounds and a third if votes changed in round two, then calculates the report server-side. [Research architecture](docs/architecture.md#preview-retrieval-and-cache-design)
 
 ## Run locally
 

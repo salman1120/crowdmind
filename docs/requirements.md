@@ -4,7 +4,7 @@
 
 Early-stage founders in India need an inexpensive way to decide whether to build, drop, or change an offer before investing in it. They need feedback on both the idea and the proposed price. Surveys require recruiting respondents and waiting for answers, and results depend on question wording and the sample. Generic chatbots can brainstorm objections, but a typical chat gives the founder little traceability from a simulated buyer's objection to actual category feedback and offers no consistent before-and-after panel comparison.
 
-Crowd Mind uses YouTube comments as qualitative grounding for a simulated buyer panel. The app helps founders choose what to test next with real customers. It displays a short disclaimer with each report explaining that the panel and its purchase estimates are simulated. The report labels uncertainty within the simulated panel **Confidence range**.
+Crowd Mind uses YouTube and Hacker News comments App Store reviews, Stack Exchange posts, and public Bluesky and Mastodon posts as qualitative grounding for a simulated buyer panel. The app helps founders choose what to test next with real customers. It displays a short disclaimer with each report explaining that the panel and its purchase estimates are simulated. The report labels uncertainty within the simulated panel **Confidence range**.
 
 | User persona | Decision or need |
 | --- | --- |
@@ -21,13 +21,13 @@ All three use the same workflow.
 | Item | Functional requirement |
 | --- | --- |
 | Idea form | [FR-01](#fr-01--submit-an-idea) |
-| AI panel | [FR-04](#fr-04--ground-live-personas-in-youtube-comments) |
+| AI panel | [FR-04](#fr-04--ground-live-personas-in-public-comments) |
 | Buy % with confidence range | [FR-05](#fr-05--show-progress-and-deliver-an-actionable-report) |
 | Login | [FR-03](#fr-03--authenticate-and-enforce-limits) |
 | History | [FR-07](#fr-07--view-and-delete-private-history) |
 | Background run with progress | [FR-05](#fr-05--show-progress-and-deliver-an-actionable-report) · [FR-06](#fr-06--recover-from-live-failures) |
 | Rate limit | [FR-03](#fr-03--authenticate-and-enforce-limits) |
-| YouTube RAG citations | [FR-04](#fr-04--ground-live-personas-in-youtube-comments) |
+| Source citations | [FR-04](#fr-04--ground-live-personas-in-public-comments) |
 | Debate + report | [FR-05](#fr-05--show-progress-and-deliver-an-actionable-report) |
 
 ### Should
@@ -45,7 +45,7 @@ All three use the same workflow.
 - Mobile app
 - Fine-tuning
 - Exports
-- Non-YouTube sources
+- Sources beyond YouTube, Hacker News, the App Store, Stack Exchange, Bluesky, and Mastodon
 
 ## Functional requirements and acceptance criteria
 
@@ -78,14 +78,16 @@ As a founder, I want a private live run with a clear limit.
 - **Given** a signed-in user with three admitted live runs in the past hour, **when** they attempt a fourth, **then** the app blocks it and shows when they can retry. A retry that starts a new run counts toward the limit. Invalid requests and requests rejected for capacity do not count. Use Upstash Redis for the atomic rolling per-user check, backed by the committed Postgres admission ledger for recovery. Reject new admissions when the Redis check is unavailable.
 - **Given** five live runs in progress, **when** a sixth eligible request arrives, **then** it receives a try-again-later message without starting a run.
 
-### FR-04 · Ground live personas in YouTube comments
+### FR-04 · Ground live personas in public comments
 
 As a founder, I want to verify which category feedback informed each simulated customer.
 
-- **Given** a live run, **when** grounding starts, **then** it resolves a category and uses its fresh cache entry or searches YouTube and fetches up to 100 comments on a cache miss. Cache the active evidence batch by normalized category with an Upstash Redis TTL and reuse fresh batches across runs. Use a category search term without forwarding the raw idea or target customer to YouTube.
-- **Given** a fresh category evidence batch, **when** the live workflow retrieves evidence, **then** it embeds a bounded redacted query with Cloudflare Workers AI and uses Qdrant semantic search filtered to that category and batch. Hydrate only current, unexpired source records. A provider outage yields an explicit live failure with retry and a separate demo option.
+- **Given** a live run, **when** grounding starts, **then** it resolves a category and uses its fresh cache entry or searches YouTube, Hacker News, the App Store, Stack Exchange, Bluesky, and Mastodon on a cache miss. Fetch up to 100 YouTube comments and 40 Hacker News comments, with HN story matches used to discover comments. Read up to five recent reviews each from up to three apps in the India storefront. Keep ratings alongside written excerpts. For category-matched Stack Exchange sites, retain up to five positively scored question or answer excerpts and credit the author under CC BY-SA. Use English and Hindi posts from configured Bluesky access and public Mastodon hashtag timelines. Cache the active evidence batch by normalized category with an Upstash Redis TTL and reuse fresh batches across runs. Use a category search term and keep raw ideas and target customer fields out of source requests.
+- **Given** a fresh category evidence batch, **when** the live workflow retrieves evidence, **then** each persona lens searches the current batch with BM25 and category-filtered Qdrant vectors. Fuse the ranks, rerank up to 20 chunks with Cloudflare, and keep up to five distinct parent reviews per lens. If a lens has fewer than three relevant reviews, broaden the query once before returning insufficient evidence. A provider outage yields an explicit live failure with retry and a separate demo option.
 - **Given** an admitted live run with sufficient retrieved evidence, **when** persona generation succeeds, **then** the AI creates exactly five distinct simulated customer personas grounded in that evidence.
-- **Given** a generated five-person panel, **when** the app verifies its citations, **then** every persona has at least one quote that matches the exact redacted source text or an exact excerpt from the run's semantically retrieved comments. Attach its actual source video link from that same comment record. Reject invented, altered, or misattributed citations. If validation cannot recover within the run budget, fail the live run.
+- **Given** a generated five-person panel, **when** the app verifies its citations, **then** each quote comes from that persona's evidence pool and uses the exact redacted excerpt and its source link. The panel cites at least three different parent reviews. Reject invented, altered, or misattributed citations. If validation cannot recover within the run budget, fail the live run.
+
+Signed-in founders can attach one UTF-8 CSV per run (1 MB and 500 data rows maximum). Only the chosen text and optional date columns are used. The report labels cited excerpts “Your data”. Founder embeddings are scoped to the run and owner, kept outside the shared cache, and removed on owner deletion or after 24 hours. Persona cards display an illustrative Indian demographic profile from official aggregate figures and documented income assumptions.
 
 ### FR-05 · Show progress and deliver an actionable report
 
@@ -109,7 +111,7 @@ As a returning founder, I want to revisit my ideas and reports and decide which 
 - The owner can read their runs and reports until they delete them. A different user receives 404.
 - When the owner confirms deletion of a completed or failed run, Crowd Mind removes the run and report. The shared research cache and existing quota charge stay in place.
 - Shared comments and vectors stay fresh for 24 hours from creation. An empty category result is reused for five minutes. Admissions count for one hour. The background cleanup removes aged cache, vector, and quota records.
-- After 30 days from report creation, cleanup removes YouTube quote text from the report. The video link and the rest of the report stay available.
+- After 30 days from report creation, cleanup removes quote text from the report. The source link and the rest of the report stay available.
 
 ## Non-functional requirements
 
@@ -120,7 +122,7 @@ As a returning founder, I want to revisit my ideas and reports and decide which 
 | Concurrency | Verify five overlapping live runs using eligible accounts and configured provider quotas. Reject a sixth while all five slots are held. Release slots on completion, failure, and timeout. |
 | Cost | ₹0. Use free tiers only. Set usage limits and verify that exceeding any budget stops new live work without incurring charges. Check actual deployment settings and provider usage for release evidence. |
 | Availability | The hosted authenticated flow should work throughout the judging window. Verify deployed health and smoke-test the configured hosted flow before judging. Since about 27 Nov 2026, the free UptimeRobot keyword monitor `crowdmindhealth` has checked [Render /health](https://crowdmind-cxen.onrender.com/health) every five minutes and raises an incident if `ok` is missing. Record the judging window and verify quota headroom. |
-| Privacy | Keep run history private until owner deletion. Apply the retention windows in FR-07. Send Groq or the configured Gemini fallback only the minimum necessary idea fields and redacted comment text as user/source data. Never send account email, user ID, or credentials. From YouTube retain only redacted comment text and source video link as source content, with creation timestamps for retention. Send Cloudflare redacted excerpts and a bounded category query without raw idea or account fields. Qdrant stores approved embeddings, internal IDs, category and creation time. Redis stores category batch metadata and opaque per-user rate-limit keys. Discard author names and channel IDs. Mask emails and phone numbers before storing, sending, or displaying source text. Publish a privacy notice covering data sharing and deletion. |
+| Privacy | Keep run history private until owner deletion. Apply the retention windows in FR-07. Send Groq or the configured Gemini fallback only the minimum necessary idea fields and redacted comment text as user/source data. Never send account email, user ID, or credentials. From the research sources retain redacted excerpts, canonical public links, publication dates, and App Store star ratings, with cache creation timestamps for retention. Send Cloudflare redacted excerpts and a bounded category query without raw idea or account fields. Qdrant stores approved embeddings, internal IDs, source, public link, publication date, category and cache creation time. Redis stores category batch metadata and opaque per-user rate-limit keys. Keep public Stack Exchange author display names for attribution. Discard other author names and channel IDs. Mask emails and phone numbers before storing, sending, or displaying source text. Publish a privacy notice covering data sharing and deletion. |
 | Logging and secrets | Application logs contain run ID, step, timing, status, and error code. Retrieval debug logs additionally include the sanitized category query, persona index, top scores, and pass count. Reason-based query text stays out of logs because it may repeat a comment. Citation abstentions log the simulated customer name and evidence reference. Do not log idea text, comments, provider payloads, or personal data. Keep credentials in environment variables and test failure paths for log leakage. |
 | Data retention | Filter shared research by creation age on reads. Run background cleanup for category cache, vectors, hourly admissions, and 30-day report quote text. Keep runs and report results available until the owner deletes them. |
 
@@ -153,4 +155,4 @@ The original five-day scope deferred **owner-initiated run deletion**, the **sta
 
 ## Out of scope
 
-Payments, PDF or CSV export, side-by-side offer comparisons, regional-language support, a native mobile app, fine-tuning, and sources beyond YouTube. Langfuse tracing is stretch work after the release gates are met. Any tracing must honor the existing logging and privacy requirements.
+Payments, PDF or CSV export, side-by-side offer comparisons, regional-language support, a native mobile app, fine-tuning, and sources beyond YouTube, Hacker News, the App Store, Stack Exchange, Bluesky, and Mastodon. Langfuse tracing is stretch work after the release gates are met. Any tracing must honor the existing logging and privacy requirements.

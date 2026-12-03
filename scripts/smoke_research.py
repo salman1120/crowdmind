@@ -15,8 +15,9 @@ from src.api.research_providers import (
     embed_texts,
     prepare_collection,
     request_json,
-    youtube_video_threads,
 )
+
+from src.api.youtube_source import youtube_video_threads
 
 CATEGORY = "tiffin and home food delivery"
 

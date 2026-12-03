@@ -47,6 +47,12 @@ def test_category_cache_coalesces_and_refreshes_expired_batches(
         created = datetime.now(UTC)
         comments = [
             Comment("c1", "Synthetic comment", "https://www.youtube.com/watch?v=Fixture0001"),
+            Comment("hacker_news-1", "Synthetic Hacker News comment", "https://news.ycombinator.com/item?id=10",
+                    source="hacker_news", date="2026-12-01"),
+            Comment("app_store-1", "Synthetic app review", "https://apps.apple.com/in/app/id123",
+                    source="app_store", date="2026-12-01", rating=4),
+            Comment("stack_exchange-1", "Synthetic technical answer", "https://stackoverflow.com/a/123",
+                    source="stack_exchange", author="Demo author", license_name="CC BY-SA 4.0"),
         ] if populated else []
         batch = CategoryBatch(uuid4(), comments, created)
         generated.append(batch)

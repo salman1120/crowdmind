@@ -19,4 +19,120 @@ it("renders only canonical YouTube watch URLs as source links", () => {
   expect(screen.getByRole("link", { name: /source video for asha/i }).getAttribute("href"))
     .toBe("https://www.youtube.com/watch?v=abc123DEF45");
   expect(screen.getByText("Expensive lunch.")).toBeTruthy();
+  expect(screen.queryByText("YouTube")).toBeNull();
+});
+
+it("labels new citations and links a retained Hacker News item after its quote is cleared", () => {
+  render(<Report result={{
+    buyPercent: 50,
+    confidence_range: { low_percent: 20, high_percent: 80 },
+    customers: [
+      { name: "Ada", decision: "BUY", reason: "Convenient.", citation: {
+        quote: null, video_url: "https://news.ycombinator.com/item?id=101", is_fixture: false, source: "hacker_news",
+      } },
+      { name: "Dev", decision: "NO", reason: "Too expensive.", citation: {
+        quote: "Too expensive.", video_url: "https://www.youtube.com/watch?v=abc123DEF45",
+        is_fixture: false, source: "youtube",
+      } },
+      { name: "Sam", decision: "NO", reason: "Too slow.", citation: {
+        quote: "Too slow.", video_url: "https://news.ycombinator.com.evil.test/item?id=101",
+        is_fixture: false, source: "hacker_news",
+      } },
+    ],
+  }} />);
+  expect(screen.getByText("YouTube")).toBeTruthy();
+  expect(screen.getAllByText("Hacker News")).toHaveLength(2);
+  expect(screen.getAllByRole("link", { name: /view on hacker news/i })).toHaveLength(1);
+  expect(screen.getByRole("link", { name: /view on hacker news for ada/i }).getAttribute("href"))
+    .toBe("https://news.ycombinator.com/item?id=101");
+});
+
+it("shows the App Store badge, star rating, and written review together", () => {
+  render(<Report result={{
+    buyPercent: 50,
+    confidence_range: { low_percent: 20, high_percent: 80 },
+    customers: [{ name: "Asha", decision: "BUY", reason: "Reliable.", citation: {
+      quote: "Helpful — Delivery always arrives on time.",
+      video_url: "https://apps.apple.com/in/app/id123",
+      is_fixture: false, source: "app_store", rating: 4,
+    } }],
+  }} />);
+  expect(screen.getByText("App Store")).toBeTruthy();
+  expect(screen.getByText("4/5 stars")).toBeTruthy();
+  expect(screen.getByText("Helpful — Delivery always arrives on time.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: /view on app store/i }).getAttribute("href"))
+    .toBe("https://apps.apple.com/in/app/id123");
+});
+
+it("attributes a Stack Exchange excerpt and links to the original post and license", () => {
+  render(<Report result={{
+    buyPercent: 50,
+    confidence_range: { low_percent: 20, high_percent: 80 },
+    customers: [{ name: "Asha", decision: "BUY", reason: "Reliable.", citation: {
+      quote: "A local cache works offline.", video_url: "https://stackoverflow.com/a/123",
+      is_fixture: false, source: "stack_exchange", author: "Ada", license_name: "CC BY-SA 4.0",
+    } }],
+  }} />);
+  expect(screen.getByText("Stack Exchange")).toBeTruthy();
+  expect(screen.getByText(/Ada via Stack Exchange/)).toBeTruthy();
+  expect(screen.getByRole("link", { name: "CC BY-SA" }).getAttribute("href"))
+    .toBe("https://creativecommons.org/licenses/by-sa/4.0/");
+  expect(screen.getByRole("link", { name: /view original post/i }).getAttribute("href"))
+    .toBe("https://stackoverflow.com/a/123");
+});
+
+it("labels and links Bluesky and Mastodon posts", () => {
+  render(<Report result={{
+    buyPercent: 50,
+    confidence_range: { low_percent: 20, high_percent: 80 },
+    customers: [
+      { name: "Asha", decision: "BUY", reason: "Reliable.", citation: {
+        quote: "Delivery is always on time.", video_url: "https://bsky.app/profile/demo.bsky.social/post/test",
+        is_fixture: false, source: "bluesky",
+      } },
+      { name: "Dev", decision: "NO", reason: "Too expensive.", citation: {
+        quote: "The price was expensive.", video_url: "https://mastodon.social/@demo/123",
+        is_fixture: false, source: "mastodon",
+      } },
+    ],
+  }} />);
+  expect(screen.getByText("Bluesky")).toBeTruthy();
+  expect(screen.getByText("Mastodon")).toBeTruthy();
+  expect(screen.getAllByRole("link", { name: /view original post/i })).toHaveLength(2);
+});
+
+it("renders a sampled persona profile and private citation with no external link", () => {
+  render(<Report result={{
+    buyPercent: 50, confidence_range: { low_percent: 20, high_percent: 80 },
+    customers: [{ name: "Asha", decision: "BUY", reason: "Reliable.", profile: {
+      age: 28, age_band: "25–29", income_min_inr: 25000, income_max_inr: 40000,
+      city_tier: "Tier-2 city", work_status: "Salaried", occupation: "Manufacturing",
+    }, citation: {
+      quote: "The lunch arrived on time.", video_url: "https://www.youtube.com/watch?v=abc123DEF45",
+      is_fixture: false, source: "founder",
+    } }],
+  }} />);
+  expect(screen.getByText("28 · ₹25–40k/month · Tier-2 city")).toBeTruthy();
+  expect(screen.getByText("Salaried · Manufacturing")).toBeTruthy();
+  expect(screen.getByText("Your data")).toBeTruthy();
+  expect(screen.getByText("The lunch arrived on time.")).toBeTruthy();
+  expect(screen.queryByRole("link")).toBeNull();
+});
+
+it("shows the offer budget and identifies a vote changed by the bias recheck", () => {
+  render(<Report result={{
+    buyPercent: 60, confidence_range: { low_percent: 20, high_percent: 80 },
+    customers: [{ name: "Asha", decision: "NO", reason: "Delivery timing is uncertain.", profile: {
+      age: 28, age_band: "25–29", income_min_inr: 25000, income_max_inr: 40000, budget_inr: 2500,
+      city_tier: "Tier-2 city", work_status: "Salaried", occupation: "Clerical support worker",
+    } }],
+    report: {
+      before: { buy_percent: 80 }, after: { buy_percent: 60 }, objections: [], debate: [],
+      better_offer: { summary: "Add a guarantee.", price_inr: null },
+      bias_flags: [{ persona_id: 1, blocker: "No delivery guarantee." }],
+    },
+  }} />);
+  expect(screen.getByText("Offer budget ₹2,500")).toBeTruthy();
+  expect(screen.getByText("Asha: No delivery guarantee.")).toBeTruthy();
+  expect(screen.getByText("After recheck")).toBeTruthy();
 });

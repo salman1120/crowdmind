@@ -1,6 +1,8 @@
 import { ArrowDownRight, ArrowRight, ArrowUpRight, ChartNoAxesCombined, Check, CircleAlert, ExternalLink, Info, Lightbulb, ListFilter, MessageSquare, Search, Users, Vote } from "lucide-react";
 
 type Decision = "BUY" | "NO";
+type Citation = { quote: string | null; video_url: string; is_fixture: boolean; source?: string | null; rating?: number | null;
+  author?: string | null; license_name?: string | null };
 
 export type Simulation = {
   buyPercent: number;
@@ -9,19 +11,30 @@ export type Simulation = {
     name: string;
     decision: Decision;
     reason: string;
-    citation?: { quote: string | null; video_url: string; is_fixture: boolean } | null;
+    citation?: Citation | null;
+    profile?: { age: number; age_band: string; income_min_inr: number; income_max_inr: number;
+      city_tier: string; work_status: string; occupation: string; budget_inr?: number | null } | null;
   }[];
   evidence?: {
     search_phrase: string;
     city: string | null;
     city_search_used: boolean;
     video_count: number;
+    has_hacker_news?: boolean;
+    has_play_store?: boolean;
+    has_dataset?: boolean;
+    has_app_store?: boolean;
+    has_stack_exchange?: boolean;
+    has_bluesky?: boolean;
+    has_mastodon?: boolean;
+    has_founder_evidence?: boolean;
     comment_count: number;
     city_mentions: number;
   } | null;
   report?: {
     before: { buy_percent: number };
     after: { buy_percent: number };
+    bias_flags?: { persona_id: number; blocker: string }[] | null;
     objections: { label: string; count: number }[];
     better_offer: { summary: string; price_inr: string | null };
     debate: { turns: { persona_id: number; text: string; decision: Decision }[] }[];
@@ -56,6 +69,16 @@ export function Stepper({ progress, loading, failed }: {
 
 function evidenceLabel(evidence: NonNullable<Simulation["evidence"]>, demo: boolean): string {
   if (demo) return `${evidence.comment_count} comments from the demo evidence for “${evidence.search_phrase}”.`;
+  if (evidence.has_hacker_news || evidence.has_app_store || evidence.has_stack_exchange || evidence.has_bluesky || evidence.has_mastodon || evidence.has_founder_evidence || evidence.has_play_store || evidence.has_dataset) {
+    const sources = [evidence.video_count ? "YouTube" : null, evidence.has_hacker_news ? "Hacker News" : null,
+      evidence.has_app_store ? "App Store" : null, evidence.has_play_store ? "Play Store" : null,
+      evidence.has_dataset ? "Offline dataset" : null, evidence.has_stack_exchange ? "Stack Exchange" : null,
+      evidence.has_bluesky ? "Bluesky" : null, evidence.has_mastodon ? "Mastodon" : null, evidence.has_founder_evidence ? "your data" : null].filter(Boolean).join(" + ");
+    const scope = evidence.city
+      ? ` · ${evidence.city_mentions} of ${evidence.comment_count} comments mention ${evidence.city}`
+      : "";
+    return `${evidence.comment_count} comments from ${sources} · “${evidence.search_phrase}”${scope}`;
+  }
   const base = `${evidence.comment_count} comments from ${evidence.video_count} YouTube videos · “${evidence.search_phrase}”`;
   if (!evidence.city) return `${base} · India-wide search`;
   return `${base} · ${evidence.city_search_used ? `Search focused on ${evidence.city}` : "India-wide search after a thin local match"} · ${evidence.city_mentions} of ${evidence.comment_count} comments mention ${evidence.city}`;
@@ -69,6 +92,51 @@ function VoteBadge({ decision }: { decision: Decision }) {
   return <span className={`chip vote-${decision.toLowerCase()}`}>{decision}</span>;
 }
 
+const citationSources: Record<string, { label: string; link?: string; url?: RegExp }> = {
+  youtube: { label: "YouTube", link: "Source video", url: /^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}$/ },
+  hacker_news: { label: "Hacker News", link: "View on Hacker News", url: /^https:\/\/news\.ycombinator\.com\/item\?id=[0-9]{1,16}$/ },
+  app_store: { label: "App Store", link: "View on App Store", url: /^https:\/\/apps\.apple\.com\/in\/app\/id[0-9]{1,16}$/ },
+  play_store: { label: "Play Store", link: "View on Play Store", url: /^https:\/\/play\.google\.com\/store\/apps\/details\?id=[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/ },
+  dataset: { label: "Offline dataset" },
+  stack_exchange: {
+    label: "Stack Exchange", link: "View original post",
+    url: /^https:\/\/(?:stackoverflow\.com|superuser\.com|askubuntu\.com|(?:apple|devops|cooking|fitness|money|travel)\.stackexchange\.com)\/[qa]\/[0-9]{1,16}$/,
+  },
+  bluesky: {
+    label: "Bluesky", link: "View original post",
+    url: /^https:\/\/bsky\.app\/profile\/[a-z0-9-]+(?:\.[a-z0-9-]+)+\/post\/[A-Za-z0-9_-]{1,64}$/,
+  },
+  mastodon: {
+    label: "Mastodon", link: "View original post",
+    url: /^https:\/\/(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]+\/(?:@[A-Za-z0-9_.-]+\/|users\/[A-Za-z0-9_.-]+\/statuses\/)\d{1,30}$/,
+  },
+};
+
+function CitationQuote({ citation, name }: { citation: Citation; name: string }) {
+  const source = citation.source ?? "youtube";
+  const metadata = Object.hasOwn(citationSources, source) ? citationSources[source] : undefined;
+  const link = source === "youtube" && citation.quote === null ? "View on YouTube" : metadata?.link;
+  const license = /^CC BY-SA (2\.5|3\.0|4\.0)$/.exec(citation.license_name ?? "")?.[1];
+  const showDemo = citation.is_fixture && citation.quote !== null;
+  return <div className="quote">
+    {citation.quote !== null && <blockquote>{citation.quote}</blockquote>}
+    {source === "founder" && <span className="chip citation-source">Your data</span>}
+    {citation.source && metadata && <span className="chip citation-source">{metadata.label}</span>}
+    {(source === "app_store" || source === "play_store") && citation.quote !== null && citation.rating != null && <span className="chip citation-source">{citation.rating}/5 stars</span>}
+    {source === "stack_exchange" && !citation.is_fixture && <p>
+      {citation.author && <>{citation.author} </>}
+      via Stack Exchange (<a href={license ? `https://creativecommons.org/licenses/by-sa/${license}/` : "https://stackoverflow.com/help/licensing"}
+        target="_blank" rel="noreferrer">CC BY-SA</a>)
+      {citation.quote !== null && " · Edited excerpt"}
+    </p>}
+    {showDemo && <span className="chip">Demo fixture</span>}
+    {metadata?.url?.test(citation.video_url) && !showDemo && (source === "youtube" || !citation.is_fixture) &&
+      <a href={citation.video_url} target="_blank" rel="noreferrer">
+        {link} <span className="sr-only">for {name} (opens in a new tab)</span><ExternalLink size={13} />
+      </a>}
+  </div>;
+}
+
 export function Report({ result }: { result: Simulation }) {
   const { low_percent: low, high_percent: high } = result.confidence_range;
   const report = result.report;
@@ -78,11 +146,11 @@ export function Report({ result }: { result: Simulation }) {
     <section className="card headline" aria-labelledby="purchase-heading">
       <div className="headline-label"><ChartNoAxesCombined size={17} /><h3 id="purchase-heading">Purchase intent</h3></div>
       <div className="purchase-summary">
-        <div><p className="big-percent">{result.buyPercent}<span>%</span></p><p className="metric-caption">Would buy {report ? "after debate" : ""}</p></div>
+        <div><p className="big-percent">{result.buyPercent}<span>%</span></p><p className="metric-caption">Would buy {report?.bias_flags?.length ? "after bias recheck" : report ? "after debate" : ""}</p></div>
         {report && <div className="vote-comparison">
           <div><small>Before debate</small><strong>{report.before.buy_percent}%</strong></div>
           <ArrowRight size={17} aria-hidden="true" />
-          <div><small>After debate</small><strong>{report.after.buy_percent}%</strong></div>
+          <div><small>{report.bias_flags?.length ? "After recheck" : "After debate"}</small><strong>{report.after.buy_percent}%</strong></div>
           <span className="chip shift">{delta > 0 ? <ArrowUpRight size={14} /> : delta < 0 ? <ArrowDownRight size={14} /> : null}
             {delta === 0 ? "No change" : `${delta > 0 ? "+" : ""}${delta} pp`}</span>
         </div>}
@@ -95,6 +163,12 @@ export function Report({ result }: { result: Simulation }) {
         </div>
         <div className="range-scale" aria-hidden="true"><span>0%</span><span>50%</span><span>100%</span></div>
       </div>
+      {report?.bias_flags != null && <div className="bias-recheck">
+        <strong>Bias recheck</strong>
+        {report.bias_flags.length ? <ul>{report.bias_flags.map(({ persona_id, blocker }) =>
+          <li key={persona_id}>{result.customers[persona_id - 1]?.name ?? `Persona ${persona_id}`}: {blocker}</li>)}</ul>
+          : <p>No BUY votes changed.</p>}
+      </div>}
       <p className="disclaimer"><Info size={15} /> This range reflects uncertainty within the simulated panel. Real customers may respond differently.</p>
     </section>
     {report && <div className="insights">
@@ -114,17 +188,17 @@ export function Report({ result }: { result: Simulation }) {
       <div className="report-section-heading"><h3 id="panel-heading">Customer panel</h3><span className="muted">{result.customers.length} simulated customers</span></div>
       {result.evidence && <p className="evidence-scope">{evidenceLabel(result.evidence, demo)}</p>}
       <div className="customers">
-        {result.customers.map(({ name, decision, reason, citation }) => (
+        {result.customers.map(({ name, decision, reason, citation, profile }) => (
           <article key={name} className="card customer">
             <header><Avatar name={name} /><h4>{name}</h4><VoteBadge decision={decision} /></header>
+            {profile && <p className="muted persona-profile">
+              <span>{profile.age} · ₹{profile.income_min_inr / 1000}–{profile.income_max_inr / 1000}k/month · {profile.city_tier}</span>
+              <span>{profile.work_status} · {profile.occupation}</span>
+              {profile.budget_inr != null && <span>Offer budget ₹{profile.budget_inr.toLocaleString("en-IN")}</span>}
+            </p>}
             {report && <small className="muted">Initial reasoning</small>}
             <p>{reason}</p>
-            {citation && <div className="quote">
-              {citation.quote !== null && <blockquote>{citation.quote}</blockquote>}
-              {citation.is_fixture && citation.quote !== null ? <span className="chip">Demo fixture</span> :
-                /^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}$/.test(citation.video_url) &&
-                  <a href={citation.video_url} target="_blank" rel="noreferrer">{citation.quote === null ? "View on YouTube" : "Source video"} <span className="sr-only">for {name} (opens in a new tab)</span><ExternalLink size={13} /></a>}
-            </div>}
+            {citation && <CitationQuote citation={citation} name={name} />}
           </article>
         ))}
       </div>

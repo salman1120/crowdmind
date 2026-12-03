@@ -3,8 +3,9 @@ from decimal import Decimal
 from math import sqrt
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
+from .demographics import PersonaProfile
 from .input_policy import contains_instruction_override
 
 RequiredText = Annotated[str, StringConstraints(strict=True, strip_whitespace=True, min_length=1, max_length=500)]
@@ -42,6 +43,11 @@ class IdeaInput(BaseModel):
 class Citation(BaseModel):
     quote: str | None
     video_url: str
+    source: str | None = None
+    rating: int | None = None
+    author: str | None = None
+    license_name: str | None = None
+    date: str | None = None
     is_fixture: bool = False
 
 
@@ -56,6 +62,7 @@ class CustomerDraft(BaseModel):
 
 class Customer(CustomerDraft):
     citation: Citation | None = None
+    profile: PersonaProfile | None = None
 
 
 class SearchPhrase(BaseModel):
@@ -88,6 +95,14 @@ class EvidenceSummary(BaseModel):
     search_phrase: str
     city: str | None = None
     city_search_used: bool = False
+    has_hacker_news: bool = False
+    has_app_store: bool = False
+    has_stack_exchange: bool = False
+    has_bluesky: bool = False
+    has_mastodon: bool = False
+    has_play_store: bool = False
+    has_dataset: bool = False
+    has_founder_evidence: bool = False
     video_count: int
     comment_count: int
     city_mentions: int = 0
@@ -136,6 +151,38 @@ class DebateRound(BaseModel):
         return tuple(turn.decision for turn in self.turns)
 
 
+class PersonaAnswer(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    persona_id: int
+    decision: Decision
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+
+
+class PersonaAnswers(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    answers: list[PersonaAnswer]
+
+    @field_validator("answers")
+    @classmethod
+    def order_answers(cls, answers: list[PersonaAnswer]) -> list[PersonaAnswer]:
+        if len(answers) != 5 or {answer.persona_id for answer in answers} != {1, 2, 3, 4, 5}:
+            raise ValueError("Need one answer per persona")
+        return sorted(answers, key=lambda answer: answer.persona_id)
+
+
+class BiasFlag(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    persona_id: int
+    blocker: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
+
+
+class BiasFlags(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    flags: list[BiasFlag] = Field(max_length=5)
+
+
 class VoteTally(BaseModel):
     buy_count: int
     buy_percent: int
@@ -154,6 +201,7 @@ class PanelReport(BaseModel):
     better_offer: BetterOffer
     debate: list[DebateRound]
     stop_reason: Literal["stable_votes", "round_cap"]
+    bias_flags: list[BiasFlag] | None = None
 
 
 class SimulationResult(BaseModel):
@@ -166,11 +214,16 @@ class SimulationResult(BaseModel):
 
 def build_result(
     customers: list[Customer], rounds: list[DebateRound], evidence: EvidenceSummary | None,
+    *, bias_flags: list[BiasFlag] | None = None,
 ) -> SimulationResult:
     initial_votes = [customer.decision for customer in customers]
     before = initial_votes.count("BUY")
     final = rounds[-1]
-    after = sum(turn.decision == "BUY" for turn in final.turns)
+    reversed_votes = {flag.persona_id for flag in bias_flags or []}
+    final_votes: list[Decision] = [
+        "NO" if turn.persona_id in reversed_votes else turn.decision for turn in final.turns
+    ]
+    after = final_votes.count("BUY")
     panel_size = len(customers)
 
     labels: dict[str, str] = {}
@@ -195,11 +248,12 @@ def build_result(
         better_offer=final.better_offer,
         debate=rounds,
         stop_reason="stable_votes" if stable else "round_cap",
+        bias_flags=bias_flags,
     )
     return SimulationResult(
         customers=[
-            customer.model_copy(update={"decision": turn.decision})
-            for customer, turn in zip(customers, final.turns, strict=True)
+            customer.model_copy(update={"decision": decision})
+            for customer, decision in zip(customers, final_votes, strict=True)
         ],
         buyPercent=report.after.buy_percent,
         confidence_range=wilson_confidence_range(after, panel_size),
@@ -227,14 +281,19 @@ def wilson_confidence_range(buyers: int, total: int) -> ConfidenceRange:
     )
 
 
-def mock_panel(price: Decimal) -> PersonaPanel:
-    budgets = (
+def mock_panel(price: Decimal, profiles: list[PersonaProfile] | None = None) -> PersonaPanel:
+    budgets: tuple[tuple[str, int, str], ...] = (
         ("Anika", 500, "price"),
         ("Dev", 1000, "convenience"),
         ("Leena", 1800, "quality"),
         ("Ravi", 2000, "flexibility"),
         ("Sara", 3000, "reliability"),
     )
+    if profiles is not None:
+        budgets = tuple(
+            (name, profile.budget_inr if profile.budget_inr is not None else budget, priority)
+            for (name, budget, priority), profile in zip(budgets, profiles, strict=True)
+        )
     return PersonaPanel(customers=[
         CustomerDraft(
             name=name,

@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from src.api import research_providers
+from src.api import research_http, research_providers
 from src.api.category_cache import CategoryBatch
 from src.api.research import Comment, InsufficientEvidence, MockResearch, clean_comment, reason_query, resolve_category
 from src.api.simulation import IdeaInput, PersonaPanel, SearchPhrase, mock_panel
@@ -41,7 +41,7 @@ def test_mock_research_pipeline_is_deterministic_and_offline(monkeypatch: pytest
     def no_network(*args: object, **kwargs: object) -> None:
         pytest.fail("Mock attempted a provider request")
 
-    monkeypatch.setattr(research_providers, "urlopen", no_network)
+    monkeypatch.setattr(research_http, "urlopen", no_network)
     steps = []
     first = run_simulation(IDEA, mock_chat(IDEA), lambda name, value: steps.append((name, value)))
     assert first == run_simulation(IDEA, mock_chat(IDEA))
@@ -103,6 +103,12 @@ def test_live_provider_flow_caps_youtube_and_filters_qdrant(
     def provider(url, headers, *, method="GET", body=None):
         parsed = urlsplit(url)
         params = parse_qs(parsed.query)
+        if parsed.hostname == "api.stackexchange.com":
+            return {"items": []}
+        if parsed.hostname == "itunes.apple.com":
+            return {"results": []}
+        if parsed.hostname == "hn.algolia.com":
+            return {"hits": []}
         if parsed.path.endswith("/search"):
             assert params["q"] == ["tiffin review price"]
             assert params["maxResults"] == ["4"]
@@ -118,6 +124,14 @@ def test_live_provider_flow_caps_youtube_and_filters_qdrant(
                     "textOriginal": f"Comment {i} on {video} mentions meal price contact@example.com",
                 }}},
             } for i in range(30)]}
+        if parsed.path.endswith("/bge-reranker-base"):
+            assert len(body["contexts"]) == body["top_k"] == 20
+            assert all(item["text"].startswith("This is a review of tiffin. ")
+                       and "contact@example.com" not in item["text"] for item in body["contexts"])
+            return {"result": {"response": [
+                {"id": index, "score": (0.9 - index * 0.1) if index < 3 else 0.001}
+                for index in range(20)
+            ]}}
         if parsed.hostname == "api.cloudflare.com":
             batch_sizes.append(len(body["text"]))
             assert all("contact@example.com" not in text for text in body["text"])
@@ -128,40 +142,46 @@ def test_live_provider_flow_caps_youtube_and_filters_qdrant(
             for point in body["points"]:
                 point_ids.append(point["id"])
                 assert point["payload"]["run_id"] == str(run_id)
-                assert set(point["payload"]) == {"run_id", "category", "created_at"}
+                assert set(point["payload"]) == {"run_id", "category", "created_at", "source", "url", "date"}
+                assert point["payload"]["source"] == "youtube"
             return {"result": {}}
         if parsed.path.endswith("/points/query/batch"):
             for search in body["searches"]:
-                assert search["limit"] == 3
+                assert search["limit"] == 20
                 assert {"key": "run_id", "match": {"value": str(run_id)}} in search["filter"]["must"]
                 assert {"key": "category", "match": {"value": "tiffin"}} in search["filter"]["must"]
                 assert any(term["key"] == "created_at" and "gt" in term["range"]
                            for term in search["filter"]["must"])
                 assert not search["with_payload"]
             return {"result": [
-                {"points": [{"id": pid, "score": score}
-                            for pid, score in zip(point_ids[:3], (0.9, 0.58, 0.4), strict=True)]}
+                {"points": [{"id": pid, "score": 0.9 - index * 0.02}
+                            for index, pid in enumerate(point_ids[:20])]}
                 for _ in body["searches"]
             ]}
         pytest.fail("Unexpected provider call")
 
     monkeypatch.setattr(research_providers, "request_json", provider)
     cache = TestCategoryCache()
+    mastodon = research_providers.MastodonSource(request=lambda _url: ([], {}))
+    monkeypatch.setattr(research_providers, "MastodonSource", lambda _config: mastodon)
+    monkeypatch.delenv("BLUESKY_HANDLE", raising=False)
+    monkeypatch.delenv("BLUESKY_APP_PASSWORD", raising=False)
     research = research_providers.LiveResearch(run_id, cache)
     comments = research.index("tiffin")
     try:
         assert len(comments) == 100 and len(videos) == 4
         hits = research.retrieve(["tiffin price", "tiffin quality"])
-        assert [[hit.ref for hit in group] for group in hits] == [[c.ref for c in comments[:2]]] * 2
-        assert [hit.similarity for hit in hits[0]] == [0.9, 0.58]
-        assert 'persona_index=1 top_scores=[0.9, 0.58, 0.4] passed=2' in caplog.text
+        assert [len(group) for group in hits] == [3, 3]
+        assert [hit.similarity for hit in hits[0]] == [0.9, 0.8, 0.7]
+        assert all(not hit.text.startswith("This is a review") for hit in hits[0])
         assert "query=" not in caplog.text
         assert "contact@example.com" not in caplog.text and "mentions meal price" not in caplog.text
         assert batch_sizes == [20, 20, 20, 20, 20, 2]
         warm = research_providers.LiveResearch(uuid4(), cache)
         try:
             assert warm.index("tiffin") == comments
-            assert [hit.similarity for hit in warm.retrieve(["tiffin price"])[0]] == [0.9, 0.58]
+            assert warm.agent.remaining == 4
+            assert [hit.similarity for hit in warm.retrieve(["tiffin price"])[0]] == [0.9, 0.8, 0.7]
             assert len(videos) == 4
             assert batch_sizes == [20, 20, 20, 20, 20, 2]
         finally:
@@ -178,7 +198,9 @@ def test_failed_vector_upsert_cleans_only_the_uncommitted_batch(
     research = research_providers.LiveResearch(run_id, cache)
     comment = Comment("c1", "Weekday tiffin meals cost too much.",
                       "https://www.youtube.com/watch?v=Fixture0001")
-    monkeypatch.setattr(research_providers, "youtube_comments", lambda category, key: [comment])
+    from src.api.hacker_news_source import FakeHackerNewsSource
+
+    research.sources = (FakeHackerNewsSource(comment.text),)
     monkeypatch.setattr(research, "embed", lambda texts: [[1.0] * research_providers.VECTOR_DIMENSIONS])
     requests: list[tuple[str, str, dict]] = []
 
@@ -191,7 +213,7 @@ def test_failed_vector_upsert_cleans_only_the_uncommitted_batch(
         assert path == "/points/delete"
         return BytesIO(b'{"result":{}}')
 
-    monkeypatch.setattr(research_providers, "urlopen", qdrant)
+    monkeypatch.setattr(research_http, "urlopen", qdrant)
     with pytest.raises(research_providers.ProviderHttpError) as error:
         run_simulation(IDEA, mock_chat(IDEA), research=research)
 
@@ -200,7 +222,10 @@ def test_failed_vector_upsert_cleans_only_the_uncommitted_batch(
     assert upsert[:2] == ("PUT", "/points")
     assert upsert[2]["points"][0]["payload"]["run_id"] == str(run_id)
     assert cleanup == ("POST", "/points/delete", {
-        "filter": {"must": [{"key": "run_id", "match": {"value": str(run_id)}}]},
+        "filter": {
+            "must": [{"key": "run_id", "match": {"value": str(run_id)}}],
+            "must_not": [{"key": "source", "match": {"value": "founder"}}],
+        },
     })
     assert cache.batches == {}
 

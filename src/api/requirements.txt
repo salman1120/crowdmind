@@ -5,3 +5,4 @@ langgraph==1.2.24
 PyJWT[crypto]==2.15.1
 psycopg[binary]==3.3.9
 python-dotenv==1.2.2
+tiktoken==0.12.0

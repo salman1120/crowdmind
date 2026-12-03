@@ -1,0 +1,98 @@
+import logging
+from time import monotonic
+from types import SimpleNamespace
+
+import pytest
+from langchain_core.messages import HumanMessage
+from langchain_groq import ChatGroq
+
+from src.api import groq_routing
+from src.api.groq_budget import GroqBudget, reset_ms
+from src.api.groq_routing import FAST_MODEL, REASONING_MODEL, GroqRouting
+from src.api.model_providers import FakeProvider
+from src.api.simulation import SearchPhrase
+
+
+def make_model(name, dispatched):
+    def create(**kwargs):
+        dispatched.append((name, kwargs["max_completion_tokens"]))
+        return SimpleNamespace(
+            headers={"x-ratelimit-remaining-tokens": "6000", "x-ratelimit-reset-tokens": "7.66s",
+                     "x-ratelimit-limit-tokens": "8000"},
+            parse=lambda: {
+                "choices": [{"message": {"role": "assistant", "content": '{"phrase":"tiffin lunches","city":null}'},
+                             "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 91, "completion_tokens": 20, "total_tokens": 111},
+            },
+        )
+
+    return ChatGroq(api_key="fake", model=name, max_retries=0,
+                    client=SimpleNamespace(with_raw_response=SimpleNamespace(create=create)))
+
+
+@pytest.fixture
+def use_fake_tokenizer(monkeypatch):
+    monkeypatch.setattr(groq_routing.tiktoken, "get_encoding",
+                        lambda _name: SimpleNamespace(encode_ordinary=lambda _text: [1] * 400))
+
+
+def test_routes_by_phase_caps_completion_and_spends_one_held_retry(use_fake_tokenizer, caplog):
+    events = []
+    dispatched = []
+
+    class Ledger(GroqBudget):
+        def command(self, model, action, *args, **kwargs):
+            events.append((model, action, args, kwargs))
+            return 0
+
+    caplog.set_level(logging.INFO, logger="src.api")
+    provider = GroqRouting(make_model(FAST_MODEL, dispatched), make_model(REASONING_MODEL, dispatched),
+                           None, monotonic() + 85, Ledger())
+    messages = [HumanMessage(content="secret synthetic idea text")]
+    fast = provider.structured(SearchPhrase)
+    reasoning = provider.structured(SearchPhrase, reasoning=True)
+    with provider.step("category"):
+        assert fast.invoke(messages).phrase == "tiffin lunches"
+        assert fast.invoke([*messages, HumanMessage(content="Try again")]).phrase == "tiffin lunches"
+    with provider.step("debate_round_1"):
+        assert reasoning.invoke(messages).phrase == "tiffin lunches"
+    assert dispatched == [(FAST_MODEL, 120), (FAST_MODEL, 120), (REASONING_MODEL, 640)]
+    assert [(model, action) for model, action, *_ in events] == [
+        (FAST_MODEL, "reserve"), (FAST_MODEL, "settle"), (FAST_MODEL, "claim"), (FAST_MODEL, "settle"),
+        (REASONING_MODEL, "reserve"), (REASONING_MODEL, "settle"), (REASONING_MODEL, "release"),
+    ]
+    assert events[0][2][-2:] == (600, 2)
+    settles = [item for item in events if item[1] == "settle"]
+    assert all(item[2][-1] == 111 and item[3]["remaining"] == 6000 and item[3]["reset"] == 7660
+               for item in settles)
+    assert "secret synthetic idea text" not in caplog.text
+    assert "prompt_tokens=91 completion_tokens=20 total_tokens=111" in caplog.text
+
+
+@pytest.mark.parametrize("blocked", [{FAST_MODEL}, {FAST_MODEL, REASONING_MODEL}])
+def test_budget_pressure_routes_before_dispatch_to_other_groq_then_gemini(blocked, use_fake_tokenizer):
+    order = []
+    dispatched = []
+
+    class Ledger(GroqBudget):
+        def command(self, model, action, *_args, **_kwargs):
+            if action == "reserve":
+                order.append(model)
+                return 60 if model in blocked else 0
+            return 0
+
+    provider = GroqRouting(make_model(FAST_MODEL, dispatched), make_model(REASONING_MODEL, dispatched),
+                           FakeProvider(SearchPhrase(phrase="gemini result", city=None)),
+                           monotonic() + 85, Ledger())
+    with provider.step("category"):
+        result = provider.structured(SearchPhrase).invoke([HumanMessage(content="synthetic")])
+    assert order == [FAST_MODEL, REASONING_MODEL]
+    if REASONING_MODEL in blocked:
+        assert result.phrase == "gemini result" and not dispatched
+    else:
+        assert result.phrase == "tiffin lunches" and dispatched == [(REASONING_MODEL, 120)]
+
+
+@pytest.mark.parametrize(("header", "milliseconds"), [("1m2.5s", 60_000), ("2s50ms", 2050), ("bad", 60_000)])
+def test_reset_header(header, milliseconds):
+    assert reset_ms(header) == milliseconds
