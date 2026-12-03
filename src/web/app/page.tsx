@@ -8,6 +8,7 @@ import type { Session } from "@supabase/supabase-js";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { EmailLogin, localDemo, supabase } from "./auth";
 import { ReportShare } from "./report-share";
+import { ReportExports } from "./report-exports";
 import { PendingButton } from "./pending-button";
 import { log } from "./telemetry";
 
@@ -786,6 +787,8 @@ export default function Home() {
                 : canRun ? "Run a simulation to see purchase intent, customer objections, and an offer you can test."
                 : "Sign in to run a simulation and review your customer panel’s findings here."}</p>
             </div>}
+            {result && selectedId && canRun && !signingOut &&
+              <ReportExports key={`exports-${selectedId}`} api={apiUrl} runId={selectedId} accessToken={accessToken} />}
             {result && <Report result={result} usage={result.ai_usage} comparison={result.offer_comparison}
               fromResponseCache={fromResponseCache}
               onTestOffer={result.can_test_offer && canSubmit && selectedId && !loading && !signingOut ? testOffer : undefined} />}

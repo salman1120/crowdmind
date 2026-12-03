@@ -155,6 +155,9 @@ textarea { resize: vertical; }
 
 .headline { padding: clamp(1rem, 3vw, 1.85rem); background: linear-gradient(125deg, var(--surface) 48%, var(--accent-soft)); }
 .headline-label { color: var(--accent-dark); flex-wrap: wrap; }
+.report-exports { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.report-exports .button[aria-disabled="true"]:not([data-pending="true"]) { cursor: default; opacity: .66; }
+.report-export-error { width: 100%; color: var(--danger); font-size: .85rem; }
 .purchase-summary { display: flex; align-items: end; justify-content: space-between; gap: var(--s4); margin: var(--s4) 0 var(--s5); flex-wrap: wrap; }
 .big-percent { font-size: clamp(3.25rem, 7vw, 5rem); line-height: .96; letter-spacing: -.085em; font-weight: 750; font-variant-numeric: tabular-nums; }
 .big-percent span { font-size: .6em; }

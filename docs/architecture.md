@@ -182,6 +182,7 @@ FastAPI exposes versioned JSON under `/v1`. Live calls require `Authorization: B
 | `POST /runs/{id}/test-offer` | Bearer | `202` using one hourly slot. Returns 404 for an inaccessible original and 409 when its saved evidence is unavailable. |
 | `GET /runs?limit=20` | Bearer | `200 {"items":[...]}` with the caller’s run summaries, newest first. Limit 1–50. |
 | `GET /runs/{id}` | Bearer | `200` with the run summary, `idea`, `current_step`, `progress` (0–100), nullable `result`, owner-only `prompt_hashes` and `ai_usage`, `failure_code` and `failure_message`. Returns 404 for a missing or other user’s run. |
+| `GET /runs/{id}/export/{pdf,csv}` | Bearer | `200` with a private, uncached attachment for a completed run. Returns 404 for missing, incomplete, or other-owned reports. |
 | `GET /health` | Public | `200 {"status":"ok"}` when the API process is alive. |
 | `GET /status` | Public | Operational counters. `active_runs` reports shared Redis leases, or the responding instance’s count during a Redis outage. |
 | `GET /readyz` | Public | `200 {"status":"ready","live_enabled":true}` when ready in live mode, `live_enabled:false` in mock. Return 503 while starting or if a required live backend is unavailable. Readiness makes no Groq or YouTube requests. |
@@ -461,6 +462,10 @@ On a live exact-category miss, the cache can reuse an existing public evidence b
 Set `SENTRY_DSN` on the API and `NEXT_PUBLIC_SENTRY_DSN` at web build time to enable their respective Sentry projects. The collectors report selected API and browser failures and sample 1% of API request, simulation worker, browser submission, and browser polling spans. They correlate events by verified run ID when available and use the full release Git SHA. Production release metadata comes from Render and Vercel or the explicit release variables.
 
 Collectors construct outbound events from approved error codes, run IDs, release SHAs, and sanitized code locations. Performance spans add fixed operation names, timing, and numeric status where available. They exclude emails, user IDs, auth headers, URLs, request bodies, idea or article text, CSV rows, and raw exception messages. Automatic SDK integrations, logs, and session capture are disabled. The web CSP permits the configured DSN origin for connections.
+
+### Owner report downloads
+
+The API reads the canonical saved result through the same owner-scoped store as report detail. ReportLab builds PDFs locally with embedded fonts. Product PDFs include purchase intent, the confidence range, objections, the suggested offer, and retained citations with eligible public links. Learners PDFs include comprehension, the rewrite, and referenced sentences. UTF-8 CSVs contain one row per persona, including initial and final decisions. Exports reflect current retention and exclude quote text cleared from the saved result. Share tokens only open the public projection, which excludes founder excerpts and has no export route.
 
 ### Optional Langfuse tracing
 

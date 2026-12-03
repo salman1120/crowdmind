@@ -23,6 +23,8 @@ The public status endpoint returns a fixed operational schema and only reads agg
 
 Public report links are revocable signed capabilities with a seven-day lifetime and a rate-limited read path. The token stays in the page fragment and request body. Shared responses use no-store and a dedicated report projection. Founder evidence and free-text fields that could repeat it are hidden.
 
+Report downloads require the authenticated owner and an existing completed result. Share capabilities cannot authorize downloads. Attachment responses use `private, no-store`, and CSV cells that could start spreadsheet formulas receive a text prefix. PDF text is escaped before rendering and only eligible HTTPS citations become links. PDF rendering is local and does not fetch sources or images.
+
 The live journal and stream use the verified owner ID and database RLS. Event frames carry only run progress, reactions, and debate turns. They are private, uncached, and removed by retention cleanup or run deletion.
 
 The recovery journal and saved redacted inputs are owner-scoped private tables. Worker leases are server-owned. Checkpoints use an allowlisted serializer with pickle disabled and exclude exception bodies. Terminal writes clear the journal, and retention clears stale jobs.

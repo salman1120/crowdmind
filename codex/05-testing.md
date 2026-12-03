@@ -191,6 +191,10 @@ On 2026-12-03, the configured Cloudflare embedding model `@cf/baai/bge-small-en-
 
 All 194 API tests passed with disposable PostgreSQL and Redis. The cache cases covered owner isolation, exact matches at an exhausted allowance, expiry, founder attachment differences, the source-batch scope, and fresh voting after semantic reuse. Chromium, Edge, Firefox, and WebKit verified the quota and report flows with the keyless mock. Edge also checked a cache hit while the allowance was exhausted.
 
+## Owner report exports
+
+All 198 API tests passed with disposable PostgreSQL and Redis. Export tests verified owner, other-owner, and anonymous access, share-token rejection at the download routes, and founder excerpt removal from the public projection. PDF checks extracted tallies, objections, offers, and citation annotations. CSV checks covered one row per persona, initial and final decisions, and formula-like cells. Local rendering checked all pages of Product, Learners, and two-page sample reports, including mixed English and Devanagari text. A Chromium keyless smoke downloaded both files and confirmed that the shared report omitted download buttons.
+
 ## Web tests
 
 The existing browser smoke tests cover the successful keyless simulation, report rendering, and the last-run confirmation and cooldown. Before this change, the web app had no Vitest suite or instrumented coverage baseline.

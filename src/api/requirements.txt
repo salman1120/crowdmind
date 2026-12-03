@@ -7,3 +7,4 @@ psycopg[binary]==3.3.9
 python-dotenv==1.2.2
 tiktoken==0.12.0
 sentry-sdk==3.0.1
+reportlab[shaping]==5.1.2

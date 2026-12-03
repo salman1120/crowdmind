@@ -37,6 +37,7 @@ from .platform_status import PublicStatus, StatusCache
 from .rate_limit import (
     ProviderBudgetExhausted, RateLimitUnavailable, RunQuota, UpstashRateLimiter, UserRateLimited, get_rate_limiter,
 )
+from .report_exports import report_csv, report_pdf
 from .report_shares import (
     SHARE_LIFETIME_SECONDS, ShareInput, ShareKey, ShareLink, ShareUnavailable, SharedReport,
     share_secret, sign_share, verify_share,
@@ -761,6 +762,24 @@ def get_run(
     response.headers["Cache-Control"] = "private, no-store"
     run.share_available = share_secret() is not None and run.status == "succeeded" and run.simulation_kind == "product"
     return run
+
+
+@app.get("/runs/{run_id}/export/{format}", response_class=Response)
+def download_report(
+    run_id: UUID, format: Literal["pdf", "csv"], request: Request,
+    user_id: Annotated[UUID, Depends(require_user)],
+    store: Annotated[RunStore, Depends(get_store)],
+) -> Response:
+    run = store.get(user_id, run_id)
+    if run is None or run.status != "succeeded" or run.result is None:
+        return error_response(404, "REPORT_NOT_FOUND", "A completed report could not be found.")
+    request.state.verified_run_id = run.id
+    content = report_pdf(run.idea_name, run.result) if format == "pdf" else report_csv(run.result)
+    return Response(content, media_type="application/pdf" if format == "pdf" else "text/csv", headers={
+        "Content-Disposition": f'attachment; filename="crowd-mind-{run.id}.{format}"',
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+    })
 
 
 @app.get("/runs/{run_id}/events")
