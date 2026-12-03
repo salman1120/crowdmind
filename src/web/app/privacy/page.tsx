@@ -12,6 +12,7 @@ export default function PrivacyPage() {
         <p>Supabase handles email sign-in. Crowd Mind stores your idea, run status, and report in private
           history visible only to you. We keep your runs and reports until you delete them.</p>
         <h2>What we share</h2>
+        <p>If you create a share link, anyone with it can read the public version of that report until it expires or you revoke it. Founder CSV quotes and account details stay private.</p>
         <p>For live runs, Groq or the configured Gemini fallback receives the idea details and redacted
           excerpts from public research sources needed for the simulation. Model requests exclude your account email, user ID,
           and credentials. We keep Stack Exchange display names to credit the quoted authors. We keep the Bluesky handle as part of the cited post link. We discard other account metadata,

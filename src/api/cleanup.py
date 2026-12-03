@@ -40,6 +40,15 @@ WITH batch AS (
 DELETE FROM private.admissions AS admissions USING batch WHERE admissions.run_id = batch.run_id
 """
 
+SHARES_DELETE = """
+WITH batch AS (
+    SELECT run_id FROM private.report_shares WHERE expires_at <= %s
+    ORDER BY expires_at LIMIT %s FOR UPDATE SKIP LOCKED
+)
+DELETE FROM private.report_shares AS share USING batch WHERE share.run_id = batch.run_id
+"""
+
+
 REPORT_REDACT = """
 WITH batch AS (
     SELECT run_id FROM private.reports WHERE created_at < %s
@@ -107,6 +116,7 @@ def cleanup_once() -> None:
         for name, statement, before in (
             ("cache_rows_deleted", CACHE_DELETE, cutoff),
             ("offer_replays_deleted", REPLAYS_DELETE, cutoff),
+            ("shares_deleted", SHARES_DELETE, now),
             ("admissions_deleted", ADMISSIONS_DELETE, now - timedelta(hours=1)),
             ("reports_redacted", REPORT_REDACT, now - timedelta(days=30)),
         ):

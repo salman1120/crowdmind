@@ -117,6 +117,16 @@ class UpstashRateLimiter:
         if retry_after:
             raise UserRateLimited(retry_after)
 
+    def check_share(self, identity: str, *, public: bool) -> None:
+        url, token = self.settings()
+        scope = "read" if public else "manage"
+        digest = hmac.new(token.encode(), identity.encode(), hashlib.sha256).hexdigest()
+        wait = self.eval_command(url, token, [
+            "EVAL", CHECK_DELETE, 1, f"crowdmind:share:{scope}:{digest}",
+        ], DELETE_WINDOW_SECONDS)
+        if wait:
+            raise UserRateLimited(wait)
+
     @staticmethod
     def eval_command(url: str, token: str, command: list[str | int], max_wait: int) -> int:
         request = Request(

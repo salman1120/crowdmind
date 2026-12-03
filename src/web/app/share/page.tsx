@@ -1,0 +1,34 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Report, type Simulation } from "../run-view";
+
+export default function SharedReportPage() {
+  const [report, setReport] = useState<Simulation | null>(null);
+  const [unavailable, setUnavailable] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    const token = window.location.hash.slice(1);
+    if (!token) {
+      setUnavailable(true);
+      return;
+    }
+    const api = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000").replace(/\/+$/, "");
+    fetch(`${api}/shared/report`, {
+      method: "POST", credentials: "omit", cache: "no-store", signal: controller.signal,
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }),
+    }).then(async (response) => {
+      if (!response.ok) throw new Error("Unavailable");
+      setReport(await response.json());
+    }).catch(() => {
+      if (!controller.signal.aborted) setUnavailable(true);
+    });
+    return () => controller.abort();
+  }, []);
+  return <main className="privacy-page">
+    <h1>Shared report</h1>
+    {report ? <Report result={report} /> : <p role="status">
+      {unavailable ? "This shared report is unavailable." : "Loading report…"}
+    </p>}
+  </main>;
+}

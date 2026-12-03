@@ -6,9 +6,9 @@ from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
 from math import ceil
 from pathlib import Path
-from time import monotonic
+from time import monotonic, time
 from typing import Annotated, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, Query, Request, Response
@@ -32,6 +32,10 @@ from .offer_replay import OfferEvidence, OfferPersona, OfferReplay, SavedOfferEv
 from .platform_status import PublicStatus, StatusCache
 from .rate_limit import (
     ProviderBudgetExhausted, RateLimitUnavailable, RunQuota, UpstashRateLimiter, UserRateLimited, get_rate_limiter,
+)
+from .report_shares import (
+    SHARE_LIFETIME_SECONDS, ShareInput, ShareKey, ShareLink, ShareUnavailable, SharedReport,
+    share_secret, sign_share, verify_share,
 )
 from .runs import (
     AcceptedRun, RunDetail, RunInProgress, RunNoLongerActive, RunStore, RunStoreUnavailable,
@@ -164,7 +168,7 @@ class SimulationBodyLimit:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         path = scope["path"].rstrip("/") if scope["type"] == "http" else ""
-        if scope["type"] != "http" or scope["method"] != "POST" or path not in {"/simulate", "/simulate/with-evidence"}:
+        if scope["type"] != "http" or scope["method"] != "POST" or path not in {"/simulate", "/simulate/with-evidence", "/shared/report"}:
             await self.app(scope, receive, send)
             return
         limit = MAX_UPLOAD_BODY_BYTES if path == "/simulate/with-evidence" else MAX_SIMULATION_BODY_BYTES
@@ -540,14 +544,80 @@ def get_run_quota(
 
 @app.get("/runs/{run_id}", response_model=RunDetail)
 def get_run(
-    run_id: UUID,
+    run_id: UUID, response: Response,
     user_id: Annotated[UUID, Depends(require_user)],
     store: Annotated[RunStore, Depends(get_store)],
 ) -> RunDetail | JSONResponse:
     run = store.get(user_id, run_id)
     if run is None:
         return error_response(404, "RUN_NOT_FOUND", "Run not found.")
+    response.headers["Cache-Control"] = "private, no-store"
+    run.share_available = share_secret() is not None and run.status == "succeeded"
     return run
+
+
+def check_share_limit(limiter: UpstashRateLimiter, identity: str, *, public: bool) -> JSONResponse | None:
+    try:
+        limiter.check_share(identity, public=public)
+    except UserRateLimited as exc:
+        return error_response(429, "SHARE_RATE_LIMIT", "Too many share requests. Try again shortly.",
+                              retry_after=exc.retry_after)
+    except RateLimitUnavailable:
+        return error_response(503, "SHARE_UNAVAILABLE", "Sharing is temporarily unavailable.")
+    return None
+
+
+@app.post("/runs/{run_id}/share", response_model=ShareLink, status_code=201)
+def create_report_share(
+    run_id: UUID, response: Response,
+    user_id: Annotated[UUID, Depends(require_user)],
+    store: Annotated[RunStore, Depends(get_store)],
+    limiter: Annotated[UpstashRateLimiter, Depends(get_rate_limiter)],
+) -> ShareLink | JSONResponse:
+    secret = share_secret()
+    if secret is None:
+        return error_response(503, "SHARE_UNAVAILABLE", "Sharing is unavailable.")
+    if (limited := check_share_limit(limiter, str(user_id), public=False)) is not None:
+        return limited
+    key = ShareKey(run_id, uuid4(), int(time()) + SHARE_LIFETIME_SECONDS)
+    if not store.create_share(user_id, key):
+        return error_response(404, "RUN_NOT_FOUND", "Completed report not found.")
+    response.headers["Cache-Control"] = "private, no-store"
+    return ShareLink(token=sign_share(key, secret), expires_at=key.expires_at)
+
+
+@app.delete("/runs/{run_id}/share", status_code=204)
+def revoke_report_share(
+    run_id: UUID,
+    user_id: Annotated[UUID, Depends(require_user)],
+    store: Annotated[RunStore, Depends(get_store)],
+    limiter: Annotated[UpstashRateLimiter, Depends(get_rate_limiter)],
+) -> Response:
+    if (limited := check_share_limit(limiter, str(user_id), public=False)) is not None:
+        return limited
+    store.revoke_share(user_id, run_id)
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})
+
+
+@app.post("/shared/report", response_model=SharedReport)
+def read_report_share(
+    body: ShareInput, request: Request, response: Response,
+    store: Annotated[RunStore, Depends(get_store)],
+    limiter: Annotated[UpstashRateLimiter, Depends(get_rate_limiter)],
+) -> SharedReport | JSONResponse:
+    if (limited := check_share_limit(limiter, request.client.host if request.client else "unknown", public=True)) is not None:
+        return limited
+    secret = share_secret()
+    key = verify_share(body.token, secret) if secret is not None else None
+    try:
+        report = store.read_share(key) if key is not None else None
+    except ShareUnavailable:
+        return error_response(503, "SHARE_UNAVAILABLE", "Sharing is temporarily unavailable.")
+    if report is None:
+        return error_response(404, "SHARE_NOT_FOUND", "This shared report is unavailable.")
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return report
 
 
 @app.delete("/v1/runs/{run_id}", status_code=204)

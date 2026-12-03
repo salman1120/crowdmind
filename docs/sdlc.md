@@ -24,6 +24,8 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 ## Stage 4 · Implementation
 
+- [x] Verify read-only report sharing, signed expiry, owner revocation, and private evidence filtering.
+
 - [x] Verify the cached public status projection and public-only counters.
 
 - [x] Verify the owner-scoped better-offer rerun, fixed evidence and profiles, quota, linked reports, and snapshot expiry.

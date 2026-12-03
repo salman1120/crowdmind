@@ -202,6 +202,8 @@ Both simulation submission routes reject recognizable instructions to the model,
 
 The public `GET /status` returns only health, a public commit identifier, live mode, active slots, UTC admissions, settled Groq usage percentages for the trailing 24 hours, and whether Gemini is configured. An anonymous daily Postgres counter increases in the admission transaction and keeps its count after runs are deleted or refunded. The API caches snapshots for at most 30 seconds and returns unavailable metrics as null.
 
+The owner can create or revoke one read-only share per completed report. The signed capability contains a run ID, random nonce, and expiry. Revocation, replacement and run deletion invalidate it. The web keeps it in the URL fragment and submits it in a request body to the throttled public API. The public projection omits the run envelope and private evidence. Founder-backed reports hide generated narrative that could repeat private excerpts.
+
 ### Browser compatibility
 
 Web changes must use APIs, CSS, and assets supported by current stable Chrome, Edge, Firefox, and Safari, with feature detection and a working fallback for features outside that baseline. Verify the affected flows at desktop and narrow mobile widths, including keyboard focus, dialogs, disabled controls, and error recovery. Use Chromium, Firefox, and WebKit for automated coverage. Verify native Safari on macOS separately, and use iOS Safari for touch-specific changes. Record tested browsers and versions alongside release evidence.

@@ -29,6 +29,7 @@ Render's `PYTHON_VERSION` variable takes a full released version. Pin a current 
 | --- | --- |
 | `APP_ENV`, `FRONTEND_ORIGIN` | Use `production` and the exact HTTPS Vercel production origin, without a path or trailing slash. |
 | `AI_MODE` | Start with `mock`. Enable `live` only after the planned provider and data-use checks pass. |
+| `REPORT_SHARE_SECRET` | Optional server-only random HMAC secret of at least 32 bytes. Set to enable seven-day report shares. Rotating the secret invalidates existing links. |
 | `CLEANUP_ENABLED` | Defaults to enabled in live mode and off in mock mode. Set `true` to opt in from mock or `false` to disable. |
 | `CLEANUP_INTERVAL_SECONDS` | Positive integer in seconds between cleanup cycles, default `900`. The first cycle starts during application startup. |
 | `SUPABASE_URL`, `DATABASE_URL` | Supabase base URL and a server-only TLS database connection usable for migrations and application transactions. Use direct or session-mode connectivity. The internal cleanup uses the server database role, which must have access to the private retention tables under RLS. |

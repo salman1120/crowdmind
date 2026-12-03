@@ -6,6 +6,7 @@ import { LastRunDialog, QuotaCard, shortWait, useRunQuota } from "./run-quota";
 import type { Session } from "@supabase/supabase-js";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { EmailLogin, localDemo, supabase } from "./auth";
+import { ReportShare } from "./report-share";
 import { PendingButton } from "./pending-button";
 import { log } from "./telemetry";
 
@@ -30,6 +31,7 @@ type Run = {
   ai_usage?: AIUsage | null;
   offer_comparison?: OfferComparison | null;
   can_test_offer?: boolean;
+  share_available?: boolean;
   failure_message: string | null;
   failure_code?: string | null;
   retry_after_seconds?: number | null;
@@ -84,7 +86,7 @@ const apiUrl = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000")
 export default function Home() {
   const [status, setStatus] = useState<ApiStatus>("checking");
 
-  const [result, setResult] = useState<(Simulation & Pick<Run, "ai_usage" | "offer_comparison" | "can_test_offer">) | null>(null);
+  const [result, setResult] = useState<(Simulation & Pick<Run, "ai_usage" | "offer_comparison" | "can_test_offer" | "share_available">) | null>(null);
   const [error, setError] = useState<SimulationError | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [runId, setRunId] = useState<string | null>(null);
@@ -249,7 +251,7 @@ export default function Home() {
             runId: runId ?? undefined, code: run.status === "failed" ? "RUN_FAILED" : undefined,
           });
           if (run.result) setResult({
-            ...run.result, ai_usage: run.ai_usage, offer_comparison: run.offer_comparison, can_test_offer: run.can_test_offer,
+            ...run.result, ai_usage: run.ai_usage, offer_comparison: run.offer_comparison, can_test_offer: run.can_test_offer, share_available: run.share_available,
           });
           else setError({
             message: run.failure_message ?? (run.status === "succeeded"
@@ -655,6 +657,8 @@ export default function Home() {
             </div>}
             {result && <Report result={result} usage={result.ai_usage} comparison={result.offer_comparison}
               onTestOffer={result.can_test_offer && canSubmit && selectedId && !loading && !signingOut ? testOffer : undefined} />}
+            {result?.share_available && selectedId && <ReportShare key={selectedId} api={apiUrl}
+              runId={selectedId} accessToken={accessToken} />}
           </section>
         </div>
       </main>

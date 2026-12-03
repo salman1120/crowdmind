@@ -15,6 +15,7 @@ from .founder_evidence import delete_founder_vectors
 from .model_usage import AIUsage
 from .offer_replay import OfferComparison, SavedOfferEvidence, compare_offers
 from .rate_limit import RUN_LIMIT, RunQuota, UpstashRateLimiter, summarize_quota
+from .report_shares import ShareKey, ShareUnavailable, SharedReport, public_report
 from .simulation import IdeaInput, SimulationResult
 from .telemetry import timed_step
 
@@ -50,6 +51,7 @@ class RunDetail(RunSummary):
     result: SimulationResult | None = None
     prompt_hashes: dict[str, str] | None = None
     ai_usage: AIUsage | None = None
+    share_available: bool = False
     can_test_offer: bool = False
     rerun_of: UUID | None = None
     offer_comparison: OfferComparison | None = None
@@ -257,6 +259,41 @@ class RunStore:
                 (user_id, limit),
             ).fetchall()
         return [RunSummary.model_validate(row) for row in rows]
+
+    def create_share(self, user_id: UUID, key: ShareKey) -> bool:
+        with self.connection(user_id) as conn:
+            return conn.execute("""
+                INSERT INTO private.report_shares (run_id, nonce, expires_at)
+                SELECT id, %s, to_timestamp(%s) FROM private.runs
+                WHERE id = %s AND user_id = %s AND status = 'succeeded'
+                ON CONFLICT (run_id) DO UPDATE SET nonce = excluded.nonce, expires_at = excluded.expires_at
+                """, (key.nonce, key.expires_at, key.run_id, user_id)).rowcount == 1
+
+    def revoke_share(self, user_id: UUID, run_id: UUID) -> None:
+        with self.connection(user_id) as conn:
+            conn.execute("""
+                DELETE FROM private.report_shares AS share USING private.runs AS owned
+                WHERE share.run_id = owned.id AND owned.id = %s AND owned.user_id = %s
+                """, (run_id, user_id))
+
+    def read_share(self, key: ShareKey) -> SharedReport | None:
+        dsn = os.getenv("DATABASE_URL")
+        if not dsn:
+            raise ShareUnavailable()
+        try:
+            with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=5) as conn:
+                row = conn.execute("""
+                    SELECT report.payload, run.has_founder_vectors FROM private.report_shares AS share
+                    JOIN private.runs AS run ON run.id = share.run_id AND run.status = 'succeeded'
+                    JOIN private.reports AS report ON report.run_id = run.id
+                    WHERE share.run_id = %s AND share.nonce = %s AND share.expires_at = to_timestamp(%s)
+                      AND share.expires_at > clock_timestamp()
+                    """, (key.run_id, key.nonce, key.expires_at)).fetchone()
+        except psycopg.Error:
+            raise ShareUnavailable() from None
+        if row is None:
+            return None
+        return public_report(SimulationResult.model_validate(row["payload"]), founder_run=row["has_founder_vectors"])
 
     def get_offer_evidence(self, user_id: UUID, run_id: UUID) -> SavedOfferEvidence | None:
         with self.connection(user_id) as conn:

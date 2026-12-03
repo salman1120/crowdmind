@@ -82,3 +82,4 @@ The historical rows record work items. Some rows span multiple related prompts, 
 | 75 | Not recorded | 2026-12-03 | Implementation | Add optional report quality judge | GPT-6.2 Sol | Medium | Verify scores, flags, and report completion without a judge result | Approx. 1.10M tokens (1.09M cached input) | Yes | No |
 | 76 | Not recorded | 2026-12-03 | Implementation | Rerun a suggested offer with the original panel | GPT-6.2 Sol | Medium | Verify source reuse, quota, ownership, retention, and side-by-side vote comparisons | Approx. 3.20M tokens (3.17M cached input), before final checks | Yes | No |
 | 77 | Not recorded | 2026-12-03 | Implementation | Add public operational status | GPT-6.2 Sol | Medium | Verify anonymous metrics and cached schema | Not recorded | Yes | No |
+| 78 | Not recorded | 2026-12-03 | Implementation | Share read-only reports | GPT-6.2 Sol | Medium | Verify signed tokens and the public projection | Not recorded | Yes | No |

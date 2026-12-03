@@ -12,6 +12,7 @@ from src.api.main import app
 from src.api.model_usage import AIUsage
 from src.api.offer_replay import SavedOfferEvidence, compare_offers
 from src.api.rate_limit import RunQuota, UpstashRateLimiter, UserRateLimited, get_rate_limiter, summarize_quota
+from src.api.report_shares import ShareKey, SharedReport, public_report
 from src.api.runs import REFUNDABLE_FAILURES, RunDetail, RunInProgress, RunNoLongerActive, RunStore, RunSummary, get_store
 from src.api.simulation import IdeaInput, SimulationResult
 
@@ -22,6 +23,7 @@ class MemoryRunStore(RunStore):
     def __init__(self) -> None:
         self.rows: dict[UUID, dict[UUID, RunDetail]] = {}
         self.admissions: dict[UUID, dict[UUID, datetime]] = {}
+        self.shares: dict[UUID, ShareKey] = {}
         self.offer_evidence: dict[UUID, SavedOfferEvidence] = {}
         self.lock = Lock()
 
@@ -100,6 +102,7 @@ class MemoryRunStore(RunStore):
                 raise RunInProgress()
             del rows[run_id]
             self.offer_evidence.pop(run_id, None)
+            self.shares.pop(run_id, None)
             for key, other in rows.items():
                 if other.rerun_of == run_id:
                     rows[key] = other.model_copy(update={"rerun_of": None})
@@ -108,6 +111,29 @@ class MemoryRunStore(RunStore):
     def list_runs(self, user_id: UUID, limit: int) -> list[RunSummary]:
         with self.lock:
             return list(reversed(self.rows.get(user_id, {}).values()))[:limit]
+
+    def create_share(self, user_id: UUID, key: ShareKey) -> bool:
+        with self.lock:
+            row = self.rows.get(user_id, {}).get(key.run_id)
+            if row is None or row.status != "succeeded":
+                return False
+            self.shares[key.run_id] = key
+            return True
+
+    def revoke_share(self, user_id: UUID, run_id: UUID) -> None:
+        with self.lock:
+            if run_id in self.rows.get(user_id, {}):
+                self.shares.pop(run_id, None)
+
+    def read_share(self, key: ShareKey) -> SharedReport | None:
+        with self.lock:
+            if self.shares.get(key.run_id) != key:
+                return None
+            for rows in self.rows.values():
+                row = rows.get(key.run_id)
+                if row is not None and row.result is not None:
+                    return public_report(row.result, founder_run=False)
+            return None
 
     def fresh_offer(self, run_id: UUID) -> SavedOfferEvidence | None:
         saved = self.offer_evidence.get(run_id)
@@ -133,6 +159,9 @@ class MemoryRunStore(RunStore):
 
 
 class LocalRateLimiter(UpstashRateLimiter):
+    def check_share(self, identity: str, *, public: bool) -> None:
+        pass
+
     def check_delete(self, user_id: UUID) -> None:
         pass
 
