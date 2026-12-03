@@ -37,7 +37,7 @@ from .runs import (
 from .founder_evidence import MAX_CSV_BYTES, FounderCSV, InvalidFounderCSV
 from .research import Comment, InsufficientEvidence, MockResearch, ResearchUnavailable
 from .research_providers import LiveResearch
-from .simulation import BiasFlags, DebateRound, IdeaInput, PersonaAnswers, PersonaPanel, SearchPhrase
+from .simulation import BiasFlags, DebateRound, IdeaInput, ObjectionNames, PersonaAnswers, PersonaPanel, SearchPhrase
 from .simulation_graph import (
     InvalidCitationOutput, InvalidPanelOutput, live_model, mock_chat, run_simulation,
 )
@@ -272,12 +272,12 @@ async def complete_run(
                 live_model(fast), live_model(reasoning),
                 GeminiProvider(gemini_key, gemini_model) if gemini_key else None, deadline, GroqBudget(),
             )
+            research = LiveResearch(
+                run_id, owner_id=user_id if founder_rows else None, founder_rows=founder_rows,
+                founder_write=lambda: store.founder_write(user_id, run_id),
+            )
             result = run_simulation(
-                idea, provider.structured(PersonaPanel), on_node,
-                research=LiveResearch(
-                    run_id, owner_id=user_id if founder_rows else None, founder_rows=founder_rows,
-                    founder_write=lambda: store.founder_write(user_id, run_id),
-                ),
+                idea, provider.structured(PersonaPanel), on_node, research=research,
                 profile_seed=str(run_id),
                 grounded=True,
                 category_chat=provider.structured(SearchPhrase),
@@ -287,6 +287,9 @@ async def complete_run(
                 calibrate=True,
                 answer_chat=provider.structured(PersonaAnswers),
                 bias_chat=provider.structured(BiasFlags, reasoning=True),
+                objection_embed=getattr(research, "embed", None),
+                objection_names=provider.optional(ObjectionNames, FAST_MODEL),
+                optional_deadline=deadline,
                 used_prompt_hashes=used_prompt_hashes, run_usage=run_usage,
             )
         if previous_node:

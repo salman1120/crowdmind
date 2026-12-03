@@ -45,7 +45,7 @@ export type Simulation = {
     after: { buy_percent: number };
     segmentation?: Segmentation | null;
     bias_flags?: { persona_id: number; blocker: string }[] | null;
-    objections: { label: string; count: number }[];
+    objections: { label: string; count: number; persona_ids?: number[] }[];
     better_offer: { summary: string; price_inr: string | null };
     debate: { turns: { persona_id: number; text: string; decision: Decision }[] }[];
   } | null;
@@ -256,8 +256,10 @@ export function Report({ result, usage }: { result: Simulation; usage?: AIUsage 
     {report && <div className="insights">
       <section className="card insight">
         <div className="insight-title"><ListFilter size={18} /><h3>Top objections</h3></div>
-        {report.objections.length ? <ul className="objections">{report.objections.map(({ label, count }) =>
-          <li key={label}><span>{label}</span><span className="chip">{count} of {result.customers.length}</span></li>)}</ul>
+        {report.objections.length ? <ul className="objections">{report.objections.map(({ label, count, persona_ids }, i) =>
+          <li key={i}><div><span>{label}</span>{Boolean(persona_ids?.length) && <small className="muted persona-profile">
+            {persona_ids?.map((id) => result.customers[id - 1]?.name).filter(Boolean).join(", ")}
+          </small>}</div><span className="chip">{count} of {result.customers.length}</span></li>)}</ul>
           : <p className="muted">The panel raised no objections.</p>}
       </section>
       <section className="card insight offer">

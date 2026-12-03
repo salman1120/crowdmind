@@ -237,6 +237,12 @@ def segment_votes(customers: list[Customer], final_votes: list[Decision]) -> Seg
 class Objection(BaseModel):
     label: str
     count: int
+    persona_ids: list[int] = Field(default_factory=list)
+
+
+class ObjectionNames(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    names: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=48)]] = Field(max_length=5)
 
 
 class PanelReport(BaseModel):
@@ -283,7 +289,7 @@ def build_result(
                 labels.setdefault(key, label)
                 raised_by[key].add(turn.persona_id)
     objections = [
-        Objection(label=labels[key], count=len(raised_by[key]))
+        Objection(label=labels[key], count=len(raised_by[key]), persona_ids=sorted(raised_by[key]))
         for key in sorted(raised_by, key=lambda key: (-len(raised_by[key]), key))
     ]
     stable = rounds[-2].vote_vector == final.vote_vector

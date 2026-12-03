@@ -25,7 +25,8 @@ REASONING_MODEL = "openai/gpt-oss-120b"
 # (maximum prompt + completion, maximum completion including reasoning)
 STEP_LIMITS = {"category": (600, 160), "personas": (2200, 750), "personas_sample": (2200, 750),
                "persona_vote_2": (1550, 550), "persona_vote_3": (1550, 550), "bias_recheck": (1500, 350),
-               "debate_round_1": (1500, 640), "debate_round_2": (1750, 640), "debate_round_3": (1750, 640)}
+               "objection_names": (850, 180), "debate_round_1": (1500, 640), "debate_round_2": (1750, 640), "debate_round_3": (1750, 640)}
+OPTIONAL_STEPS = {"objection_names"}
 PROVIDER_FRAMING_ALLOWANCE = 80
 
 
@@ -68,7 +69,9 @@ class MeteredGroqClient:
             reservation = step.budget.claim_validation(held, total)
             del step.held[self.model]
         else:
-            reservation = step.budget.reserve(self.model, total, validation=not step.validation and held is None)
+            reservation = step.budget.reserve(
+                self.model, total, validation=step.name not in OPTIONAL_STEPS and not step.validation and held is None,
+            )
             if reservation.validation is not None:
                 step.held[self.model] = reservation
         if monotonic() >= step.deadline:
@@ -145,6 +148,10 @@ class GroqRouting:
             _step.reset(token)
             for pending in scope.held.values():
                 self.budget.release_validation(pending)
+
+    def optional(self, schema: type[Model], model_name: str) -> Runnable[Messages, Model] | None:
+        provider = next((item for item in (self.fast, self.reasoning) if item.model.model_name == model_name), None)
+        return provider.structured(schema) if provider is not None else None
 
     def structured(self, schema: type[Model], *, reasoning: bool = False) -> Runnable[Messages, Model]:
         primary, other = (self.reasoning, self.fast) if reasoning else (self.fast, self.reasoning)

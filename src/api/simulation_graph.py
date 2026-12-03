@@ -9,7 +9,7 @@ from operator import add
 from time import monotonic
 from typing import Annotated, Literal, NotRequired, TypedDict
 
-from groq import BadRequestError
+from groq import BadRequestError, GroqError
 from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables import Runnable, RunnableConfig
@@ -20,15 +20,20 @@ from langsmith import tracing_context
 from pydantic import ValidationError
 
 from .demographics import PersonaProfile, sample_profiles
-from .model_providers import MODEL_TIMEOUT_SECONDS, FakeProvider, Messages, Model
+from .groq_budget import ModelCapacityError
+from .model_providers import MODEL_TIMEOUT_SECONDS, FakeProvider, GeminiRequestError, Messages, Model
 from .model_usage import RunModelUsage, current_usage
 from .hybrid_search import EVIDENCE_LIMIT, MIN_RELEVANT_SOURCES, source_ref
+from .objections import group_objections, summarize_groups
 from .prompts import prompt_hashes, prompt_text
+from .rate_limit import RateLimitUnavailable
 from .research import (
     Comment,
     InsufficientEvidence,
     MockResearch,
     Research,
+    ResearchUnavailable,
+    fake_embedding,
     clean_text,
     persona_query,
     reason_query,
@@ -47,6 +52,7 @@ from .simulation import (
     DebateTurn,
     EvidenceSummary,
     IdeaInput,
+    ObjectionNames,
     PersonaAnswer,
     PersonaAnswers,
     PersonaPanel,
@@ -197,6 +203,9 @@ def run_simulation(
     bias_chat: Runnable[Messages, BiasFlags] | None = None,
     used_prompt_hashes: dict[str, str] | None = None,
     run_usage: RunModelUsage | None = None,
+    objection_embed: Callable[[list[str]], list[list[float]]] | None = None,
+    objection_names: Runnable[Messages, ObjectionNames] | None = None,
+    optional_deadline: float | None = None,
 ) -> SimulationResult:
     index = research if research is not None else MockResearch()
     profiles = sample_profiles(profile_seed or idea.model_dump_json(), 5)
@@ -250,6 +259,22 @@ def run_simulation(
                 can_retry = False
                 messages = [*messages, HumanMessage(content=prompt_text(correction))]
                 used_names = (*names, correction)
+
+    def time_for(seconds: float) -> bool:
+        return optional_deadline is None or monotonic() + seconds < optional_deadline
+
+    def invoke_optional(step: str, model: Runnable[Messages, Model], name: str, payload: str) -> Model | None:
+        if not time_for(MODEL_TIMEOUT_SECONDS + 2):
+            return None
+        try:
+            with step_scope(step) if step_scope is not None else nullcontext():
+                if used_prompt_hashes is not None:
+                    used_prompt_hashes[name] = available_hashes[name]
+                return call_model(model, [SystemMessage(content=prompt_text(name)), HumanMessage(content=payload)])
+        except (GroqError, GeminiRequestError, ModelCapacityError, RateLimitUnavailable,
+                TimeoutError, OutputParserException, ValidationError):
+            event(logging.WARNING, step, "skipped")
+            return None
 
     def progress(step: str, value: int) -> None:
         if on_node is not None:
@@ -548,7 +573,31 @@ def run_simulation(
                 }),
                 "BIAS_RECHECK_RETRY_V1", InvalidPanelOutput,
             ).flags
-        return {"result": build_result(customers, rounds, state.get("summary"), bias_flags=flags)}
+        result = build_result(customers, rounds, state.get("summary"), bias_flags=flags)
+        panel = result.report
+        embed = objection_embed if objection_embed is not None else (
+            lambda labels: [fake_embedding(label) for label in labels]
+        ) if calibrate and not grounded else None
+        if panel is not None and embed is not None and panel.objections and time_for(7):
+            try:
+                groups = group_objections(panel.objections, lambda labels: embed([clean_text(label) for label in labels]))
+            except (ResearchUnavailable, ValueError, TimeoutError):
+                event(logging.WARNING, "objection_embeddings", "skipped")
+            else:
+                labels = [[clean_text(item.label) for item in group] for group in groups]
+                names = [label[0] or "Buyer concern" for label in labels]
+                names = [" ".join(name.split()[:4]) if len(name.split()) >= 2 else f"{name} concern" for name in names]
+                if objection_names is not None:
+                    named = invoke_optional("objection_names", objection_names, "OBJECTION_NAMES_V1",
+                                            prompt_json(labels))
+                    if named is not None:
+                        cleaned = [clean_text(name) for name in named.names]
+                        if (len(cleaned) == len(groups)
+                                and len({name.casefold() for name in cleaned}) == len(groups)
+                                and all(2 <= len(name.split()) <= 4 for name in cleaned)):
+                            names = cleaned
+                panel.objections = summarize_groups(groups, names)
+        return {"result": result}
 
     graph = StateGraph(SimulationState, input_schema=SimulationInput)
     graph.add_node("research", find_evidence)

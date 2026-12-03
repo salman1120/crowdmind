@@ -101,6 +101,8 @@ Q1 routes the category and batched persona/initial reactions calls to `GROQ_FAST
 
 The report groups profiled personas by city tier, monthly income band, and age band. It computes before and final buy percentages from the same votes as the headline and shows each buyer count and group size. Empty groups are omitted and the report cautions that each group is small.
 
+Live reports embed distinct objection labels with the existing Cloudflare model and use cosine-distance clustering with a silhouette check and at most five groups. One optional GPT-OSS 20B call names the groups. Group counts use distinct persona IDs across all rounds. If embeddings fail, keep exact-match groups with their attribution. Mock mode uses deterministic fake embeddings and group names.
+
 ### Prompt versions
 
 Versioned prompt constants and validation-retry instructions are kept in `src/api/prompts.py`. The golden test checks their UTF-8 SHA-256 digests. When changing a prompt, bump its version and regenerate the manifest with the command in the test failure. Terminal runs save only the digests of templates attempted by the graph, including any retry templates. The owner-scoped run detail exposes these digests. Older runs have a null manifest.
