@@ -1,0 +1,482 @@
+[
+  {
+    "id": "L01",
+    "market": "India",
+    "category": "mobile service",
+    "proposal": "A nationwide mobile service offers inexpensive data and voice calling on compatible devices.",
+    "customer": "Consumers looking for affordable mobile data",
+    "launch_price": "INR 149 per month after the introductory offer",
+    "price_inr": 149,
+    "facts": [
+      "Customers can keep their existing number when moving service.",
+      "The cheapest paid tariff has a small data allowance.",
+      "An introductory free period lets customers try coverage.",
+      "The service requires a compatible fourth-generation handset.",
+      "Calls are included in the advertised pricing."
+    ]
+  },
+  {
+    "id": "L02",
+    "market": "United States",
+    "category": "smartphone",
+    "proposal": "A touchscreen phone adds depth effects and on-device recognition to a shopping and media ecosystem.",
+    "customer": "Consumers buying a mobile phone and using digital shopping services",
+    "launch_price": "USD 649 off contract",
+    "price_inr": 37976,
+    "facts": [
+      "The handset uses several front-facing sensors for depth effects.",
+      "Recognition tools can identify media and items from the camera.",
+      "The launch bundle includes a year of a retail membership.",
+      "The carrier offer is exclusive in the US.",
+      "Buyers can pay the full price without a contract."
+    ]
+  },
+  {
+    "id": "L03",
+    "market": "India",
+    "category": "entry level car",
+    "proposal": "A low-cost compact four-seater is pitched as a first car for households moving up from two-wheelers.",
+    "customer": "Households buying their first car",
+    "launch_price": "INR 100000 base factory price",
+    "price_inr": 100000,
+    "facts": [
+      "The launch price refers to the base version at the factory.",
+      "Higher trim levels offer additional features at extra cost.",
+      "The car uses a small petrol engine and four doors.",
+      "Initial allocation uses paid bookings instead of immediate delivery.",
+      "The small exterior is suitable for city parking."
+    ]
+  },
+  {
+    "id": "L04",
+    "market": "United States",
+    "category": "game console",
+    "proposal": "A games console can move from a portable screen to television play using a dock.",
+    "customer": "People who play video games at home and while travelling",
+    "launch_price": "USD 299.99 one time",
+    "price_inr": 20146,
+    "facts": [
+      "The system can be used away from the television.",
+      "Detachable controllers allow several ways to play.",
+      "The base price covers the hardware package.",
+      "Games are sold separately.",
+      "The launch lineup includes first-party software."
+    ]
+  },
+  {
+    "id": "L05",
+    "market": "India",
+    "category": "shopping membership",
+    "proposal": "A paid shopping membership bundles faster delivery and removes the minimum order threshold for eligible items.",
+    "customer": "Frequent online shoppers looking to reduce delivery costs",
+    "launch_price": "INR 499 first year introductory plan",
+    "price_inr": 499,
+    "facts": [
+      "Membership costs are paid annually after a trial.",
+      "Only eligible products receive the delivery benefit.",
+      "The launch covers many Indian cities.",
+      "Subscribers get early access to some deals.",
+      "A video service is planned separately and is unavailable at the launch."
+    ]
+  },
+  {
+    "id": "L06",
+    "market": "United States",
+    "category": "mobile streaming subscription",
+    "proposal": "A subscription offers professionally produced short-form entertainment made for viewing on a smartphone.",
+    "customer": "Viewers who want shorter entertainment sessions on a phone",
+    "launch_price": "USD 4.99 monthly with ads",
+    "price_inr": 351,
+    "facts": [
+      "The lower price includes advertising.",
+      "An ad-free plan is available at a higher charge.",
+      "Episodes are short enough for mobile viewing breaks.",
+      "Shows are primarily available through the mobile app.",
+      "The launch catalogue covers several genres."
+    ]
+  },
+  {
+    "id": "L07",
+    "market": "India",
+    "category": "electric city car",
+    "proposal": "A compact electric commuter is offered as an urban car that charges from a household socket.",
+    "customer": "City commuters considering a small electric car",
+    "launch_price": "INR 596000 starting price in Delhi",
+    "price_inr": 596000,
+    "facts": [
+      "The starting price varies by location and subsidies.",
+      "An onboard battery powers a small four-seat vehicle.",
+      "Charging is possible using an ordinary power supply.",
+      "The advertised range is suited to daily urban trips.",
+      "Access to charging matters for buyers without dedicated parking."
+    ]
+  },
+  {
+    "id": "L08",
+    "market": "United States",
+    "category": "wireless earbuds",
+    "proposal": "Compact wireless earbuds offer simplified pairing and recharge inside a pocket case.",
+    "customer": "Phone users seeking compact wireless headphones",
+    "launch_price": "USD 159 one time",
+    "price_inr": 10193,
+    "facts": [
+      "Bluetooth is used for wireless listening.",
+      "The case also carries additional battery charge.",
+      "Single charges are shorter than the combined runtime with the case.",
+      "The product is designed to pair with supported devices.",
+      "The earbuds work without a cable between them."
+    ]
+  },
+  {
+    "id": "L09",
+    "market": "India",
+    "category": "music streaming subscription",
+    "proposal": "A music service offers mobile listening with local language discovery and an optional paid plan.",
+    "customer": "Listeners who stream Indian and international music on a phone",
+    "launch_price": "INR 119 monthly premium plan",
+    "price_inr": 119,
+    "facts": [
+      "An ad-supported tier can be used without paying.",
+      "The paid monthly plan removes advertising.",
+      "Local discovery includes music in several Indian languages.",
+      "The catalogue includes international music.",
+      "Customers can choose short paid passes instead of monthly renewal."
+    ]
+  },
+  {
+    "id": "L10",
+    "market": "United States",
+    "category": "tablet",
+    "proposal": "A new touch tablet offers web browsing, multitasking, media playback, and app support.",
+    "customer": "Households considering a tablet for web, media, and email",
+    "launch_price": "USD 499.99 one time for the base model",
+    "price_inr": 22825,
+    "facts": [
+      "The starting model uses Wi-Fi and internal storage.",
+      "A larger storage option costs more.",
+      "The operating system presents open apps as cards.",
+      "The tablet includes a front camera.",
+      "Applications depend on the platform's separate app ecosystem."
+    ]
+  },
+  {
+    "id": "L11",
+    "market": "United States",
+    "category": "smartphone",
+    "proposal": "A touchscreen handset combines mobile calling, web browsing, and a music player.",
+    "customer": "Consumers buying a premium phone for calls, web, and music",
+    "launch_price": "USD 499 base model with a service agreement",
+    "price_inr": 22548,
+    "facts": [
+      "The phone is sold in two storage capacities.",
+      "The base price requires a carrier service agreement.",
+      "A multi-touch display replaces most hardware controls.",
+      "The launch is limited to one mobile carrier.",
+      "Built-in tools include browser, calling, and music playback."
+    ]
+  },
+  {
+    "id": "L12",
+    "market": "India",
+    "category": "compact premium crossover",
+    "proposal": "A styled compact crossover with petrol and diesel options enters India's urban SUV segment.",
+    "customer": "Households shopping for a premium compact crossover",
+    "launch_price": "INR 999000 starting ex-showroom price",
+    "price_inr": 999000,
+    "facts": [
+      "The starting price excludes on-road costs.",
+      "Buyers can choose petrol or diesel power.",
+      "The model is marketed around style and interior equipment.",
+      "The launch range has versions at different price points.",
+      "The car is positioned above a simpler utility vehicle."
+    ]
+  },
+  {
+    "id": "L13",
+    "market": "India",
+    "category": "compact hatchback",
+    "proposal": "A locally produced petrol hatchback brings a sportier design into the small-car market.",
+    "customer": "Urban households shopping for a petrol hatchback",
+    "launch_price": "INR 387000 starting ex-showroom price",
+    "price_inr": 387000,
+    "facts": [
+      "The car is available in multiple trims.",
+      "A petrol engine powers the initial India line-up.",
+      "The launch includes a domestic manufacturing base.",
+      "The five-door format fits city and family use.",
+      "The starting figure excludes on-road charges."
+    ]
+  },
+  {
+    "id": "L14",
+    "market": "United States",
+    "category": "news streaming subscription",
+    "proposal": "A subscription offers streaming news programmes, interviews, and an on-demand catalogue.",
+    "customer": "People looking for live news programming and documentary streaming",
+    "launch_price": "USD 5.99 monthly list price",
+    "price_inr": 443,
+    "facts": [
+      "There is a paid monthly plan and an annual plan.",
+      "Subscribers can watch programming made for the service.",
+      "The offering includes a library of series and films.",
+      "The full existing cable feed is separate.",
+      "Some interactive news features are part of the proposal."
+    ]
+  },
+  {
+    "id": "L15",
+    "market": "United States",
+    "category": "video streaming subscription",
+    "proposal": "A streaming subscription brings a large family entertainment library together with new originals.",
+    "customer": "Families seeking movies and television at home",
+    "launch_price": "USD 6.99 monthly plan",
+    "price_inr": 478,
+    "facts": [
+      "The launch gives users a lower-cost monthly plan.",
+      "Subscribers can watch on supported phones and televisions.",
+      "The library includes multiple entertainment franchises.",
+      "The app supports offline downloads on compatible devices.",
+      "A household can use several profiles on one account."
+    ]
+  },
+  {
+    "id": "L16",
+    "market": "India",
+    "category": "budget smartphone",
+    "proposal": "A very inexpensive smartphone is announced for customers upgrading from a basic mobile phone.",
+    "customer": "First-time smartphone buyers with very limited budgets",
+    "launch_price": "INR 251 advertised purchase price",
+    "price_inr": 251,
+    "facts": [
+      "The phone is promoted as an entry-level touchscreen device.",
+      "The advertised price is substantially below other smartphones.",
+      "Initial purchases are handled through online ordering.",
+      "The specifications include basic mobile data and smartphone apps.",
+      "The launch depends on delivering hardware at the advertised price."
+    ]
+  },
+  {
+    "id": "L17",
+    "market": "India",
+    "category": "electric compact SUV",
+    "proposal": "An electric version of a compact SUV targets buyers seeking an everyday family vehicle.",
+    "customer": "Households considering a compact electric SUV for commuting",
+    "launch_price": "INR 1399000 starting ex-showroom price",
+    "price_inr": 1399000,
+    "facts": [
+      "The launch price is for the entry version.",
+      "The company advertises a battery warranty.",
+      "The vehicle supports fast charging.",
+      "The brand sells the car in multiple trims.",
+      "The advertised range is stated under a test cycle."
+    ]
+  },
+  {
+    "id": "L18",
+    "market": "United States",
+    "category": "portable media player",
+    "proposal": "A portable music and video player launches with wireless sharing and an accompanying music storefront.",
+    "customer": "People listening to music on a dedicated portable device",
+    "launch_price": "USD 249.99 one time",
+    "price_inr": 11000,
+    "facts": [
+      "The player stores music and video in onboard storage.",
+      "A wireless feature allows limited song sharing with compatible units.",
+      "A separate music subscription is optional.",
+      "The device includes an FM radio.",
+      "The purchase price covers the player, rather than the subscription catalogue."
+    ]
+  },
+  {
+    "id": "L19",
+    "market": "United States",
+    "category": "games subscription",
+    "proposal": "A console subscription gives access to a rotating catalogue of downloadable games.",
+    "customer": "Console players who buy several games a year",
+    "launch_price": "USD 9.99 per month",
+    "price_inr": 671,
+    "facts": [
+      "Members pay monthly for catalogue access.",
+      "Games download to the console for local play.",
+      "Catalogue titles can rotate out.",
+      "Subscribers receive discounts on selected purchases.",
+      "The service launches with more than a hundred games."
+    ]
+  },
+  {
+    "id": "L20",
+    "market": "India",
+    "category": "premium sedan",
+    "proposal": "An established small-car maker introduces an imported premium sedan with a large petrol engine.",
+    "customer": "Households shopping for a premium petrol sedan",
+    "launch_price": "INR 1650000 starting ex-showroom price",
+    "price_inr": 1650000,
+    "facts": [
+      "The entry price is for a manual version.",
+      "An automatic version costs more.",
+      "The car is imported rather than locally manufactured.",
+      "The sedan competes in a much higher price band than the brand's small cars.",
+      "The Indian launch uses petrol power."
+    ]
+  },
+  {
+    "id": "L21",
+    "market": "United States",
+    "category": "smartwatch",
+    "proposal": "A wrist-worn device combines activity tracking, notifications, and apps connected to a compatible phone.",
+    "customer": "Smartphone users interested in notifications and activity tracking",
+    "launch_price": "USD 349 one time for the sport model",
+    "price_inr": 21287,
+    "facts": [
+      "The entry price is for a sport version.",
+      "A compatible smartphone is required.",
+      "The range includes multiple case sizes and straps.",
+      "The device tracks daily activity and exercise.",
+      "Different editions span a wide range of prices."
+    ]
+  },
+  {
+    "id": "L22",
+    "market": "United States",
+    "category": "cloud gaming service",
+    "proposal": "A cloud gaming service streams titles to compatible screens using a paid starter bundle.",
+    "customer": "Players who want console-style games without buying a console",
+    "launch_price": "USD 129.99 starter bundle",
+    "price_inr": 8888,
+    "facts": [
+      "Graphics processing runs remotely instead of on a local console.",
+      "Playing depends on a reliable broadband connection.",
+      "The bundle includes dedicated control hardware.",
+      "Some games require separate purchases.",
+      "Access is limited to supported devices and markets at launch."
+    ]
+  },
+  {
+    "id": "L23",
+    "market": "India",
+    "category": "value smartphone",
+    "proposal": "An affordable Android handset emphasizes battery capacity and offers multiple memory options.",
+    "customer": "Phone buyers looking for battery life on a limited device budget",
+    "launch_price": "INR 9999 one time for the base variant",
+    "price_inr": 9999,
+    "facts": [
+      "The entry configuration has a lower price than larger memory variants.",
+      "The battery is a main selling point.",
+      "Online sales are the main launch channel.",
+      "The phone supports fourth-generation mobile connectivity.",
+      "A high-resolution display and a rear camera are included."
+    ]
+  },
+  {
+    "id": "L24",
+    "market": "India",
+    "category": "compact SUV",
+    "proposal": "A compact SUV offers petrol and diesel choices with an equipment-focused higher trim range.",
+    "customer": "Families looking for a petrol or diesel compact SUV",
+    "launch_price": "INR 955000 starting ex-showroom price",
+    "price_inr": 955000,
+    "facts": [
+      "The launch price covers the base variant before on-road charges.",
+      "Petrol and diesel models are on offer initially.",
+      "The model is marketed to urban family drivers.",
+      "Equipment varies across the trim range.",
+      "The new model competes in an established compact SUV segment."
+    ]
+  },
+  {
+    "id": "L25",
+    "market": "United States",
+    "category": "ebook reader",
+    "proposal": "A dedicated electronic reader can buy and download books without connecting to a computer.",
+    "customer": "Frequent readers interested in digital books and travel",
+    "launch_price": "USD 399 one time",
+    "price_inr": 18029,
+    "facts": [
+      "The device has a paper-like monochrome screen.",
+      "Wireless access is built into the purchase experience.",
+      "The launch store carries a large selection of books.",
+      "The device costs extra relative to buying books individually.",
+      "The reader aims to carry many books in one portable device."
+    ]
+  },
+  {
+    "id": "L26",
+    "market": "United States",
+    "category": "social messaging phone",
+    "proposal": "A compact phone with a physical keyboard centers its interface on social feeds and sharing.",
+    "customer": "Young users who share updates and photos on mobile phones",
+    "launch_price": "USD 49.99 after rebate with a two-year agreement",
+    "price_inr": 2416,
+    "facts": [
+      "The launch uses an exclusive US carrier.",
+      "The device price comes with a two-year agreement.",
+      "A data plan is required for its online functions.",
+      "The phone backs up personal media through a companion web service.",
+      "Buyers can choose between two hardware sizes."
+    ]
+  },
+  {
+    "id": "L27",
+    "market": "India",
+    "category": "video streaming subscription",
+    "proposal": "A paid online video service brings on-demand movies and series to households in India.",
+    "customer": "Internet-connected households looking for on-demand movies and series",
+    "launch_price": "INR 500 monthly base plan",
+    "price_inr": 500,
+    "facts": [
+      "A basic monthly tier is offered alongside higher-priced plans.",
+      "Streaming is available on supported internet-connected devices.",
+      "The catalogue includes original programmes.",
+      "Households need adequate connection speed and data.",
+      "A trial period lowers the cost of trying the service."
+    ]
+  },
+  {
+    "id": "L28",
+    "market": "India",
+    "category": "large premium SUV",
+    "proposal": "A large imported diesel SUV offers automatic transmission and three-row seating.",
+    "customer": "Buyers of a premium diesel SUV with family seating",
+    "launch_price": "INR 2640000 starting ex-showroom price",
+    "price_inr": 2640000,
+    "facts": [
+      "The launch uses an imported vehicle rather than local production.",
+      "The Indian model combines diesel power with an automatic gearbox.",
+      "A three-row interior targets larger households.",
+      "The announced price excludes registration and other road costs.",
+      "The model is offered as a premium utility vehicle."
+    ]
+  },
+  {
+    "id": "L29",
+    "market": "United States",
+    "category": "home games console",
+    "proposal": "A new home games console launches with major publishers, network play, and social sharing.",
+    "customer": "Console players looking for next-generation games and online play",
+    "launch_price": "USD 399 one time",
+    "price_inr": 21296,
+    "facts": [
+      "The console launches with a retail game catalogue.",
+      "A redesigned controller adds new controls.",
+      "The system lets players share gameplay media.",
+      "The base unit is priced separately from games.",
+      "The first North American release covers the US and Canada."
+    ]
+  },
+  {
+    "id": "L30",
+    "market": "United States",
+    "category": "wearable display",
+    "proposal": "An experimental head-worn display opens to wider purchase in the United States.",
+    "customer": "Early adopters who want a hands-free display and wearable camera",
+    "launch_price": "USD 1500 one time",
+    "price_inr": 87772,
+    "facts": [
+      "The product is still offered as an exploratory version.",
+      "A small display shows information above the wearer's line of sight.",
+      "The unit supports voice-controlled functions.",
+      "A built-in camera can capture a first-person view.",
+      "The upfront price is high for a consumer electronics accessory."
+    ]
+  }
+]

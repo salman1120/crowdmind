@@ -1,0 +1,313 @@
+[
+  {
+    "id": "L01",
+    "product": "Reliance Jio 4G",
+    "launch_date": "2016-09-05",
+    "succeeded": 1,
+    "outcome": "The operator reported more than 100 million subscribers in its first financial year.",
+    "launch_source": "https://indianexpress.com/article/technology/tech-news-technology/reliance-jio-4g-launch-rates-3007805/",
+    "outcome_source": "https://www.ril.com/ar2016-17/mda.html"
+  },
+  {
+    "id": "L02",
+    "product": "Amazon Fire Phone",
+    "launch_date": "2014-07-25",
+    "succeeded": 0,
+    "outcome": "The issuer took a substantial inventory and supplier commitment charge on the product shortly after release.",
+    "launch_source": "https://press.aboutamazon.com/2014/6/introducing-fire-the-first-smartphone-designed-by-amazon",
+    "outcome_source": "https://www.sec.gov/Archives/edgar/data/1018724/000101872414000055/amzn-20140930x10q.htm",
+    "fx_year": 2013,
+    "inr_per_usd": "58.5149",
+    "launch_price_source": "https://techcrunch.com/2014/06/18/att-will-sell-amazons-fire-phone-for-199-on-a-2-year-contract/"
+  },
+  {
+    "id": "L03",
+    "product": "Tata Nano",
+    "launch_date": "2009-03-23",
+    "succeeded": 0,
+    "outcome": "Production dwindled to zero in 2019, with only one unit sold that year.",
+    "launch_source": "https://www.tatamotors.com/press-releases/tata-motors-announces-the-launch-of-tata-nano/",
+    "outcome_source": "https://www.moneycontrol.com/news/business/tata-nano-ends-2019-with-zero-production-sales-of-1-unit-4789231.html"
+  },
+  {
+    "id": "L04",
+    "product": "Nintendo Switch",
+    "launch_date": "2017-03-03",
+    "succeeded": 1,
+    "outcome": "The company reported ten million hardware sales to consumers within the first nine months.",
+    "launch_source": "https://www.nintendo.co.jp/corporate/release/en/2017/170113.html",
+    "outcome_source": "https://www.nintendo.co.jp/corporate/release/en/2017/171212.html",
+    "fx_year": 2016,
+    "inr_per_usd": "67.1572",
+    "launch_price_source": "https://www.nintendo.co.jp/ir/pdf/2017/170201_2e.pdf#page=15"
+  },
+  {
+    "id": "L05",
+    "product": "Amazon Prime India",
+    "launch_date": "2016-07-26",
+    "succeeded": 1,
+    "outcome": "The original paid membership remained active and supported a recurring India-wide sales event nine years later.",
+    "launch_source": "https://www.livemint.com/Companies/oIEuLsy7eCxbbQ94iwcETJ/Amazon-launches-Prime-membership-in-100-cities.html",
+    "outcome_source": "https://www.aboutamazon.in/news/retail/fun-facts-prime-day",
+    "outcome_source_additional": "https://www.moneycontrol.com/news/business/companies/amazon-prime-membership-doubles-during-prime-day-2020-from-last-year-5677411.html/amp"
+  },
+  {
+    "id": "L06",
+    "product": "Quibi",
+    "launch_date": "2020-04-06",
+    "succeeded": 0,
+    "outcome": "The company announced that the service would close about six months after launch.",
+    "launch_source": "https://www.latimes.com/entertainment-arts/tv/story/2020-03-06/quibi-shows-movies-price-launch-date",
+    "outcome_source": "https://www.latimes.com/entertainment-arts/business/story/2020-10-21/quibi-is-shutting-down-after-subscriber-struggles",
+    "fx_year": 2019,
+    "inr_per_usd": "70.3777"
+  },
+  {
+    "id": "L07",
+    "product": "Mahindra e2o",
+    "launch_date": "2013-03-18",
+    "succeeded": 0,
+    "outcome": "The two-door domestic model was withdrawn while exports continued and a different variant was introduced.",
+    "launch_source": "https://www.ndtvprofit.com/business/mahindra-launches-electric-car-e2o-at-rs-5-96-lakh-319667",
+    "outcome_source": "https://www.carandbike.com/news/mahindra-e2o-two-door-officially-discontinued-in-india-exports-to-continue-1629581"
+  },
+  {
+    "id": "L08",
+    "product": "Apple AirPods",
+    "launch_date": "2016-12-13",
+    "succeeded": 1,
+    "outcome": "The company described it as its popular wireless-headphone line and launched a second generation in 2019.",
+    "launch_source": "https://www.apple.com/newsroom/2016/12/apple-airpods-are-now-available/",
+    "outcome_source": "https://www.apple.com/newsroom/2019/03/airpods-the-worlds-most-popular-wireless-headphones-are-getting-even-better/",
+    "fx_year": 2015,
+    "inr_per_usd": "64.1073",
+    "launch_price_source": "https://www.apple.com/newsroom/2016/09/apple-reinvents-the-wireless-headphones-with-airpods/"
+  },
+  {
+    "id": "L09",
+    "product": "Spotify India",
+    "launch_date": "2019-02-26",
+    "succeeded": 1,
+    "outcome": "The company reported five years of continued service and substantial growth in local listening.",
+    "launch_source": "https://indianexpress.com/article/technology/technology-others/spotify-india-launch-rates-playlists-5602379/",
+    "outcome_source": "https://newsroom.spotify.com/2024-03-12/five-years-of-spotify-in-india-a-look-back-at-our-greatest-hits/"
+  },
+  {
+    "id": "L10",
+    "product": "HP TouchPad",
+    "launch_date": "2011-07-01",
+    "succeeded": 0,
+    "outcome": "The company decided to discontinue its tablet-device operations within two months of release.",
+    "launch_source": "https://arstechnica.com/gadgets/2011/06/write-it-on-your-palm-hp-touchpad-coming-july-1/",
+    "outcome_source": "https://investor.hp.com/news-events/news/news-details/2011/HP-Reports-Third-Quarter-2011-Results-and-Initiates-Company--Transformation/default.aspx",
+    "fx_year": 2010,
+    "inr_per_usd": "45.6507"
+  },
+  {
+    "id": "L11",
+    "product": "Apple iPhone",
+    "launch_date": "2007-06-29",
+    "succeeded": 1,
+    "outcome": "The company reported selling a million units 74 days after release.",
+    "launch_source": "https://www.apple.com/newsroom/2007/06/28iPhone-Premieres-This-Friday-Night-at-Apple-Retail-Stores/",
+    "outcome_source": "https://www.apple.com/newsroom/2007/09/10Apple-Sells-One-Millionth-iPhone/",
+    "fx_year": 2006,
+    "inr_per_usd": "45.1861"
+  },
+  {
+    "id": "L12",
+    "product": "Renault Captur India",
+    "launch_date": "2017-11-06",
+    "succeeded": 0,
+    "outcome": "The model was discontinued in India after weak volumes and was not upgraded to the new emissions standard.",
+    "launch_source": "https://media.renault.com/renault-captur-available-for-sale-in-india/?lang=eng",
+    "outcome_source": "https://www.moneycontrol.com/news/technology/auto/renault-discontinues-captur-suv-in-india-thanks-to-bs-vi-and-low-sales-5428681.html",
+    "launch_price_source": "https://www.autocarindia.com/car-news-amp/2017-renault-captur-launched-406470"
+  },
+  {
+    "id": "L13",
+    "product": "Maruti Suzuki Swift India",
+    "launch_date": "2005-05-25",
+    "succeeded": 1,
+    "outcome": "The manufacturer reported more than 1.3 million units and a decade of domestic sales.",
+    "launch_source": "https://economictimes.indiatimes.com/maruti-launches-swift-at-rs-3-87-lakh/articleshow/1121226.cms",
+    "outcome_source": "https://www.marutisuzuki.com/corporate/media/press-releases/2015/may/ten-years-of-swift"
+  },
+  {
+    "id": "L14",
+    "product": "CNN+",
+    "launch_date": "2022-03-29",
+    "succeeded": 0,
+    "outcome": "The new owner announced the service would shut down less than a month after launch.",
+    "launch_source": "https://cnnpressroom.blogs.cnn.com/2022/03/11/cnn-launch-date-march-29-2022/",
+    "outcome_source": "https://www.latimes.com/entertainment-arts/business/story/2022-04-21/warner-discovery-is-set-to-shut-down-cnns-streaming-service-less-than-a-month-after-launch",
+    "fx_year": 2021,
+    "inr_per_usd": "73.9351"
+  },
+  {
+    "id": "L15",
+    "product": "Disney+",
+    "launch_date": "2019-11-12",
+    "succeeded": 1,
+    "outcome": "The company reported crossing 100 million paid subscribers globally by March 2021.",
+    "launch_source": "https://press.disneyplus.com/news/dtci-disney-plus-launch",
+    "outcome_source": "https://thewaltdisneycompany.com/press-releases/disney-tops-100-million-global-paid-subscriber-milestone/",
+    "fx_year": 2018,
+    "inr_per_usd": "68.3734"
+  },
+  {
+    "id": "L16",
+    "product": "Freedom 251",
+    "launch_date": "2016-02-17",
+    "succeeded": 0,
+    "outcome": "The company failed to deliver the promised mass rollout, and police detained its managing director following a delivery-related fraud complaint.",
+    "launch_source": "https://time.com/4226992/india-cheapest-smartphone-freedom-251/",
+    "outcome_source": "https://www.newindianexpress.com/nation/2017/feb/24/freedom-251-phone-ringing-bells-md-mohit-goel-detained-for-fraud-1574199.html",
+    "outcome_source_additional": "https://indianexpress.com/article/technology/mobile-tabs/where-has-ringing-bells-freedom-251-smartphone-disappeared/"
+  },
+  {
+    "id": "L17",
+    "product": "Tata Nexon EV",
+    "launch_date": "2020-01-28",
+    "succeeded": 1,
+    "outcome": "The manufacturer reported reaching 50,000 sales.",
+    "launch_source": "https://www.tatamotors.com/press-releases/tata-motors-ushers-in-a-new-wave-of-e-mobility-in-india-launches-the-nexon-ev-at-inr-13-99-lakhs/",
+    "outcome_source": "https://ev.tata.cars/articles/press-releases/nexonev50kcommunity-indias-bestselling-ev-the-nexon-ev-celebrates-50000-sales-milestone.html"
+  },
+  {
+    "id": "L18",
+    "product": "Microsoft Zune",
+    "launch_date": "2006-11-14",
+    "succeeded": 0,
+    "outcome": "The original hardware family failed to establish a sustainable position and its maker exited dedicated-player hardware.",
+    "launch_source": "https://news.microsoft.com/source/2006/09/28/microsoft-to-put-zune-experience-in-consumers-hands-on-nov-14/",
+    "outcome_source": "https://arstechnica.com/gadgets/2011/10/five-years-later-zunes-troubled-journey-comes-to-an-end/",
+    "fx_year": 2005,
+    "inr_per_usd": "44.0002"
+  },
+  {
+    "id": "L19",
+    "product": "Xbox Game Pass",
+    "launch_date": "2017-06-01",
+    "succeeded": 1,
+    "outcome": "The company reported more than 25 million Game Pass subscribers across platforms in January 2022.",
+    "launch_source": "https://news.xbox.com/en-us/2017/05/24/xbox-game-pass-launches-june-1-with-100-games-early-access-for-gold-members-starts-today-2/",
+    "outcome_source": "https://news.microsoft.com/source/2022/01/18/microsoft-to-acquire-activision-blizzard-to-bring-the-joy-and-community-of-gaming-to-everyone-across-every-device/",
+    "fx_year": 2016,
+    "inr_per_usd": "67.1572"
+  },
+  {
+    "id": "L20",
+    "product": "Maruti Suzuki Kizashi India",
+    "launch_date": "2011-02-02",
+    "succeeded": 0,
+    "outcome": "The company stopped importing the model after poor domestic sales.",
+    "launch_source": "https://economictimes.indiatimes.com/maruti-kizashi-launched-at-rs-16-5-17-5-lakhs/articleshow/7410713.cms",
+    "outcome_source": "https://www.zigwheels.com/news-features/news/maruti-suzuki-stops-kizashi-import/14643/"
+  },
+  {
+    "id": "L21",
+    "product": "Apple Watch",
+    "launch_date": "2015-04-24",
+    "succeeded": 1,
+    "outcome": "The company retained the product line across generations and described it as the world's top watch by 2017.",
+    "launch_source": "https://www.apple.com/newsroom/2015/03/09Apple-Watch-Available-in-Nine-Countries-on-April-24/",
+    "outcome_source": "https://www.apple.com/newsroom/2017/09/apple-watch-series-3-features-built-in-cellular-and-more/",
+    "fx_year": 2014,
+    "inr_per_usd": "60.9953"
+  },
+  {
+    "id": "L22",
+    "product": "Google Stadia",
+    "launch_date": "2019-11-19",
+    "succeeded": 0,
+    "outcome": "The company cited inadequate user traction and wound down the consumer streaming service.",
+    "launch_source": "https://blog.google/products-and-platforms/products/stadia/stadia-launches-today/",
+    "outcome_source": "https://blog.google/products-and-platforms/products/stadia/message-on-stadia-streaming-strategy/",
+    "fx_year": 2018,
+    "inr_per_usd": "68.3734",
+    "launch_price_source": "https://blog.google/products-and-platforms/products/stadia/summer-announcement/"
+  },
+  {
+    "id": "L23",
+    "product": "Xiaomi Redmi Note 4 India",
+    "launch_date": "2017-01-19",
+    "succeeded": 1,
+    "outcome": "The company reported five million Indian sales in six months.",
+    "launch_source": "https://indianexpress.com/article/technology/mobile-tabs/xiaomi-redmi-note-4-launch-india-price-specifications-features-flipkart-sale-4481123/",
+    "outcome_source": "https://indianexpress.com/article/technology/mobile-tabs/xiaomi-claims-to-have-sold-5-million-redmi-note-4-phones-in-six-months-4792102/lite/"
+  },
+  {
+    "id": "L24",
+    "product": "Nissan Kicks India",
+    "launch_date": "2019-01-22",
+    "succeeded": 0,
+    "outcome": "The model was discontinued after low sales and missed the new emissions upgrade.",
+    "launch_source": "https://india.nissanmotornews.com/en-IN/releases/nissan-launches-the-new-kicks-in-india",
+    "outcome_source": "https://www.autocarindia.com/car-news-amp/9-cars-suvs-discontinued-in-india-in-2023-430170"
+  },
+  {
+    "id": "L25",
+    "product": "Amazon Kindle",
+    "launch_date": "2007-11-19",
+    "succeeded": 1,
+    "outcome": "The initial launch sold out and the device family continued through multiple generations.",
+    "launch_source": "https://press.aboutamazon.com/2007/11/introducing-amazon-kindle",
+    "outcome_source": "https://www.aboutamazon.com/news/devices/a-look-back-at-10-years-of-the-amazon-kindle",
+    "fx_year": 2006,
+    "inr_per_usd": "45.1861"
+  },
+  {
+    "id": "L26",
+    "product": "Microsoft Kin",
+    "launch_date": "2010-05-13",
+    "succeeded": 0,
+    "outcome": "The maker pulled the product family about two months after release.",
+    "launch_source": "https://news.microsoft.com/source/2010/05/04/share-life-as-you-live-it-kin-now-available-on-verizon-wireless-network/",
+    "outcome_source": "https://www.wired.com/2010/06/four-reasons-why-microsofts-kin-phones-failed/",
+    "fx_year": 2009,
+    "inr_per_usd": "48.3324"
+  },
+  {
+    "id": "L27",
+    "product": "Netflix India",
+    "launch_date": "2016-01-06",
+    "succeeded": 1,
+    "outcome": "The service sustained a paid Indian offering for years and expanded its local plan lineup.",
+    "launch_source": "https://economictimes.indiatimes.com/industry/media/entertainment/media/netflix-launches-service-in-india-for-rs-500/month/articleshow/50475003.cms",
+    "outcome_source": "https://about.netflix.com/en/news/netflix-for-all-now-at-happy-new-prices",
+    "outcome_source_additional": "https://indianexpress.com/article/technology/in-22-india-fastest-growing-market-for-netflix-revenue-up-25-says-sarandos-8452049/"
+  },
+  {
+    "id": "L28",
+    "product": "Chevrolet Trailblazer India",
+    "launch_date": "2015-10-21",
+    "succeeded": 0,
+    "outcome": "The model was withdrawn during the brand's exit from Indian retail sales.",
+    "launch_source": "https://www.newsvoir.com/release/general-motors-india-launches-chevrolet-trailblazer-suv-5551.html",
+    "outcome_source": "https://www.autocarindia.com/car-news-amp/fire-sale-405074",
+    "launch_price_source": "https://www.autocarindia.com/car-news-amp/trailblazer-price-398124"
+  },
+  {
+    "id": "L29",
+    "product": "Sony PlayStation 4",
+    "launch_date": "2013-11-15",
+    "succeeded": 1,
+    "outcome": "Sony reported cumulative shipments reaching 100 million units.",
+    "launch_source": "https://sonyinteractive.com/en/press-releases/2013/playstation4-launches-across-the-united-states-and-canada/",
+    "outcome_source": "https://www.sony.com/en/SonyInfo/IR/library/er/pdf/19q1_sonyspeech.pdf#page=9",
+    "fx_year": 2012,
+    "inr_per_usd": "53.3743"
+  },
+  {
+    "id": "L30",
+    "product": "Google Glass Explorer public US sale",
+    "launch_date": "2014-05-13",
+    "succeeded": 0,
+    "outcome": "Public consumer sales of the original Explorer edition ended in January 2015.",
+    "launch_source": "https://www.cbsnews.com/news/google-glass-goes-mainstream-at-1500-a-pop/",
+    "outcome_source": "https://www.csmonitor.com/Technology/2015/0116/Google-axes-the-sale-of-Google-Glass-for-now",
+    "fx_year": 2013,
+    "inr_per_usd": "58.5149"
+  }
+]
