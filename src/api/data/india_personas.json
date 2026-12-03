@@ -1,0 +1,188 @@
+{
+  "population": "Illustrative employed urban personas ages 20–79. Age counts are all-India Census counts. The draws are not a joint demographic estimate.",
+  "age": {
+    "source": "https://censusindia.gov.in/nada/index.php/catalog/1541/study-description",
+    "year": 2011,
+    "rows": [
+      {
+        "low": 20,
+        "high": 24,
+        "weight": 111424222
+      },
+      {
+        "low": 25,
+        "high": 29,
+        "weight": 101413965
+      },
+      {
+        "low": 30,
+        "high": 34,
+        "weight": 88594951
+      },
+      {
+        "low": 35,
+        "high": 39,
+        "weight": 85140684
+      },
+      {
+        "low": 40,
+        "high": 44,
+        "weight": 72438112
+      },
+      {
+        "low": 45,
+        "high": 49,
+        "weight": 62318327
+      },
+      {
+        "low": 50,
+        "high": 54,
+        "weight": 49069254
+      },
+      {
+        "low": 55,
+        "high": 59,
+        "weight": 39146055
+      },
+      {
+        "low": 60,
+        "high": 64,
+        "weight": 37663707
+      },
+      {
+        "low": 65,
+        "high": 69,
+        "weight": 26454983
+      },
+      {
+        "low": 70,
+        "high": 74,
+        "weight": 19208842
+      },
+      {
+        "low": 75,
+        "high": 79,
+        "weight": 9232503
+      }
+    ]
+  },
+  "city": {
+    "source": "https://www.niti.gov.in/node/345",
+    "million_plus_source": "https://cms.rajyasabha.nic.in/UploadedFiles/Debates/OfficialDebatesDatewise/Floor/241/F17.11.2016.pdf#page=38",
+    "year": 2011,
+    "rows": [
+      {
+        "label": "Tier-1 city",
+        "weight": 42.6
+      },
+      {
+        "label": "Tier-2 city",
+        "weight": 27.6
+      },
+      {
+        "label": "Tier-3 town",
+        "weight": 29.8
+      }
+    ]
+  },
+  "city_method": "Product tiers based on Census urban population: million-plus (42.6%), 100,000 to under one million (70.2% minus 42.6%), and under 100,000 (100% minus 70.2%). They are not official tier labels.",
+  "work": {
+    "source": "https://mospi.gov.in/uploads/publications_reports/publications_reports1780040415321_0624fb13-fb47-40bc-b470-7c7e9635c3ef_PLFS_2025_F_REV_29052026.pdf#page=47",
+    "year": 2025,
+    "rows": [
+      {
+        "label": "Self-employed",
+        "weight": 40.4,
+        "earnings": "self_employed"
+      },
+      {
+        "label": "Salaried",
+        "weight": 47.6,
+        "earnings": "salaried"
+      },
+      {
+        "label": "Casual worker",
+        "weight": 12.0,
+        "earnings": "casual"
+      }
+    ]
+  },
+  "occupation": {
+    "source": "https://mospi.gov.in/uploads/publications_reports/publications_reports1780040415321_0624fb13-fb47-40bc-b470-7c7e9635c3ef_PLFS_2025_F_REV_29052026.pdf#page=229",
+    "year": 2025,
+    "rows": [
+      {
+        "label": "Manager",
+        "weight": 6.73
+      },
+      {
+        "label": "Professional",
+        "weight": 12.31
+      },
+      {
+        "label": "Technician or associate professional",
+        "weight": 5.04
+      },
+      {
+        "label": "Clerical support worker",
+        "weight": 4.55
+      },
+      {
+        "label": "Service or sales worker",
+        "weight": 22.63
+      },
+      {
+        "label": "Skilled agriculture worker",
+        "weight": 5.85
+      },
+      {
+        "label": "Trades worker",
+        "weight": 16.4
+      },
+      {
+        "label": "Plant or machine operator",
+        "weight": 8.78
+      },
+      {
+        "label": "Elementary occupation",
+        "weight": 17.71
+      }
+    ],
+    "table": "PLFS Table 25, NCO 2015 divisions, all-India urban persons"
+  },
+  "earnings": {
+    "self_employed": {
+      "year": 2025,
+      "source": "https://mospi.gov.in/uploads/publications_reports/publications_reports1780040415321_0624fb13-fb47-40bc-b470-7c7e9635c3ef_PLFS_2025_F_REV_29052026.pdf#page=53",
+      "amount_inr": 23012,
+      "period": "30 days"
+    },
+    "salaried": {
+      "year": 2025,
+      "source": "https://mospi.gov.in/uploads/publications_reports/publications_reports1780040415321_0624fb13-fb47-40bc-b470-7c7e9635c3ef_PLFS_2025_F_REV_29052026.pdf#page=52",
+      "amount_inr": 26247,
+      "period": "month"
+    },
+    "casual": {
+      "year": 2025,
+      "source": "https://mospi.gov.in/uploads/publications_reports/publications_reports1780040415321_0624fb13-fb47-40bc-b470-7c7e9635c3ef_PLFS_2025_F_REV_29052026.pdf#page=53",
+      "amount_inr": 549,
+      "period": "workday"
+    }
+  },
+  "income_model": {
+    "casual_workdays_per_month": 22,
+    "multipliers": [
+      0.65,
+      1,
+      1.35
+    ],
+    "weights": [
+      25,
+      50,
+      25
+    ],
+    "upper_rounding_inr": 5000,
+    "note": "Application assumptions. PLFS publishes group means, not these income bands or scenario weights."
+  }
+}
