@@ -441,6 +441,12 @@ The reaction fan-out adds scheduling overhead to this CPU-light benchmark. It pr
 
 Structured `[CM]` logs report graph-node durations, each debate round, and a per-run model usage summary even when graph execution fails. Model attempts count graph invocations, including local fake calls and invalid-output retries. The usage summary’s call and token fields cover Groq. Per-call provider logs show actual Groq and Gemini dispatches, including retries. Compare `llm_responses_with_usage` with `llm_calls` before interpreting token totals, especially after failed requests. Prompt JSON uses compact UTF-8 serialization. No prompt, quote, or reasoning text is logged.
 
+### Mock load and provider failure checks
+
+The k6 harness exercises the same HTTP admission and graph execution as the local mock API. It uses an in-memory store, disables external telemetry and data services, and assigns one synthetic identity per iteration. The load script targets the dedicated loopback port and verifies the harness marker and mock mode before sending simulations. It measures both individual request latencies and the full interval from submission to a saved report. [Measured results](../codex/05-testing.md#local-mock-load-and-provider-authentication-failure)
+
+An integration test exercises live-mode Groq routing and the actual SDK against a local HTTP transport double that rejects the invalid key with 401. The terminal run receives a safe authentication-failure message, and an additional submission verifies capacity was released.
+
 ### Optional Sentry error tracking
 
 Set `SENTRY_DSN` on the API and `NEXT_PUBLIC_SENTRY_DSN` at web build time to enable their respective Sentry projects. The collectors report selected API and browser failures and sample 1% of API request, simulation worker, browser submission, and browser polling spans. They correlate events by verified run ID when available and use the full release Git SHA. Production release metadata comes from Render and Vercel or the explicit release variables.

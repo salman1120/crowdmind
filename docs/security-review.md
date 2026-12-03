@@ -29,6 +29,8 @@ The recovery journal and saved redacted inputs are owner-scoped private tables. 
 
 Sentry error and performance payloads use a field allowlist. Run IDs come from accepted or owner-verified runs. Error capture excludes user data, headers, request and response bodies, raw exception text, breadcrumbs, and local variables. Integration tests inspect outgoing envelopes with synthetic private values. Browser CSP adds only the configured HTTPS Sentry origin to `connect-src`. Free-tier projects and alert delivery require hosted verification.
 
+The k6 script has a fixed loopback target and disables redirects. It requires the dedicated mock marker before starting and checks mock mode throughout the run. Test identities and stores exist only in the loopback harness. The invalid-provider-key regression uses a local transport double and verifies that provider response text and credentials stay out of the terminal report.
+
 ## OWASP coverage and control checks
 
 | Standard | Coverage |

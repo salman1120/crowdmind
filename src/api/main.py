@@ -524,6 +524,8 @@ async def complete_run(
             failure = ("MODEL_BUSY", "The AI model is busy right now. Please try again in about a minute.")
         elif provider_status in (408, 504):
             failure = ("RUN_TIMEOUT", "The simulation took too long. Please try again.")
+        elif provider_status in (401, 403):
+            failure = ("PROVIDER_UNAVAILABLE", "The simulation model could not authenticate. Please try again later.")
         else:
             failure = ("PROVIDER_UNAVAILABLE", "Could not reach the simulation model.")
     except Exception as exc:
