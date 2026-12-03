@@ -16,6 +16,7 @@ from .model_usage import AIUsage
 from .offer_replay import OfferComparison, SavedOfferEvidence, compare_offers
 from .rate_limit import RUN_LIMIT, RunQuota, UpstashRateLimiter, summarize_quota
 from .report_shares import ShareKey, ShareUnavailable, SharedReport, public_report
+from .run_events import EventBatch, EventDraft, RunEvent
 from .simulation import IdeaInput, SimulationResult
 from .telemetry import timed_step
 
@@ -177,12 +178,56 @@ class RunStore:
 
     def advance(self, user_id: UUID, run_id: UUID, step: str, progress: int) -> bool:
         with self.connection(user_id) as conn:
-            return conn.execute("""
+            updated = conn.execute("""
                 UPDATE private.runs SET status = 'running', current_step = %s,
                     progress = %s, started_at = coalesce(started_at, clock_timestamp())
                 WHERE id = %s AND user_id = %s AND status IN ('queued', 'running')
                     AND deadline_at > clock_timestamp()
                 """, (step, progress, run_id, user_id)).rowcount == 1
+            if updated:
+                self._insert_events(conn, run_id, [
+                    EventDraft(f"progress:{step}:{progress}", "progress", {"step": step, "progress": progress}),
+                ])
+            return updated
+
+    @staticmethod
+    def _insert_events(
+        conn: psycopg.Connection[dict[str, Any]], run_id: UUID, events: list[EventDraft],
+    ) -> None:
+        # The caller holds the parent-row write lock, so sequence numbers are local and stable.
+        for event in events:
+            conn.execute("""
+                INSERT INTO private.run_events (run_id, seq, event_key, kind, payload)
+                SELECT %s, coalesce(max(seq), 0) + 1, %s, %s, %s
+                FROM private.run_events WHERE run_id = %s
+                ON CONFLICT (run_id, event_key) DO NOTHING
+                """, (run_id, event.key, event.kind, Jsonb(event.payload), run_id))
+
+    def append_events(self, user_id: UUID, run_id: UUID, events: list[EventDraft]) -> None:
+        with self.connection(user_id) as conn:
+            if conn.execute("""
+                SELECT 1 FROM private.runs
+                WHERE id = %s AND user_id = %s AND status = 'running' AND deadline_at > clock_timestamp()
+                FOR UPDATE
+                """, (run_id, user_id)).fetchone() is None:
+                raise RunNoLongerActive()
+            self._insert_events(conn, run_id, events)
+
+    def events_since(self, user_id: UUID, run_id: UUID, after: int) -> EventBatch | None:
+        with self.connection(user_id) as conn:
+            self.reconcile(conn, user_id)
+            rows = conn.execute("""
+                SELECT run.status, event.seq, event.kind, event.payload FROM private.runs AS run
+                LEFT JOIN LATERAL (
+                    SELECT seq, kind, payload FROM private.run_events
+                    WHERE run_id = run.id AND seq > %s ORDER BY seq LIMIT 64
+                ) AS event ON true
+                WHERE run.id = %s AND run.user_id = %s ORDER BY event.seq
+                """, (after, run_id, user_id)).fetchall()
+        if not rows:
+            return None
+        return EventBatch(rows[0]["status"], [RunEvent(row["seq"], row["kind"], row["payload"])
+                                             for row in rows if row["seq"] is not None])
 
     @timed_step("storage.finalize")
     def finish(

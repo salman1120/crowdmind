@@ -40,6 +40,15 @@ WITH batch AS (
 DELETE FROM private.admissions AS admissions USING batch WHERE admissions.run_id = batch.run_id
 """
 
+EVENTS_DELETE = """
+WITH batch AS (
+    SELECT run_id, seq FROM private.run_events WHERE created_at <= %s
+    ORDER BY created_at LIMIT %s FOR UPDATE SKIP LOCKED
+)
+DELETE FROM private.run_events AS event USING batch WHERE event.run_id = batch.run_id AND event.seq = batch.seq
+"""
+
+
 SHARES_DELETE = """
 WITH batch AS (
     SELECT run_id FROM private.report_shares WHERE expires_at <= %s
@@ -117,6 +126,7 @@ def cleanup_once() -> None:
             ("cache_rows_deleted", CACHE_DELETE, cutoff),
             ("offer_replays_deleted", REPLAYS_DELETE, cutoff),
             ("shares_deleted", SHARES_DELETE, now),
+            ("events_deleted", EVENTS_DELETE, cutoff),
             ("admissions_deleted", ADMISSIONS_DELETE, now - timedelta(hours=1)),
             ("reports_redacted", REPORT_REDACT, now - timedelta(days=30)),
         ):

@@ -204,6 +204,8 @@ The public `GET /status` returns only health, a public commit identifier, live m
 
 The owner can create or revoke one read-only share per completed report. The signed capability contains a run ID, random nonce, and expiry. Revocation, replacement and run deletion invalidate it. The web keeps it in the URL fragment and submits it in a request body to the throttled public API. The public projection omits the run envelope and private evidence. Founder-backed reports hide generated narrative that could repeat private excerpts.
 
+Owner-only `GET /runs/{id}/events` streams committed progress, reactions and debate turns using increasing per-run IDs. The browser reads the stream with authenticated fetch, accepts a heartbeat every 15 seconds, and falls back to ordinary polling on failure. Both paths load the saved report from run detail. The event journal expires after 24 hours and cascades on run deletion.
+
 ### Browser compatibility
 
 Web changes must use APIs, CSS, and assets supported by current stable Chrome, Edge, Firefox, and Safari, with feature detection and a working fallback for features outside that baseline. Verify the affected flows at desktop and narrow mobile widths, including keyboard focus, dialogs, disabled controls, and error recovery. Use Chromium, Firefox, and WebKit for automated coverage. Verify native Safari on macOS separately, and use iOS Safari for touch-specific changes. Record tested browsers and versions alongside release evidence.

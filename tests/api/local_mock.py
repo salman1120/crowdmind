@@ -13,6 +13,7 @@ from src.api.model_usage import AIUsage
 from src.api.offer_replay import SavedOfferEvidence, compare_offers
 from src.api.rate_limit import RunQuota, UpstashRateLimiter, UserRateLimited, get_rate_limiter, summarize_quota
 from src.api.report_shares import ShareKey, SharedReport, public_report
+from src.api.run_events import EventBatch, EventDraft, RunEvent
 from src.api.runs import REFUNDABLE_FAILURES, RunDetail, RunInProgress, RunNoLongerActive, RunStore, RunSummary, get_store
 from src.api.simulation import IdeaInput, SimulationResult
 
@@ -23,6 +24,7 @@ class MemoryRunStore(RunStore):
     def __init__(self) -> None:
         self.rows: dict[UUID, dict[UUID, RunDetail]] = {}
         self.admissions: dict[UUID, dict[UUID, datetime]] = {}
+        self.events: dict[UUID, dict[str, RunEvent]] = {}
         self.shares: dict[UUID, ShareKey] = {}
         self.offer_evidence: dict[UUID, SavedOfferEvidence] = {}
         self.lock = Lock()
@@ -63,7 +65,29 @@ class MemoryRunStore(RunStore):
             return summarize_quota(int(now.timestamp() * 1000), len(admissions), min(admissions, default=None))
 
     def advance(self, user_id: UUID, run_id: UUID, step: str, progress: int) -> bool:
-        return self.update(user_id, run_id, status="running", current_step=step, progress=progress)
+        updated = self.update(user_id, run_id, status="running", current_step=step, progress=progress)
+        if updated:
+            self.append_events(user_id, run_id, [
+                EventDraft(f"progress:{step}:{progress}", "progress", {"step": step, "progress": progress}),
+            ])
+        return updated
+
+    def append_events(self, user_id: UUID, run_id: UUID, events: list[EventDraft]) -> None:
+        with self.lock:
+            if run_id not in self.rows.get(user_id, {}):
+                raise RunNoLongerActive()
+            journal = self.events.setdefault(run_id, {})
+            for item in events:
+                if item.key not in journal:
+                    journal[item.key] = RunEvent(len(journal) + 1, item.kind, item.payload)
+
+    def events_since(self, user_id: UUID, run_id: UUID, after: int) -> EventBatch | None:
+        with self.lock:
+            row = self.rows.get(user_id, {}).get(run_id)
+            if row is None:
+                return None
+            return EventBatch(row.status, [item for item in self.events.get(run_id, {}).values()
+                                           if item.seq > after][:64])
 
     def finish(
         self, user_id: UUID, run_id: UUID, result: SimulationResult, *, prompt_hashes: dict[str, str] | None = None,
@@ -103,6 +127,7 @@ class MemoryRunStore(RunStore):
             del rows[run_id]
             self.offer_evidence.pop(run_id, None)
             self.shares.pop(run_id, None)
+            self.events.pop(run_id, None)
             for key, other in rows.items():
                 if other.rerun_of == run_id:
                     rows[key] = other.model_copy(update={"rerun_of": None})

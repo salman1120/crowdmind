@@ -23,6 +23,8 @@ The public status endpoint returns a fixed operational schema and only reads agg
 
 Public report links are revocable signed capabilities with a seven-day lifetime and a rate-limited read path. The token stays in the page fragment and request body. Shared responses use no-store and a dedicated report projection. Founder evidence and free-text fields that could repeat it are hidden.
 
+The live journal and stream use the verified owner ID and database RLS. Event frames carry only run progress, reactions, and debate turns. They are private, uncached, and removed by retention cleanup or run deletion.
+
 ## OWASP coverage and control checks
 
 | Standard | Coverage |

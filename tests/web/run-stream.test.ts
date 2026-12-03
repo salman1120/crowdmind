@@ -1,0 +1,28 @@
+import { expect, it, vi } from "vitest";
+import { parseEventFrame, readRunStream } from "../../src/web/app/run-stream";
+
+it("reassembles fragmented authenticated frames and ignores heartbeat comments", async () => {
+  const encoder = new TextEncoder();
+  const bytes = encoder.encode('id: 1\nevent: reaction\ndata: {"name":"Asha","decision":"BUY","text":"Worth ₹499"}\n\n: heartbeat\n\nevent: done\ndata: {}\n\n');
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (let i = 0; i < bytes.length; i += 7) controller.enqueue(bytes.slice(i, i + 7));
+      controller.close();
+    },
+  });
+  const mocked = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(stream, {
+    headers: { "Content-Type": "text/event-stream" },
+  }));
+  try {
+    const receive = vi.fn();
+    await readRunStream("https://api.example/runs/1/events", "owner", new AbortController().signal, receive);
+    expect(receive).toHaveBeenCalledExactlyOnceWith({ kind: "reaction", seq: 1, name: "Asha",
+      decision: "BUY", text: "Worth ₹499", round: undefined });
+    expect(mocked).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+      headers: { Accept: "text/event-stream", Authorization: "Bearer owner" },
+    }));
+    expect(parseEventFrame(": heartbeat")).toBeNull();
+  } finally {
+    mocked.mockRestore();
+  }
+});

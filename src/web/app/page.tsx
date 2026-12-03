@@ -2,6 +2,7 @@
 
 import { Activity, ArrowRight, CircleAlert, ClipboardList, Clock3, FlaskConical, History, LogOut, PanelsTopLeft, Play, Sparkles, Trash2 } from "lucide-react";
 import { Report, Stepper, type AIUsage, type OfferComparison, type Simulation, steps } from "./run-view";
+import { readRunStream, type LiveEvent } from "./run-stream";
 import { LastRunDialog, QuotaCard, shortWait, useRunQuota } from "./run-quota";
 import type { Session } from "@supabase/supabase-js";
 import { type FormEvent, useEffect, useRef, useState } from "react";
@@ -90,6 +91,7 @@ export default function Home() {
   const [error, setError] = useState<SimulationError | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [runId, setRunId] = useState<string | null>(null);
+  const [liveEvents, setLiveEvents] = useState<{ run: string; items: LiveEvent[] } | null>(null);
   const [progress, setProgress] = useState<Pick<Run, "current_step" | "progress"> | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
   const loading = submitting || runId !== null;
@@ -183,6 +185,7 @@ export default function Home() {
         submission.current = null;
         setSubmitting(false);
         setResult(null);
+        setLiveEvents(null);
         setError(null);
         setRunId(null);
         setProgress(null);
@@ -273,12 +276,33 @@ export default function Home() {
       timer = setTimeout(() => { void poll(); }, retryDelay);
     }
 
-    void poll();
+    const currentRun = runId;
+    async function updateRun() {
+      if (!viewingSavedRun) {
+        try {
+          await readRunStream(`${apiUrl}/runs/${currentRun}/events`, accessToken, controller.signal, (event) => {
+            if (event.kind === "progress") {
+              setProgress({ current_step: event.step, progress: event.progress });
+            } else {
+              setLiveEvents((previous) => ({
+                run: currentRun,
+                items: previous?.run === currentRun
+                  ? [...previous.items.filter((item) => item.seq !== event.seq), event] : [event],
+              }));
+            }
+          });
+        } catch {
+          // The ordinary polling path handles transport and authorization failures.
+        }
+      }
+      if (!controller.signal.aborted) await poll();
+    }
+    void updateRun();
     return () => {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [runId, accessToken, allowance.refresh]);
+  }, [runId, accessToken, allowance.refresh, viewingSavedRun]);
 
   function submitIdea(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -329,6 +353,7 @@ export default function Home() {
     setProgress(null);
     setReconnecting(false);
     setResult(null);
+    setLiveEvents(null);
     setError(null);
 
     try {
@@ -428,6 +453,7 @@ export default function Home() {
     setSelectedId(run.id);
     setRunTitle(run.idea_name);
     setResult(null);
+    setLiveEvents(null);
     setError(null);
     setProgress(null);
     setViewingSavedRun(true);
@@ -463,6 +489,7 @@ export default function Home() {
         setRunId(null);
         setRunTitle("");
         setResult(null);
+        setLiveEvents(null);
         setError(null);
         setProgress(null);
         setReconnecting(false);
@@ -649,6 +676,15 @@ export default function Home() {
                 </div>
               </div>}
             </div>}
+            {loading && runId && liveEvents?.run === runId && liveEvents.items.length > 0 &&
+              <section className="card timeline" aria-labelledby="live-debate-heading">
+                <div className="report-section-heading"><h3 id="live-debate-heading">Live panel</h3></div>
+                <ol>{liveEvents.items.map((item) => item.kind !== "progress" && <li key={item.seq}>
+                  <div className="chat-message"><div><strong>{item.name}</strong>
+                    <span className="chip">{item.kind === "reaction" ? "Reaction" : `Round ${item.round}`}</span></div>
+                    <p>{item.text}</p></div>
+                </li>)}</ol>
+              </section>}
             {!loading && !error && !result && <div className="card empty-state">
               <div className="empty-icon"><Sparkles size={28} /></div>
               <h3>{canRun ? "Ready when you are" : "Your research workspace"}</h3>

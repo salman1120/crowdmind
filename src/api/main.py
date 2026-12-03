@@ -15,7 +15,7 @@ from fastapi import Depends, FastAPI, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from groq import APIStatusError, APITimeoutError, GroqError
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -37,6 +37,7 @@ from .report_shares import (
     SHARE_LIFETIME_SECONDS, ShareInput, ShareKey, ShareLink, ShareUnavailable, SharedReport,
     share_secret, sign_share, verify_share,
 )
+from .run_events import EventBatch, EventDraft
 from .runs import (
     AcceptedRun, RunDetail, RunInProgress, RunNoLongerActive, RunStore, RunStoreUnavailable,
     RunSummary, get_store,
@@ -275,6 +276,9 @@ async def complete_run(
         if not store.advance(user_id, run_id, step, progress):
             raise RunNoLongerActive()
 
+    def publish_events(events: list[EventDraft]) -> None:
+        store.append_events(user_id, run_id, events)
+
     def execute() -> None:
         nonlocal captured_at
         if mode == "mock":
@@ -284,7 +288,7 @@ async def complete_run(
             result = run_simulation(
                 idea, chat, on_node, research=MockResearch(founder_rows), calibrate=True,
                 used_prompt_hashes=used_prompt_hashes, run_usage=run_usage,
-                offer_replay=offer_replay, save_offer_evidence=save_offer_evidence,
+                offer_replay=offer_replay, save_offer_evidence=save_offer_evidence, publish_events=publish_events,
             )
         else:
             gemini_key = os.environ.get("GEMINI_API_KEY")
@@ -317,7 +321,7 @@ async def complete_run(
                 optional_deadline=deadline,
                 quality_chat=provider.optional(QualityCheck, REASONING_MODEL),
                 used_prompt_hashes=used_prompt_hashes, run_usage=run_usage,
-                offer_replay=offer_replay, save_offer_evidence=save_offer_evidence,
+                offer_replay=offer_replay, save_offer_evidence=save_offer_evidence, publish_events=publish_events,
             )
             if offer_replay is None:
                 captured_at = getattr(research, "evidence_created_at", None) or captured_at
@@ -554,6 +558,42 @@ def get_run(
     response.headers["Cache-Control"] = "private, no-store"
     run.share_available = share_secret() is not None and run.status == "succeeded"
     return run
+
+
+@app.get("/runs/{run_id}/events")
+async def stream_run_events(
+    run_id: UUID, request: Request,
+    user_id: Annotated[UUID, Depends(require_user)],
+    store: Annotated[RunStore, Depends(get_store)],
+    after: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+) -> Response:
+    initial = await run_in_threadpool(store.events_since, user_id, run_id, after)
+    if initial is None:
+        return error_response(404, "RUN_NOT_FOUND", "Run not found.")
+
+    async def frames() -> AsyncIterator[str]:
+        cursor = after
+        batch: EventBatch | None = initial
+        heartbeat = monotonic() + 15
+        while batch is not None and not await request.is_disconnected():
+            for item in batch.events:
+                yield item.frame()
+                cursor = item.seq
+            if len(batch.events) < 64 and batch.status in {"succeeded", "failed"}:
+                yield "event: done\ndata: {}\n\n"
+                return
+            if monotonic() >= heartbeat:
+                yield ": heartbeat\n\n"
+                heartbeat = monotonic() + 15
+            await asyncio.sleep(0.75)
+            try:
+                batch = await run_in_threadpool(store.events_since, user_id, run_id, cursor)
+            except RunStoreUnavailable:
+                return
+
+    return StreamingResponse(frames(), media_type="text/event-stream", headers={
+        "Cache-Control": "private, no-store", "X-Accel-Buffering": "no",
+    })
 
 
 def check_share_limit(limiter: UpstashRateLimiter, identity: str, *, public: bool) -> JSONResponse | None:

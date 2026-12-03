@@ -24,6 +24,8 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 ## Stage 4 · Implementation
 
+- [x] Verify the authenticated stream journal, event order, and the canonical final report.
+
 - [x] Verify read-only report sharing, signed expiry, owner revocation, and private evidence filtering.
 
 - [x] Verify the cached public status projection and public-only counters.

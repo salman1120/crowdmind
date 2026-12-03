@@ -42,6 +42,7 @@ from .research import (
     sanitize_city,
     sanitize_search_phrase,
 )
+from .run_events import EventDraft
 from .simulation import (
     BetterOffer,
     BiasFlag,
@@ -215,6 +216,7 @@ def run_simulation(
     quality_chat: Runnable[Messages, QualityCheck] | None = None,
     offer_replay: OfferReplay | None = None,
     save_offer_evidence: Callable[[OfferEvidence], None] | None = None,
+    publish_events: Callable[[list[EventDraft]], None] | None = None,
 ) -> SimulationResult:
     index = research if research is not None else MockResearch()
     profiles = ([persona.profile for persona in offer_replay.personas] if offer_replay is not None
@@ -504,9 +506,14 @@ def run_simulation(
     def react_persona(state: ReactionInput) -> dict[str, list[tuple[int, Customer]]]:
         source = state["source"]
         event(logging.DEBUG, "reactions.citation", "bound", evidence_ref=source.ref)
-        return {"reactions_by_position": [
-            (state["position"], bind_citation(state["customer"], source)),
-        ]}
+        customer = bind_citation(state["customer"], source)
+        position = state["position"]
+        if publish_events is not None:
+            publish_events([EventDraft(f"reaction:{position}", "reaction", {
+                "persona_id": position + 1, "name": customer.name, "decision": customer.decision, "text": customer.reason,
+            })])
+        return {"reactions_by_position": [(position, customer)]}
+
 
     def collect_reactions(state: SimulationState) -> dict[str, list[Customer]]:
         customers = [
@@ -561,6 +568,11 @@ def run_simulation(
             generate, ("DEBATE_V1", "AFFORDABILITY_V1") if calibrate else ("DEBATE_V1",),
             prompt_json(context), "DEBATE_RETRY_V1", InvalidPanelOutput,
         )
+        if publish_events is not None:
+            publish_events([EventDraft(f"debate:{round_number}:{turn.persona_id}", "debate_turn", {
+                "round": round_number, "persona_id": turn.persona_id, "decision": turn.decision,
+                "name": customers[turn.persona_id - 1].name, "text": turn.text,
+            }) for turn in validated.turns])
         return {"debate_rounds": [*rounds, validated]}
 
     def after_debate(state: SimulationState) -> Literal["debate", "report"]:

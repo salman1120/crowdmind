@@ -64,6 +64,8 @@ Public values are built into the web bundle. Rebuild after changing them.
 
 The public web `/status` page calls the API without credentials. Render supplies the public build version through `RENDER_GIT_COMMIT`. Missing Postgres or Upstash telemetry appears as unavailable.
 
+The authenticated run stream uses Server-Sent Events with a 15-second heartbeat. Keep proxy buffering off for the stream and verify that a dropped stream falls back to polling.
+
 ## Health checks and smoke tests
 
 - Run `curl --fail-with-body --max-time 90 <render-url>/health` and verify HTTP 200 with `{"status":"ok"}`. The endpoint is a liveness check. Verify database, auth, and provider access through a signed-in run.
