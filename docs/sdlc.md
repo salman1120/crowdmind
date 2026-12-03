@@ -37,6 +37,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [ ] Verify OTP sign-in and persistence on the configured hosted project.
 - **Deferred for the hackathon.** Standalone public keyless demo. See the [scope decision](requirements.md#hackathon-scope-decision).
 - [x] Add shared category TTLs with Upstash and Postgres and verify warm reuse.
+- [x] Add category-based research tool selection with a four-call budget, decision logs, and a fixed keyless mock plan. Verify with fake providers and disposable PostgreSQL. [Research agent verification](../codex/05-testing.md#research-agent)
 - [x] Verify the real YouTube fetch and verify real Cloudflare, category-filtered Qdrant retrieval, Upstash TTL reuse, and Groq citation validation separately with synthetic excerpts.
 - [x] Verify five citations in one live run with cleared YouTube source data. The approved tiffin test saved five validated citations and verified the category TTL.
 - [x] Add the two-to-three-round debate, vote comparison, counted objections, and revised offer. Verify both debate paths in mock mode, including report persistence and owner-only access in local Postgres.

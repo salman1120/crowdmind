@@ -244,8 +244,11 @@ def run_simulation(
         if on_node is not None:
             on_node(step, value)
 
-    def search(category: str, description: str) -> tuple[list[Comment], list[Comment], list[list[Comment]]]:
-        corpus = index.index(category)
+    def search(
+        category: str, description: str, *, local: bool = False,
+    ) -> tuple[list[Comment], list[Comment], list[list[Comment]]]:
+        index_category = getattr(index, "index_local", index.index) if local else index.index
+        corpus = index_category(category)
         base = persona_query(category, description)
         if use_persona_pools:
             pools = index.retrieve([f"{base} {lens}" for lens in PERSONA_LENSES], limit=EVIDENCE_LIMIT)
@@ -286,7 +289,7 @@ def run_simulation(
         found = None
         if city is not None:
             try:
-                found = search(f"{category} {city}", input_idea.description)
+                found = search(f"{category} {city}", input_idea.description, local=True)
                 search_phrase, city_search_used = f"{category} {city}", True
             except InsufficientEvidence:
                 event(logging.DEBUG, "research.city_search", "failed", code="CITY_EVIDENCE_TOO_THIN")
@@ -303,14 +306,17 @@ def run_simulation(
         has_stack_exchange = any(comment.source == "stack_exchange" for comment in evidence)
         has_bluesky = any(comment.source == "bluesky" for comment in evidence)
         has_mastodon = any(comment.source == "mastodon" for comment in evidence)
+        has_play_store = any(comment.source == "play_store" for comment in evidence)
+        has_dataset = any(comment.source == "dataset" for comment in evidence)
         has_founder = any(comment.source == "founder" for comment in evidence)
         counted_sources = evidence if any((has_founder, has_hacker_news, has_app_store, has_stack_exchange,
-                                           has_bluesky, has_mastodon)) else corpus
+                                           has_bluesky, has_mastodon, has_play_store, has_dataset)) else corpus
         return {"category": search_phrase, "evidence": evidence, "persona_evidence": pools, "summary": EvidenceSummary(
             search_phrase=search_phrase, city=city, city_search_used=city_search_used,
             video_count=len({comment.video_url for comment in counted_sources if comment.source in (None, "youtube")}),
             has_hacker_news=has_hacker_news, has_app_store=has_app_store, has_stack_exchange=has_stack_exchange,
             has_bluesky=has_bluesky, has_mastodon=has_mastodon, has_founder_evidence=has_founder,
+            has_play_store=has_play_store, has_dataset=has_dataset,
             comment_count=len({source_ref(comment) for comment in evidence}), city_mentions=city_mentions,
         )}
 

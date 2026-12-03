@@ -1,3 +1,4 @@
+import json
 import logging
 import math
 import os
@@ -7,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from datetime import UTC, datetime
 from functools import lru_cache, partial
+from pathlib import Path
 from time import time
 from urllib.parse import quote
 from uuid import UUID, uuid5
@@ -14,6 +16,7 @@ from uuid import UUID, uuid5
 from .app_store_source import AppStoreSource
 from .bluesky_source import bluesky_source
 from .category_cache import CategoryBatch, CategoryCache, PostgresCategoryCache
+from .extra_review_sources import PACKAGE, DatasetSource, PlayStoreSource, category_key
 from .founder_evidence import founder_filter
 from .hybrid_search import (
     BM25, CANDIDATE_LIMIT, EVIDENCE_LIMIT, MIN_RELEVANT_SOURCES, add_broader_sources,
@@ -22,8 +25,9 @@ from .hybrid_search import (
 from .mastodon_source import MastodonSource
 from .query_embeddings import QueryEmbeddingCache
 from .hacker_news_source import HackerNewsSource
-from .research import Comment, InsufficientEvidence, ResearchSource, ResearchUnavailable, clean_source_items
-from .research_http import ProviderHttpError, request_json
+from .research import Comment, InsufficientEvidence, ResearchSource, ResearchUnavailable
+from .research_agent import ResearchAgent
+from .research_http import ProviderHttpError, request_json, request_private_json
 from .stack_exchange_source import StackExchangeSource
 from .youtube_source import YouTubeSource
 from .telemetry import event, timed_step
@@ -141,6 +145,20 @@ class LiveResearch:
         self.founder_write = founder_write
         self.founder_points: dict[str, Comment] = {}
 
+        self.agent = ResearchAgent()
+        self.local = False
+        self.play_token = os.getenv("PLAY_STORE_ACCESS_TOKEN", "") if sources is None else ""
+        self.play_packages: dict[str, str] = {}
+        if self.play_token:
+            try:
+                packages = json.loads(os.getenv("PLAY_STORE_PACKAGES", "{}"))
+                if not isinstance(packages, dict):
+                    raise ValueError
+                self.play_packages = {category_key(key): value for key, value in packages.items()
+                                      if isinstance(value, str) and PACKAGE.fullmatch(value)}
+            except ValueError:
+                logger.warning("[CM] step=research.tool_config tool=play_store status=invalid")
+
         youtube_key = os.environ.get("YOUTUBE_API_KEY", "")
         account = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
         self.cloudflare_token = os.environ.get("CLOUDFLARE_API_TOKEN", "")
@@ -149,14 +167,19 @@ class LiveResearch:
         self.sources: tuple[ResearchSource, ...] = sources if sources is not None else (
             YouTubeSource(youtube_key, request_json), HackerNewsSource(request_json), AppStoreSource(request_json),
             StackExchangeSource(os.environ.get("STACKEXCHANGE_KEY", "").strip(), request_json),
-            bluesky_source(os.environ.get("BLUESKY_HANDLE", "").strip(), os.environ.get("BLUESKY_APP_PASSWORD", "").strip()),
             MastodonSource(os.environ.get("MASTODON_INSTANCES", "")),
         )
+        bluesky_handle = os.getenv("BLUESKY_HANDLE", "").strip()
+        bluesky_password = os.getenv("BLUESKY_APP_PASSWORD", "").strip()
+        if sources is None and bluesky_handle and bluesky_password:
+            self.sources += (bluesky_source(bluesky_handle, bluesky_password),)
+        if sources is None and (dataset_path := os.getenv("RESEARCH_DATASET_PATH")):
+            self.sources += (DatasetSource(Path(dataset_path)),)
         self.qdrant_base, self.qdrant_key = qdrant_settings()
         self.cloudflare_url = cloudflare_model_url(account)
         self.rerank_url = cloudflare_model_url(account, RERANK_MODEL)
         self.cache = cache if cache is not None else PostgresCategoryCache(
-            f"{self.qdrant_base}/{EMBEDDING_MODEL}/mean/v10-social-sources"
+            f"{self.qdrant_base}/{EMBEDDING_MODEL}/mean/v11-research-agent"
         )
         self.category = ""
         self.batch_id = run_id
@@ -197,6 +220,13 @@ class LiveResearch:
         self.keyword_index = BM25(self.comments)
         return [*public_comments, *self.founder_points.values()]
 
+    def index_local(self, category: str) -> list[Comment]:
+        self.local = True
+        try:
+            return self.index(category)
+        finally:
+            self.local = False
+
     def index_founder(self) -> None:
         if self.owner_id is None or self.founder_write is None:
             raise ResearchUnavailable()
@@ -223,21 +253,10 @@ class LiveResearch:
 
     def refresh(self) -> CategoryBatch:
         observed_at = datetime.now(UTC)
-        items = []
-        failures = 0
-        seen: set[str] = set()
-        with ThreadPoolExecutor(max_workers=4) as workers:
-            futures = [
-                workers.submit(copy_context().run, partial(source.fetch, self.category)) for source in self.sources
-            ]
-            for source, future in zip(self.sources, futures, strict=True):
-                try:
-                    items.extend(clean_source_items(source, self.category, seen, fetched=future.result()))
-                except ResearchUnavailable:
-                    failures += 1
-                    logger.warning("[CM] step=research.source_fetch status=failed source=%s", source.name)
-        if not items and failures:
-            raise ResearchUnavailable()
+        sources = self.sources
+        if package := self.play_packages.get(category_key(self.category)):
+            sources += (PlayStoreSource(package, self.play_token, request_private_json),)
+        items = self.agent.collect(self.category, sources, local=self.local)
         comments = chunk_corpus(items)
         if not comments:
             return CategoryBatch(self.run_id, [], observed_at)

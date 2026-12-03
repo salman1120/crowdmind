@@ -145,6 +145,10 @@ The mean final tally dropped from 76% to 60%. With one pair per idea and five si
 
 On 3 Dec 2026, Crowd Mind correctly classified 17 of 30 historical launches (56.7%, Brier 0.4227). A plain LLM prompt classified 18 (60.0%, Brier 0.2201) and won on both metrics. The tied majority baseline got 15 right (50.0%, Brier 0.2500). Both live methods received the same blinded launch-day facts. [Method, source links, and per-launch forecasts](../data/launch_backtest/README.md#live-results)
 
+## Research agent
+
+On 3 Dec 2026, all 131 API tests passed with disposable PostgreSQL. The tests covered category selection, failed calls within the shared four-call budget, warm cache reuse, the fixed mock plan, and both optional adapters with local data or fake HTTP. Ruff, mypy, and the web typecheck and build passed. Component rendering verified Play Store and offline dataset labels. The browser smoke test remains pending after the automated permission review timed out on launching local servers. [Research configuration](../docs/deployment.md#render-api)
+
 ## Web tests
 
 The existing browser smoke tests cover the successful keyless simulation, report rendering, and the last-run confirmation and cooldown. Before this change, the web app had no Vitest suite or instrumented coverage baseline.

@@ -4,7 +4,7 @@ from urllib.parse import parse_qs, urlsplit
 from src.api import mastodon_source
 from src.api.bluesky_source import BlueskySource
 from src.api.mastodon_source import InstanceRateLimit, MastodonSource, mastodon_instances
-from src.api.research import MockResearch, clean_source_items
+from src.api.research import clean_source_items
 from src.api.research_http import ProviderHttpError
 
 
@@ -76,9 +76,3 @@ def test_mastodon_filters_and_stops_only_the_limited_instance(monkeypatch) -> No
     now += 30
     source.fetch("lunch service")
     assert len(calls) == 3 and calls[-1][0] == "mas.to"
-
-
-def test_keyless_mock_includes_both_social_fakes() -> None:
-    first = MockResearch().index("tiffin")
-    assert first == MockResearch().index("tiffin")
-    assert {"bluesky", "mastodon"} <= {comment.source for comment in first}

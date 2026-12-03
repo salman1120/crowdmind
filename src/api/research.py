@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import math
 import re
 import unicodedata
@@ -243,6 +244,16 @@ def fake_embedding(text: str) -> list[float]:
     return [value / norm for value in vector]
 
 
+@dataclass(frozen=True)
+class FixtureSource:
+    name: str
+    rows: list[SourceItem]
+    excerpt_limit: int = 300
+
+    def fetch(self, category: str) -> list[SourceItem]:
+        return self.rows
+
+
 class MockResearch:
     def __init__(self, founder_rows: list[Comment] | None = None) -> None:
         self.founder_rows = founder_rows or []
@@ -255,26 +266,26 @@ class MockResearch:
             next(iter(FIXTURES)),
         )
         group = list(FIXTURES).index(fixture_category)
-        self.comments = [
-            Comment(f"c{i}", clean_comment(text),
-                    f"https://www.youtube.com/watch?v=Demo{group}{i:06d}", is_fixture=True)
-            for i, text in enumerate(FIXTURES[fixture_category], 1)
-        ]
-        from .app_store_source import FakeAppStoreSource
-        from .bluesky_source import FakeBlueskySource
-        from .hacker_news_source import FakeHackerNewsSource
-        from .stack_exchange_source import FakeStackExchangeSource
-        from .mastodon_source import FakeMastodonSource
+        from .research_agent import MOCK_PLAN
 
-        for position, source in (
-            (-5, FakeBlueskySource(self.comments[-5].text)),
-            (-4, FakeMastodonSource(self.comments[-4].text)),
-            (-3, FakeStackExchangeSource(self.comments[-3].text)),
-            (-2, FakeAppStoreSource(self.comments[-2].text, title="")),
-            (-1, FakeHackerNewsSource(self.comments[-1].text)),
-        ):
-            fixture = clean_source_items(source, fixture_category, set())[0]
-            self.comments[position] = replace(fixture, ref=self.comments[position].ref, is_fixture=True)
+        texts = FIXTURES[fixture_category]
+        items = {
+            "youtube": [(i, SourceItem(texts[i - 1], f"https://www.youtube.com/watch?v=Demo{group}{i:06d}"))
+                        for i in (1, 2)],
+            "hacker_news": [(5, SourceItem(texts[4], "https://news.ycombinator.com/item?id=1001"))],
+            "play_store": [(3, SourceItem(texts[2], "https://play.google.com/store/apps/details?id=example.demo"))],
+            "dataset": [(4, SourceItem(texts[3], ""))],
+        }
+        fixture_comments = {}
+        for name in MOCK_PLAN:
+            logging.getLogger(__name__).info("[CM] step=research.tool_plan tool=%s reason=fixed_mock scope=category", name)
+            positions, rows = zip(*items[name], strict=True)
+            source = FixtureSource(name, list(rows))
+            fixture_comments.update({
+                position: replace(row, ref=f"c{position}", is_fixture=True)
+                for position, row in zip(positions, clean_source_items(source, fixture_category, set()), strict=True)
+            })
+        self.comments = [fixture_comments[i] for i in sorted(fixture_comments)]
         self.comments.extend(self.founder_rows)
         self.vectors = [fake_embedding(f"{fixture_category} {c.text}") for c in self.comments]
         return self.comments

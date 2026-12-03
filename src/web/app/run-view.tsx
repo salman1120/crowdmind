@@ -21,6 +21,8 @@ export type Simulation = {
     city_search_used: boolean;
     video_count: number;
     has_hacker_news?: boolean;
+    has_play_store?: boolean;
+    has_dataset?: boolean;
     has_app_store?: boolean;
     has_stack_exchange?: boolean;
     has_bluesky?: boolean;
@@ -67,9 +69,10 @@ export function Stepper({ progress, loading, failed }: {
 
 function evidenceLabel(evidence: NonNullable<Simulation["evidence"]>, demo: boolean): string {
   if (demo) return `${evidence.comment_count} comments from the demo evidence for “${evidence.search_phrase}”.`;
-  if (evidence.has_hacker_news || evidence.has_app_store || evidence.has_stack_exchange || evidence.has_bluesky || evidence.has_mastodon || evidence.has_founder_evidence) {
+  if (evidence.has_hacker_news || evidence.has_app_store || evidence.has_stack_exchange || evidence.has_bluesky || evidence.has_mastodon || evidence.has_founder_evidence || evidence.has_play_store || evidence.has_dataset) {
     const sources = [evidence.video_count ? "YouTube" : null, evidence.has_hacker_news ? "Hacker News" : null,
-      evidence.has_app_store ? "App Store" : null, evidence.has_stack_exchange ? "Stack Exchange" : null,
+      evidence.has_app_store ? "App Store" : null, evidence.has_play_store ? "Play Store" : null,
+      evidence.has_dataset ? "Offline dataset" : null, evidence.has_stack_exchange ? "Stack Exchange" : null,
       evidence.has_bluesky ? "Bluesky" : null, evidence.has_mastodon ? "Mastodon" : null, evidence.has_founder_evidence ? "your data" : null].filter(Boolean).join(" + ");
     const scope = evidence.city
       ? ` · ${evidence.city_mentions} of ${evidence.comment_count} comments mention ${evidence.city}`
@@ -89,10 +92,12 @@ function VoteBadge({ decision }: { decision: Decision }) {
   return <span className={`chip vote-${decision.toLowerCase()}`}>{decision}</span>;
 }
 
-const citationSources: Record<string, { label: string; link: string; url: RegExp }> = {
+const citationSources: Record<string, { label: string; link?: string; url?: RegExp }> = {
   youtube: { label: "YouTube", link: "Source video", url: /^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}$/ },
   hacker_news: { label: "Hacker News", link: "View on Hacker News", url: /^https:\/\/news\.ycombinator\.com\/item\?id=[0-9]{1,16}$/ },
   app_store: { label: "App Store", link: "View on App Store", url: /^https:\/\/apps\.apple\.com\/in\/app\/id[0-9]{1,16}$/ },
+  play_store: { label: "Play Store", link: "View on Play Store", url: /^https:\/\/play\.google\.com\/store\/apps\/details\?id=[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+$/ },
+  dataset: { label: "Offline dataset" },
   stack_exchange: {
     label: "Stack Exchange", link: "View original post",
     url: /^https:\/\/(?:stackoverflow\.com|superuser\.com|askubuntu\.com|(?:apple|devops|cooking|fitness|money|travel)\.stackexchange\.com)\/[qa]\/[0-9]{1,16}$/,
@@ -117,7 +122,7 @@ function CitationQuote({ citation, name }: { citation: Citation; name: string })
     {citation.quote !== null && <blockquote>{citation.quote}</blockquote>}
     {source === "founder" && <span className="chip citation-source">Your data</span>}
     {citation.source && metadata && <span className="chip citation-source">{metadata.label}</span>}
-    {source === "app_store" && citation.quote !== null && citation.rating != null && <span className="chip citation-source">{citation.rating}/5 stars</span>}
+    {(source === "app_store" || source === "play_store") && citation.quote !== null && citation.rating != null && <span className="chip citation-source">{citation.rating}/5 stars</span>}
     {source === "stack_exchange" && !citation.is_fixture && <p>
       {citation.author && <>{citation.author} </>}
       via Stack Exchange (<a href={license ? `https://creativecommons.org/licenses/by-sa/${license}/` : "https://stackoverflow.com/help/licensing"}
@@ -125,7 +130,7 @@ function CitationQuote({ citation, name }: { citation: Citation; name: string })
       {citation.quote !== null && " · Edited excerpt"}
     </p>}
     {showDemo && <span className="chip">Demo fixture</span>}
-    {metadata?.url.test(citation.video_url) && !showDemo && (source === "youtube" || !citation.is_fixture) &&
+    {metadata?.url?.test(citation.video_url) && !showDemo && (source === "youtube" || !citation.is_fixture) &&
       <a href={citation.video_url} target="_blank" rel="noreferrer">
         {link} <span className="sr-only">for {name} (opens in a new tab)</span><ExternalLink size={13} />
       </a>}

@@ -25,6 +25,11 @@ SITES = (
 LICENSES = {"CC BY-SA 2.5", "CC BY-SA 3.0", "CC BY-SA 4.0"}
 
 
+def site_for_category(category: str) -> tuple[str, str] | None:
+    return next(((site, host) for site, host, pattern in SITES
+                 if re.search(rf"\b(?:{pattern})\b", category, re.IGNORECASE)), None)
+
+
 class MethodBackoff:
     def __init__(self) -> None:
         self.lock = Lock()
@@ -93,8 +98,7 @@ class StackExchangeSource:
 
     @timed_step("provider.stack_exchange.fetch")
     def fetch(self, category: str) -> list[SourceItem]:
-        matched = next(((site, host) for site, host, pattern in SITES
-                        if re.search(rf"\b(?:{pattern})\b", category, re.IGNORECASE)), None)
+        matched = site_for_category(category)
         if matched is None:
             return []
         site, host = matched

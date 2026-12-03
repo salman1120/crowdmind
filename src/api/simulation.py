@@ -100,6 +100,8 @@ class EvidenceSummary(BaseModel):
     has_stack_exchange: bool = False
     has_bluesky: bool = False
     has_mastodon: bool = False
+    has_play_store: bool = False
+    has_dataset: bool = False
     has_founder_evidence: bool = False
     video_count: int
     comment_count: int
