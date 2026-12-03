@@ -162,3 +162,18 @@ it("shows the latest owner's usage details and omits the card for legacy reports
   expect(screen.getByText("Token counts reported for 1 of 2 calls.")).toBeTruthy();
   expect(screen.queryByText("Mock")).toBeNull();
 });
+
+it("shows group rates and counts while omitting empty groups", () => {
+  const row = { label: "Tier 2", total: 3, before: { buy_count: 1, buy_percent: 33 },
+    after: { buy_count: 2, buy_percent: 67 } };
+  render(<Report result={{
+    buyPercent: 60, confidence_range: { low_percent: 20, high_percent: 80 }, customers: [],
+    report: { before: { buy_percent: 40 }, after: { buy_percent: 60 }, objections: [], debate: [],
+      better_offer: { summary: "Offer a trial.", price_inr: null },
+      segmentation: { city_tier: [row, { ...row, label: "Empty", total: 0 }], income_band: [], age_band: [] },
+    },
+  }} />);
+  expect(screen.getByRole("heading", { name: "Who would buy" })).toBeTruthy();
+  expect(screen.getByText("2 of 3")).toBeTruthy();
+  expect(screen.queryByText("Empty")).toBeNull();
+});

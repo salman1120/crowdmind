@@ -4,6 +4,15 @@ type Decision = "BUY" | "NO";
 type Citation = { quote: string | null; video_url: string; is_fixture: boolean; source?: string | null; rating?: number | null;
   author?: string | null; license_name?: string | null };
 
+type SegmentTally = {
+  label: string;
+  total: number;
+  before: { buy_count: number; buy_percent: number };
+  after: { buy_count: number; buy_percent: number };
+};
+
+type Segmentation = Record<"city_tier" | "income_band" | "age_band", SegmentTally[]>;
+
 export type Simulation = {
   buyPercent: number;
   confidence_range: { low_percent: number; high_percent: number };
@@ -34,6 +43,7 @@ export type Simulation = {
   report?: {
     before: { buy_percent: number };
     after: { buy_percent: number };
+    segmentation?: Segmentation | null;
     bias_flags?: { persona_id: number; blocker: string }[] | null;
     objections: { label: string; count: number }[];
     better_offer: { summary: string; price_inr: string | null };
@@ -187,6 +197,27 @@ function UsageCard({ usage }: { usage: AIUsage }) {
   </section>;
 }
 
+function BuyerSegments({ segments }: { segments: Segmentation }) {
+  const groups = [
+    ["City tier", segments.city_tier], ["Monthly income", segments.income_band], ["Age band", segments.age_band],
+  ] as const;
+  return <section className="card buyer-segments" aria-labelledby="buyer-segments-heading">
+    <div className="report-section-heading"><h3 id="buyer-segments-heading">Who would buy</h3></div>
+    <p className="muted">These groups contain very few simulated personas. Treat percentages as directional.</p>
+    {groups.filter(([, rows]) => rows.some(({ total }) => total > 0)).map(([title, rows]) =>
+      <table key={title}>
+        <caption>{title}</caption>
+        <thead><tr><th scope="col">Group</th><th scope="col">Before debate</th><th scope="col">After debate</th></tr></thead>
+        <tbody>{rows.filter(({ total }) => total > 0).map(({ label, total, before, after }) =>
+          <tr key={label}><th scope="row">{label}</th>{[before, after].map((tally, index) =>
+            <td key={index}>{tally.buy_percent}% <small className="muted">{tally.buy_count} of {total}</small></td>
+          )}</tr>
+        )}</tbody>
+      </table>
+    )}
+  </section>;
+}
+
 export function Report({ result, usage }: { result: Simulation; usage?: AIUsage | null }) {
   const { low_percent: low, high_percent: high } = result.confidence_range;
   const report = result.report;
@@ -221,6 +252,7 @@ export function Report({ result, usage }: { result: Simulation; usage?: AIUsage 
       </div>}
       <p className="disclaimer"><Info size={15} /> This range reflects uncertainty within the simulated panel. Real customers may respond differently.</p>
     </section>
+    {report?.segmentation && <BuyerSegments segments={report.segmentation} />}
     {report && <div className="insights">
       <section className="card insight">
         <div className="insight-title"><ListFilter size={18} /><h3>Top objections</h3></div>

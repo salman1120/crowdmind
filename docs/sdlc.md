@@ -24,6 +24,8 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 ## Stage 4 · Implementation
 
+- [x] Verify server-side buyer segmentation against initial and bias-adjusted final votes.
+
 - [x] Persist owner-only AI usage by model and step and verify the live, mock, and historical report states.
 
 - [x] Verify pre-admission instruction blocking and identifier redaction for research and founder CSV evidence.

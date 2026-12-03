@@ -99,6 +99,8 @@ The preview makes one model call for the search phrase and city, three batched c
 
 Q1 routes the category and batched persona/initial reactions calls to `GROQ_FAST_MODEL` (GPT-OSS 20B) and debate rounds to `GROQ_REASONING_MODEL` (GPT-OSS 120B). Each call tries its preferred Groq model, then the other Groq model, then configured Gemini Flash-Lite. The router skips a model when its atomic budget check fails and uses the same fallback order after eligible Groq errors. The 85-second run deadline still applies. The bias recheck routes to the reasoning model and report assembly and vote tallies stay local. The two compact persona re-answers have separate 1,550-token reservations, and a triggered recheck has a 1,500-token reservation. Each holds one validation retry under the existing model limits. Both providers use the same Pydantic schemas. The fake adapter keeps mock mode deterministic and keyless. [Gemini structured output](https://ai.google.dev/gemini-api/docs/structured-output)
 
+The report groups profiled personas by city tier, monthly income band, and age band. It computes before and final buy percentages from the same votes as the headline and shows each buyer count and group size. Empty groups are omitted and the report cautions that each group is small.
+
 ### Prompt versions
 
 Versioned prompt constants and validation-retry instructions are kept in `src/api/prompts.py`. The golden test checks their UTF-8 SHA-256 digests. When changing a prompt, bump its version and regenerate the manifest with the command in the test failure. Terminal runs save only the digests of templates attempted by the graph, including any retry templates. The owner-scoped run detail exposes these digests. Older runs have a null manifest.

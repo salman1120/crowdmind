@@ -263,3 +263,8 @@ textarea { resize: vertical; }
 .usage-table th[scope="row"] { text-transform: capitalize; }
 .usage-table small { display: block; }
 .usage-table td:nth-child(n+3), .usage-table th:nth-child(n+3) { text-align: right; font-variant-numeric: tabular-nums; }
+
+.buyer-segments table { width: 100%; table-layout: fixed; border-collapse: collapse; margin-top: var(--s3); font-size: .83rem; }
+.buyer-segments caption { font-weight: 650; text-align: left; }
+.buyer-segments th, .buyer-segments td { padding: .45rem .3rem; border-bottom: 1px solid var(--line); text-align: left; }
+.buyer-segments small { display: block; }
