@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, ArrowRight, CircleAlert, ClipboardList, Clock3, FlaskConical, History, LogOut, PanelsTopLeft, Play, Sparkles, Trash2 } from "lucide-react";
+import { Activity, ArrowRight, ChevronDown, CircleAlert, ClipboardList, Clock3, FlaskConical, History, LogOut, PanelsTopLeft, Play, Sparkles, Trash2 } from "lucide-react";
 import { Report, Stepper, type AIUsage, type LearnerLevel, type LearnerSimulation, type OfferComparison, type Simulation, steps } from "./run-view";
 import { readRunStream, type LiveEvent } from "./run-stream";
 import { LastRunDialog, QuotaCard, shortWait, useRunQuota } from "./run-quota";
@@ -605,9 +605,9 @@ export default function Home() {
                       : "Choose a topic level and paste your tutorial or article."}</p></div>
                 </div>
                 <div className="workspace-modes" role="group" aria-label="Simulation mode">
-                  <button type="button" className={`button ${workspaceMode === "product" ? "primary" : "secondary"}`}
+                  <button type="button" className="button"
                     aria-pressed={workspaceMode === "product"} onClick={() => setWorkspaceMode("product")}>Product</button>
-                  <button type="button" className={`button ${workspaceMode === "learners" ? "primary" : "secondary"}`}
+                  <button type="button" className="button"
                     aria-pressed={workspaceMode === "learners"} onClick={() => setWorkspaceMode("learners")}>Learners</button>
                 </div>
                 <QuotaCard {...allowance} />
@@ -631,14 +631,17 @@ export default function Home() {
                 <form className="learner-form" hidden={workspaceMode !== "learners"} key={`learners-${session?.user.id ?? "demo"}`}
                   onSubmit={submitLesson} aria-busy={submitting}>
                   <fieldset disabled={loading}>
-                    <label>Tutorial or article <span className="muted">(up to 3,000 characters)</span>
+                    <label><span>Tutorial or article <span className="muted">(up to 3,000 characters)</span></span>
                       <textarea name="article" rows={7} maxLength={3000} required /></label>
                     <label>Topic level
-                      <select name="level" defaultValue="beginner">
-                        <option value="beginner">Beginner</option>
-                        <option value="intermediate">Intermediate</option>
-                        <option value="advanced">Advanced</option>
-                      </select>
+                      <span className="learner-level-field">
+                        <select name="level" defaultValue="beginner">
+                          <option value="beginner">Beginner</option>
+                          <option value="intermediate">Intermediate</option>
+                          <option value="advanced">Advanced</option>
+                        </select>
+                        <ChevronDown size={17} aria-hidden="true" />
+                      </span>
                     </label>
                     <button className="button primary run-button" type="submit" disabled={!canSubmit || signingOut}
                       data-pending={simulationPending} aria-describedby="run-allowance">

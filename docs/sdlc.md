@@ -29,6 +29,8 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [ ] If tracing is enabled in deployment, verify receipt of a synthetic trace in the configured Langfuse project.
 
 - [x] Verify Learners mode, exact sentence binding, shared allowance, and owner-only reports.
+- [x] Verify the Product and Learners switch and Topic level dropdown at 320, 375, and 1280 px in Chromium 159, Edge 158, Firefox 159, and WebKit 27.2. Checked keyboard focus, draft preservation, and page width. Both keyless mock forms completed in Chromium. Web typecheck and production build passed.
+- [ ] Repeat the simulation control layout check in native Safari 27.2. WebDriver timed out while opening a session.
 
 - [x] Verify crash recovery after a committed debate, preserved quota, and terminal checkpoint cleanup.
 
