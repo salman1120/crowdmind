@@ -24,6 +24,8 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 ## Stage 4 · Implementation
 
+- [x] Persist owner-only AI usage by model and step and verify the live, mock, and historical report states.
+
 - [x] Verify pre-admission instruction blocking and identifier redaction for research and founder CSV evidence.
 - [x] Verify versioned prompts against a golden SHA-256 manifest and save the hashes attempted by each run.
 

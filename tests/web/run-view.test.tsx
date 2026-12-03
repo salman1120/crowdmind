@@ -136,3 +136,29 @@ it("shows the offer budget and identifies a vote changed by the bias recheck", (
   expect(screen.getByText("Asha: No delivery guarantee.")).toBeTruthy();
   expect(screen.getByText("After recheck")).toBeTruthy();
 });
+
+it("shows the latest owner's usage details and omits the card for legacy reports", () => {
+  const result = { buyPercent: 60, confidence_range: { low_percent: 20, high_percent: 80 }, customers: [] };
+  const { rerender } = render(<Report result={result} />);
+  expect(screen.queryByRole("heading", { name: "AI usage" })).toBeNull();
+  const mock = {
+    mode: "mock" as const, input_tokens: 0, output_tokens: 0, model_calls: 0, calls_with_usage: 0,
+    duration_ms: 0, validation_retries: 0, transport_retries: 0, gemini_used: false, steps: [],
+  };
+  rerender(<Report result={result} usage={mock} />);
+  expect(screen.getByRole("heading", { name: "AI usage" })).toBeTruthy();
+  expect(screen.getByText("Mock")).toBeTruthy();
+  expect(screen.getByText("0 s")).toBeTruthy();
+  expect(screen.queryByRole("table")).toBeNull();
+  rerender(<Report result={result} usage={{
+    ...mock, mode: "live", input_tokens: 42, output_tokens: 18, model_calls: 2, calls_with_usage: 1,
+    duration_ms: 4230, transport_retries: 1, gemini_used: true,
+    steps: [{ step: "debate_round_1", provider: "gemini", model: "gemini-flash",
+      input_tokens: 42, output_tokens: 18, model_calls: 2, calls_with_usage: 1 }],
+  }} />);
+  expect(screen.getByRole("table", { name: "Provider usage" })).toBeTruthy();
+  expect(screen.getByText("gemini-flash")).toBeTruthy();
+  expect(screen.getByText("4.23 s")).toBeTruthy();
+  expect(screen.getByText("Token counts reported for 1 of 2 calls.")).toBeTruthy();
+  expect(screen.queryByText("Mock")).toBeNull();
+});

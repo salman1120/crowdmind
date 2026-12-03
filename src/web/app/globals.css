@@ -252,3 +252,14 @@ textarea { resize: vertical; }
 
 .bias-recheck { margin-top: var(--s3); color: var(--muted); font-size: .875rem; }
 .bias-recheck ul { margin: var(--s1) 0 0; padding-inline-start: 1.25rem; }
+
+.ai-usage { padding: var(--s4); }
+.usage-totals { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s5); margin: 0 0 var(--s3); }
+.usage-totals dt { color: var(--muted); font-size: .8rem; }
+.usage-totals dd { margin: .2rem 0 0; font-weight: 650; }
+.usage-table { overflow-x: auto; margin-top: var(--s3); }
+.usage-table table { width: 100%; border-collapse: collapse; font-size: .83rem; }
+.usage-table th, .usage-table td { padding: .5rem; border-bottom: 1px solid var(--line); text-align: left; }
+.usage-table th[scope="row"] { text-transform: capitalize; }
+.usage-table small { display: block; }
+.usage-table td:nth-child(n+3), .usage-table th:nth-child(n+3) { text-align: right; font-variant-numeric: tabular-nums; }

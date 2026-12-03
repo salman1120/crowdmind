@@ -9,6 +9,7 @@ import uvicorn
 
 from src.api.auth import require_user
 from src.api.main import app
+from src.api.model_usage import AIUsage
 from src.api.rate_limit import RunQuota, UpstashRateLimiter, UserRateLimited, get_rate_limiter, summarize_quota
 from src.api.runs import REFUNDABLE_FAILURES, RunDetail, RunInProgress, RunStore, RunSummary, get_store
 from src.api.simulation import IdeaInput, SimulationResult
@@ -57,16 +58,17 @@ class MemoryRunStore(RunStore):
 
     def finish(
         self, user_id: UUID, run_id: UUID, result: SimulationResult, *, prompt_hashes: dict[str, str] | None = None,
+        ai_usage: AIUsage | None = None,
     ) -> bool:
         return self.update(user_id, run_id, status="succeeded", current_step="done", progress=100, result=result,
-                           prompt_hashes=prompt_hashes)
+                           prompt_hashes=prompt_hashes, ai_usage=ai_usage)
 
     def fail(
         self, user_id: UUID, run_id: UUID, code: str, message: str, retry_after_seconds: int | None = None,
-        *, prompt_hashes: dict[str, str] | None = None,
+        *, prompt_hashes: dict[str, str] | None = None, ai_usage: AIUsage | None = None,
     ) -> None:
         self.update(user_id, run_id, status="failed", failure_code=code, failure_message=message,
-                    retry_after_seconds=retry_after_seconds, prompt_hashes=prompt_hashes)
+                    retry_after_seconds=retry_after_seconds, prompt_hashes=prompt_hashes, ai_usage=ai_usage)
 
     def update(self, user_id: UUID, run_id: UUID, **updates: object) -> bool:
         with self.lock:

@@ -165,7 +165,7 @@ FastAPI exposes versioned JSON under `/v1`. Live calls require `Authorization: B
 | --- | --- | --- |
 | `POST /simulate` | Bearer | `202 {"runId":"<uuid>"}` after admission, with `Location: /runs/{id}`. Defaults to `AI_MODE=mock`. |
 | `GET /runs?limit=20` | Bearer | `200 {"items":[...]}` with the caller’s run summaries, newest first. Limit 1–50. |
-| `GET /runs/{id}` | Bearer | `200` with the run summary, `idea`, `current_step`, `progress` (0–100), nullable `result`, `failure_code` and `failure_message`. Returns 404 for a missing or other user’s run. |
+| `GET /runs/{id}` | Bearer | `200` with the run summary, `idea`, `current_step`, `progress` (0–100), nullable `result`, owner-only `prompt_hashes` and `ai_usage`, `failure_code` and `failure_message`. Returns 404 for a missing or other user’s run. |
 | `GET /health` | Public | `200 {"status":"ok"}` when the API process is alive. |
 | `GET /readyz` | Public | `200 {"status":"ready","live_enabled":true}` when ready in live mode, `live_enabled:false` in mock. Return 503 while starting or if a required live backend is unavailable. Readiness makes no Groq or YouTube requests. |
 | `POST /v1/runs` | Bearer | `202` on new admission with `Location: /v1/runs/{id}` and run summary. |
@@ -416,6 +416,12 @@ Local keyless graph benchmark using Python 3.13.18, 8 warmups, 40 serial samples
 The reaction fan-out adds scheduling overhead to this CPU-light benchmark. It preserves panel order and the original verified citation for every persona. The measured improvement is fewer embedding requests for warm or overlapping searches. No hosted latency improvement is inferred from the mock numbers.
 
 Structured `[CM]` logs report graph-node durations, each debate round, and a per-run model usage summary even when graph execution fails. Model attempts count graph invocations, including local fake calls and invalid-output retries. The usage summary’s call and token fields cover Groq. Per-call provider logs show actual Groq and Gemini dispatches, including retries. Compare `llm_responses_with_usage` with `llm_calls` before interpreting token totals, especially after failed requests. Prompt JSON uses compact UTF-8 serialization. No prompt, quote, or reasoning text is logged.
+
+### Owner-visible AI usage
+
+A terminal run stores its measured worker time and numeric usage beside the prompt hashes. Groq and Gemini dispatches are grouped by graph step, provider, and model. The counters include actual requests to each model, structured-output retries, transport retries that dispatched, and whether Gemini received a request. Token totals use provider-reported counts, including Gemini thinking tokens when reported. A failed call with missing token metadata still counts as a request. The failure path saves the snapshot available when the run becomes terminal.
+
+Only the owner-scoped run detail returns the usage. The report displays totals, model and step rows, and elapsed time. Mock runs show zero counts and zero time so repeated mock reports stay identical. Historical runs without usage omit the card. The saved data contains counters and model identifiers without model inputs, outputs, or credentials.
 
 ### Q1 measured and reserved tokens
 

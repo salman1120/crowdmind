@@ -12,6 +12,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel
 
 from .founder_evidence import delete_founder_vectors
+from .model_usage import AIUsage
 from .rate_limit import RUN_LIMIT, RunQuota, UpstashRateLimiter, summarize_quota
 from .simulation import IdeaInput, SimulationResult
 from .telemetry import timed_step
@@ -47,6 +48,7 @@ class RunDetail(RunSummary):
     idea: IdeaInput
     result: SimulationResult | None = None
     prompt_hashes: dict[str, str] | None = None
+    ai_usage: AIUsage | None = None
     current_step: str | None = None
     progress: int = 0
     failure_code: str | None = None
@@ -168,14 +170,16 @@ class RunStore:
     @timed_step("storage.finalize")
     def finish(
         self, user_id: UUID, run_id: UUID, result: SimulationResult, *, prompt_hashes: dict[str, str] | None = None,
+        ai_usage: AIUsage | None = None,
     ) -> bool:
         with self.connection(user_id) as conn:
             updated = conn.execute("""
                 UPDATE private.runs SET status = 'succeeded', current_step = 'done', progress = 100,
-                    finished_at = clock_timestamp(), prompt_hashes = %s
+                    finished_at = clock_timestamp(), prompt_hashes = %s, ai_usage = %s
                 WHERE id = %s AND user_id = %s AND status = 'running'
                     AND deadline_at > clock_timestamp()
-                """, (Jsonb(prompt_hashes) if prompt_hashes is not None else None, run_id, user_id)).rowcount
+                """, (Jsonb(prompt_hashes) if prompt_hashes is not None else None,
+                      Jsonb(ai_usage.model_dump()) if ai_usage is not None else None, run_id, user_id)).rowcount
             if updated:
                 conn.execute(
                     """
@@ -187,7 +191,7 @@ class RunStore:
 
     def fail(
         self, user_id: UUID, run_id: UUID, code: str, message: str, retry_after_seconds: int | None = None,
-        *, prompt_hashes: dict[str, str] | None = None,
+        *, prompt_hashes: dict[str, str] | None = None, ai_usage: AIUsage | None = None,
     ) -> None:
         with self.connection(user_id) as conn:
             row = conn.execute("""
@@ -198,12 +202,14 @@ class RunStore:
                         THEN 'The simulation took too long. Please try again.' ELSE %(message)s END,
                     retry_after_seconds = CASE WHEN %(refund)s AND deadline_at <= statement_timestamp()
                         THEN NULL ELSE %(retry_after)s::integer END,
-                    finished_at = clock_timestamp(), prompt_hashes = %(prompt_hashes)s
+                    finished_at = clock_timestamp(), prompt_hashes = %(prompt_hashes)s, ai_usage = %(ai_usage)s
                 WHERE id = %(run_id)s AND user_id = %(user_id)s AND status IN ('queued', 'running')
                 RETURNING failure_code
                 """, {"refund": code in REFUNDABLE_FAILURES, "code": code, "message": message,
                       "retry_after": retry_after_seconds,
-                      "prompt_hashes": Jsonb(prompt_hashes) if prompt_hashes is not None else None, "run_id": run_id, "user_id": user_id}).fetchone()
+                      "prompt_hashes": Jsonb(prompt_hashes) if prompt_hashes is not None else None,
+                      "ai_usage": Jsonb(ai_usage.model_dump()) if ai_usage is not None else None,
+                      "run_id": run_id, "user_id": user_id}).fetchone()
             if row is not None and row["failure_code"] in REFUNDABLE_FAILURES:
                 conn.execute("DELETE FROM private.admissions WHERE run_id = %s AND user_id = %s",
                              (run_id, user_id))
@@ -239,7 +245,7 @@ class RunStore:
                 """
                 SELECT r.id, r.idea_name, r.status, r.created_at,
                        r.description, r.target_customer, r.price_inr, r.category_input,
-                       r.current_step, r.progress, r.failure_code, r.failure_message, r.retry_after_seconds, r.prompt_hashes, p.payload
+                       r.current_step, r.progress, r.failure_code, r.failure_message, r.retry_after_seconds, r.prompt_hashes, r.ai_usage, p.payload
                 FROM private.runs AS r LEFT JOIN private.reports AS p ON p.run_id = r.id
                 WHERE r.id = %s AND r.user_id = %s
                 """,
@@ -254,7 +260,7 @@ class RunStore:
             category=row["category_input"],
         )
         return RunDetail(**RunSummary.model_validate(row).model_dump(),
-                         idea=idea, prompt_hashes=row["prompt_hashes"],
+                         idea=idea, prompt_hashes=row["prompt_hashes"], ai_usage=row["ai_usage"],
                          current_step=row["current_step"], progress=row["progress"],
                          failure_code=row["failure_code"], failure_message=row["failure_message"],
                          retry_after_seconds=row["retry_after_seconds"],

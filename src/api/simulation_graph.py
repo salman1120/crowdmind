@@ -21,7 +21,7 @@ from pydantic import ValidationError
 
 from .demographics import PersonaProfile, sample_profiles
 from .model_providers import MODEL_TIMEOUT_SECONDS, FakeProvider, Messages, Model
-from .model_usage import RunModelUsage
+from .model_usage import RunModelUsage, current_usage
 from .hybrid_search import EVIDENCE_LIMIT, MIN_RELEVANT_SOURCES, source_ref
 from .prompts import prompt_hashes, prompt_text
 from .research import (
@@ -196,18 +196,23 @@ def run_simulation(
     answer_chat: Runnable[Messages, PersonaAnswers] | None = None,
     bias_chat: Runnable[Messages, BiasFlags] | None = None,
     used_prompt_hashes: dict[str, str] | None = None,
+    run_usage: RunModelUsage | None = None,
 ) -> SimulationResult:
     index = research if research is not None else MockResearch()
     profiles = sample_profiles(profile_seed or idea.model_dump_json(), 5)
     price = Decimal(idea.price_inr)
     budget_reasons = [over_budget_reason(price, profile) for profile in profiles] if calibrate else [None] * 5
     retry_available = True
-    usage = RunModelUsage()
+    usage = run_usage if run_usage is not None else RunModelUsage()
     available_hashes = prompt_hashes() if used_prompt_hashes is not None else {}
 
     def call_model(model: Runnable[Messages, Model], messages: Messages) -> Model:
         usage.model_attempts += 1
-        return model.invoke(messages, config={"callbacks": [usage]})
+        token = current_usage.set(usage)
+        try:
+            return model.invoke(messages, config={"callbacks": [usage]})
+        finally:
+            current_usage.reset(token)
 
     @timed_step("model.structured_output")
     def invoke(
@@ -238,6 +243,7 @@ def run_simulation(
                         raise
                 if not can_retry:
                     raise error() from None
+                usage.validation_retry()
                 event(logging.WARNING, "model.structured_output", "retrying", code="INVALID_MODEL_OUTPUT")
                 if step_scope is None:
                     retry_available = False

@@ -1,7 +1,7 @@
 "use client";
 
 import { Activity, ArrowRight, CircleAlert, ClipboardList, Clock3, FlaskConical, History, LogOut, PanelsTopLeft, Play, Sparkles, Trash2 } from "lucide-react";
-import { Report, Stepper, type Simulation, steps } from "./run-view";
+import { Report, Stepper, type AIUsage, type Simulation, steps } from "./run-view";
 import { LastRunDialog, QuotaCard, shortWait, useRunQuota } from "./run-quota";
 import type { Session } from "@supabase/supabase-js";
 import { type FormEvent, useEffect, useRef, useState } from "react";
@@ -27,6 +27,7 @@ type Run = {
   current_step: string | null;
   progress: number;
   result: Simulation | null;
+  ai_usage?: AIUsage | null;
   failure_message: string | null;
   failure_code?: string | null;
   retry_after_seconds?: number | null;
@@ -81,7 +82,7 @@ const apiUrl = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000")
 export default function Home() {
   const [status, setStatus] = useState<ApiStatus>("checking");
 
-  const [result, setResult] = useState<Simulation | null>(null);
+  const [result, setResult] = useState<(Simulation & { ai_usage?: AIUsage | null }) | null>(null);
   const [error, setError] = useState<SimulationError | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [runId, setRunId] = useState<string | null>(null);
@@ -245,7 +246,7 @@ export default function Home() {
           log(run.status === "failed" ? "warn" : "info", "web.simulation", run.status, {
             runId: runId ?? undefined, code: run.status === "failed" ? "RUN_FAILED" : undefined,
           });
-          if (run.result) setResult(run.result);
+          if (run.result) setResult({ ...run.result, ai_usage: run.ai_usage });
           else setError({
             message: run.failure_message ?? (run.status === "succeeded"
               ? "This report is unavailable." : "Simulation failed. Try again."),
@@ -633,7 +634,7 @@ export default function Home() {
               <p>{canRun ? "Run a simulation to see purchase intent, customer objections, and an offer you can test."
                 : "Sign in to run a simulation and review your customer panel’s findings here."}</p>
             </div>}
-            {result && <Report result={result} />}
+            {result && <Report result={result} usage={result.ai_usage} />}
           </section>
         </div>
       </main>

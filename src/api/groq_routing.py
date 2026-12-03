@@ -16,6 +16,7 @@ from langchain_groq import ChatGroq
 
 from .groq_budget import GroqBudget, ModelCapacityError, Reservation
 from .model_providers import GroqProvider, LiveProvider, Messages, Model, StructuredProvider, sampling_temperature
+from .model_usage import current_usage
 from .rate_limit import RateLimitUnavailable
 from .telemetry import event, model_call_context
 
@@ -79,6 +80,9 @@ class MeteredGroqClient:
         response_headers = None
         usage = None
         started = monotonic()
+        collector = current_usage.get()
+        if collector is not None:
+            collector.dispatch(step.name, "groq", self.model)
         try:
             if hasattr(self.client, "with_raw_response"):
                 raw = self.client.with_raw_response.create(**kwargs)
@@ -102,6 +106,9 @@ class MeteredGroqClient:
                     if type(value) is int and value >= 0:
                         numeric[key] = value
                 actual = numeric.get("total_tokens")
+            if collector is not None:
+                collector.tokens(step.name, "groq", self.model, numeric.get("prompt_tokens"),
+                                 numeric.get("completion_tokens"))
             event(logging.INFO, step.name, "model_usage" if numeric else "model_usage_unavailable",
                   started=started, provider="groq", model=self.model,
                   metrics={"reserved_tokens": total, "max_completion_tokens": completion, **numeric})

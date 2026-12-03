@@ -19,6 +19,7 @@ from langchain_groq import ChatGroq
 from pydantic import BaseModel
 
 from .groq_budget import ModelCapacityError
+from .model_usage import current_usage, transport_retry
 from .rate_limit import RateLimitUnavailable
 from .telemetry import event, model_call_context
 
@@ -111,6 +112,9 @@ class GeminiProvider:
             request.add_unredirected_header("X-goog-api-key", self.api_key)
             started = monotonic()
             event(logging.INFO, step, "started", provider="gemini", model=self.model)
+            collector = current_usage.get()
+            if collector is not None:
+                collector.dispatch(step, "gemini", self.model)
             try:
                 with urlopen(request, timeout=MODEL_TIMEOUT_SECONDS) as response:
                     payload = json.load(response)
@@ -127,10 +131,20 @@ class GeminiProvider:
             metadata = payload.get("usageMetadata") if isinstance(payload, dict) else None
             if isinstance(metadata, dict):
                 counts = {key: value for key, value in metadata.items() if type(value) is int and value >= 0}
+                input_tokens = counts.get("promptTokenCount")
+                output_tokens = counts.get("candidatesTokenCount")
+                total_tokens = counts.get("totalTokenCount")
+                if output_tokens is not None:
+                    output_tokens += counts.get("thoughtsTokenCount", 0)
+                elif total_tokens is not None and input_tokens is not None and total_tokens >= input_tokens:
+                    output_tokens = total_tokens - input_tokens
+                if collector is not None:
+                    collector.tokens(step, "gemini", self.model, input_tokens, output_tokens)
                 event(logging.INFO, step, "model_usage", started=started, provider="gemini", model=self.model,
-                      metrics={"prompt_tokens": counts.get("promptTokenCount", 0),
-                               "completion_tokens": counts.get("candidatesTokenCount", 0) + counts.get("thoughtsTokenCount", 0),
-                               "total_tokens": counts.get("totalTokenCount", 0)})
+                      metrics={name: value for name, value in (
+                          ("prompt_tokens", input_tokens), ("completion_tokens", output_tokens),
+                          ("total_tokens", total_tokens),
+                      ) if value is not None})
             try:
                 parts = payload["candidates"][0]["content"]["parts"]
                 text = "".join(part["text"] for part in parts if not part.get("thought"))
@@ -149,6 +163,14 @@ class FakeProvider:
         return FakeListChatModel(responses=[self.output.model_dump_json()]) | PydanticOutputParser(
             pydantic_object=schema,
         )
+
+
+def retry_request(model: Runnable[Messages, Model], messages: Messages, config: RunnableConfig) -> Model:
+    token = transport_retry.set(True)
+    try:
+        return model.invoke(messages, config)
+    finally:
+        transport_retry.reset(token)
 
 
 class LiveProvider:
@@ -177,7 +199,7 @@ class LiveProvider:
             except APIStatusError as exc:
                 if self.wait_for_retry(exc):
                     try:
-                        return primary.invoke(messages, config)
+                        return retry_request(primary, messages, config)
                     except APIStatusError as retried:
                         return fail_over(retried, messages, config)
                 return fail_over(exc, messages, config)
@@ -210,7 +232,7 @@ class LiveProvider:
                     except APIStatusError as exc:
                         if not self.wait_for_retry(exc):
                             raise
-                        return model.invoke(messages, config)
+                        return retry_request(model, messages, config)
                 except APIStatusError as exc:
                     if exc.status_code != 429 and not 500 <= exc.status_code < 600:
                         raise

@@ -26,6 +26,7 @@ from .migrate import migrate
 from .model_providers import (
     DEFAULT_GEMINI_MODEL, GeminiProvider, GeminiRequestError, retry_after_seconds,
 )
+from .model_usage import AIUsage, RunModelUsage
 from .rate_limit import (
     ProviderBudgetExhausted, RateLimitUnavailable, RunQuota, UpstashRateLimiter, UserRateLimited, get_rate_limiter,
 )
@@ -238,6 +239,10 @@ async def complete_run(
     node_started = started
     previous_node: str | None = None
     used_prompt_hashes: dict[str, str] = {}
+    run_usage = RunModelUsage()
+
+    def usage_snapshot() -> AIUsage:
+        return run_usage.snapshot(mock=mode == "mock", duration_ms=round((monotonic() - started) * 1000))
     event(logging.INFO, "simulation", "started")
 
     def on_node(step: str, progress: int) -> None:
@@ -254,7 +259,7 @@ async def complete_run(
             chat = mock_chat(idea, use_budgets=True)
             result = run_simulation(
                 idea, chat, on_node, research=MockResearch(founder_rows), calibrate=True,
-                used_prompt_hashes=used_prompt_hashes,
+                used_prompt_hashes=used_prompt_hashes, run_usage=run_usage,
             )
         else:
             gemini_key = os.environ.get("GEMINI_API_KEY")
@@ -282,11 +287,12 @@ async def complete_run(
                 calibrate=True,
                 answer_chat=provider.structured(PersonaAnswers),
                 bias_chat=provider.structured(BiasFlags, reasoning=True),
-                used_prompt_hashes=used_prompt_hashes,
+                used_prompt_hashes=used_prompt_hashes, run_usage=run_usage,
             )
         if previous_node:
             event(logging.INFO, previous_node, "succeeded", started=node_started)
-        if not store.finish(user_id, run_id, result, prompt_hashes=used_prompt_hashes.copy()):
+        if not store.finish(user_id, run_id, result, prompt_hashes=used_prompt_hashes.copy(),
+                            ai_usage=usage_snapshot()):
             raise RunNoLongerActive()
 
     failure = ("RUN_INTERRUPTED", "The simulation was interrupted. Please try again.")
@@ -299,7 +305,8 @@ async def complete_run(
     except asyncio.CancelledError:
         worker.cancel()
         event(logging.WARNING, previous_node or "simulation", "interrupted", started=started, code=failure[0])
-        await persist_failure(store, user_id, run_id, *failure, prompt_hashes=used_prompt_hashes.copy())
+        await persist_failure(store, user_id, run_id, *failure, prompt_hashes=used_prompt_hashes.copy(),
+                              ai_usage=usage_snapshot())
         raise
     except (TimeoutError, APITimeoutError):
         failure = ("RUN_TIMEOUT", "The simulation took too long. Please try again.")
@@ -344,7 +351,7 @@ async def complete_run(
     event(logging.ERROR, previous_node or "simulation", "failed", started=started, code=failure[0])
     try:
         await persist_failure(store, user_id, run_id, *failure, retry_after_seconds=retry_after,
-                              prompt_hashes=used_prompt_hashes.copy())
+                              prompt_hashes=used_prompt_hashes.copy(), ai_usage=usage_snapshot())
     finally:
         # Cancelling an await does not stop work already dispatched to a thread.
         # Keep the admission slot until that work exits.
@@ -355,10 +362,11 @@ async def complete_run(
 async def persist_failure(
     store: RunStore, user_id: UUID, run_id: UUID, code: str, message: str,
     *, retry_after_seconds: int | None = None, prompt_hashes: dict[str, str] | None = None,
+    ai_usage: AIUsage | None = None,
 ) -> None:
     try:
         await asyncio.to_thread(store.fail, user_id, run_id, code, message, retry_after_seconds,
-                                prompt_hashes=prompt_hashes)
+                                prompt_hashes=prompt_hashes, ai_usage=ai_usage)
     except RunStoreUnavailable:
         event(logging.ERROR, "finalize", "failed", code="STORAGE_UNAVAILABLE", run_id=run_id)
 

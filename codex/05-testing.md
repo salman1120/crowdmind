@@ -149,6 +149,10 @@ On 3 Dec 2026, Crowd Mind correctly classified 17 of 30 historical launches (56.
 
 On 3 Dec 2026, all 131 API tests passed with disposable PostgreSQL. The tests covered category selection, failed calls within the shared four-call budget, warm cache reuse, the fixed mock plan, and both optional adapters with local data or fake HTTP. Ruff, mypy, and the web typecheck and build passed. Component rendering verified Play Store and offline dataset labels. The browser smoke test remains pending after the automated permission review timed out on launching local servers. [Research configuration](../docs/deployment.md#render-api)
 
+## Prompt integrity, input guardrails, and AI usage
+
+On 3 Dec 2026, the API suite passed all 151 tests with disposable PostgreSQL. It checked the prompt manifest and retry hashes, both submission paths and quota behavior, shared evidence redaction, provider usage and retries, and owner-only access. Ruff, mypy, web typecheck, and the production web build passed. Static component rendering verified the live, mock, and legacy card states. Vitest remained blocked by the locked `ws@8.23.1` download.
+
 ## Web tests
 
 The existing browser smoke tests cover the successful keyless simulation, report rendering, and the last-run confirmation and cooldown. Before this change, the web app had no Vitest suite or instrumented coverage baseline.

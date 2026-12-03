@@ -1,4 +1,6 @@
+import json
 import logging
+from io import BytesIO
 from time import monotonic
 from types import SimpleNamespace
 
@@ -6,10 +8,11 @@ import pytest
 from langchain_core.messages import HumanMessage
 from langchain_groq import ChatGroq
 
-from src.api import groq_routing
+from src.api import groq_routing, model_providers
 from src.api.groq_budget import GroqBudget, reset_ms
 from src.api.groq_routing import FAST_MODEL, REASONING_MODEL, GroqRouting
-from src.api.model_providers import FakeProvider
+from src.api.model_providers import GeminiProvider
+from src.api.model_usage import RunModelUsage, current_usage
 from src.api.simulation import SearchPhrase
 
 
@@ -70,7 +73,7 @@ def test_routes_by_phase_caps_completion_and_spends_one_held_retry(use_fake_toke
 
 
 @pytest.mark.parametrize("blocked", [{FAST_MODEL}, {FAST_MODEL, REASONING_MODEL}])
-def test_budget_pressure_routes_before_dispatch_to_other_groq_then_gemini(blocked, use_fake_tokenizer):
+def test_budget_pressure_routes_before_dispatch_to_other_groq_then_gemini(blocked, use_fake_tokenizer, monkeypatch):
     order = []
     dispatched = []
 
@@ -81,16 +84,32 @@ def test_budget_pressure_routes_before_dispatch_to_other_groq_then_gemini(blocke
                 return 60 if model in blocked else 0
             return 0
 
+    payload = json.dumps({
+        "candidates": [{"content": {"parts": [{"text": '{"phrase":"gemini result","city":null}'}]}}],
+        "usageMetadata": {"promptTokenCount": 42, "candidatesTokenCount": 14, "thoughtsTokenCount": 4},
+    }).encode()
+    monkeypatch.setattr(model_providers, "urlopen", lambda *_args, **_kwargs: BytesIO(payload))
     provider = GroqRouting(make_model(FAST_MODEL, dispatched), make_model(REASONING_MODEL, dispatched),
-                           FakeProvider(SearchPhrase(phrase="gemini result", city=None)),
-                           monotonic() + 85, Ledger())
-    with provider.step("category"):
-        result = provider.structured(SearchPhrase).invoke([HumanMessage(content="synthetic")])
+                           GeminiProvider("fake-key"), monotonic() + 85, Ledger())
+    usage = RunModelUsage()
+    token = current_usage.set(usage)
+    try:
+        with provider.step("category"):
+            result = provider.structured(SearchPhrase).invoke([HumanMessage(content="synthetic")])
+    finally:
+        current_usage.reset(token)
+    stats = usage.snapshot(mock=False, duration_ms=123)
+    assert stats.model_calls == stats.calls_with_usage == 1
+    assert stats.steps[0].step == "category"
     assert order == [FAST_MODEL, REASONING_MODEL]
     if REASONING_MODEL in blocked:
         assert result.phrase == "gemini result" and not dispatched
+        assert stats.gemini_used and stats.steps[0].provider == "gemini"
+        assert (stats.input_tokens, stats.output_tokens) == (42, 18)
     else:
         assert result.phrase == "tiffin lunches" and dispatched == [(REASONING_MODEL, 120)]
+        assert not stats.gemini_used and stats.steps[0].model == REASONING_MODEL
+        assert (stats.input_tokens, stats.output_tokens) == (91, 20)
 
 
 @pytest.mark.parametrize(("header", "milliseconds"), [("1m2.5s", 60_000), ("2s50ms", 2050), ("bad", 60_000)])
