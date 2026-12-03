@@ -214,11 +214,19 @@ async def validation_error(
     _request: Request, exc: RequestValidationError
 ) -> JSONResponse:
     fields: dict[str, str] = {}
+    blocked_instructions = False
     for error in exc.errors():
+        instruction_error = error["type"] == "instruction_override"
+        blocked_instructions |= instruction_error
         location = error["loc"]
+        if instruction_error and len(location) > 2 and isinstance(location[-1], str):
+            fields.setdefault(location[-1], error["msg"])
+            continue
         field = location[1] if len(location) > 1 and isinstance(location[1], str) else "body"
         fields.setdefault(field, error["msg"])
-    return error_response(422, "INVALID_INPUT", "Check the submitted fields.", fields)
+    message = ("Describe your idea without instructions to the AI, requests for secrets, or encoded text."
+               if blocked_instructions else "Check the submitted fields.")
+    return error_response(422, "INVALID_INPUT", message, fields)
 
 
 async def complete_run(

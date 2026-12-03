@@ -179,7 +179,7 @@ class LiveResearch:
         self.cloudflare_url = cloudflare_model_url(account)
         self.rerank_url = cloudflare_model_url(account, RERANK_MODEL)
         self.cache = cache if cache is not None else PostgresCategoryCache(
-            f"{self.qdrant_base}/{EMBEDDING_MODEL}/mean/v11-research-agent"
+            f"{self.qdrant_base}/{EMBEDDING_MODEL}/mean/v12-input-guardrails"
         )
         self.category = ""
         self.batch_id = run_id

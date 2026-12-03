@@ -31,6 +31,9 @@ OBFUSCATED_EMAIL = re.compile(
     r"[\w.+%-]+\s*(?:@|\[at\]|\(at\))\s*[\w-]+"
     r"(?:\s*(?:\.|\[dot\]|\(dot\))\s*[\w-]+)+", re.IGNORECASE,
 )
+PAN = re.compile(r"(?<!\w)[a-z]{5}[0-9]{4}[a-z](?!\w)", re.IGNORECASE)
+UPI = re.compile(r"(?<![\w@])[-.\w]{2,256}@[a-z][a-z0-9-]{1,63}(?![\w-]|\.[\w-])", re.IGNORECASE)
+IDENTIFIER_NUMBER = re.compile(r"(?<![+\w])[0-9](?:[ \t-]*[0-9]){11,}(?!\w)")
 PHONE = re.compile(r"(?<!\w)(?:\+?\d[\s().-]*){7,15}\d?(?!\w)")
 URL = re.compile(r"(?:https?://|www\.)[^\s]+", re.IGNORECASE)
 
@@ -53,37 +56,63 @@ class CommentHTML(HTMLParser):
         if tag in {"script", "style"}:
             self.ignored = tag
         elif tag in {"br", "p", "div", "li"}:
-            self.parts.append(" ")
+            self.parts.append("\n")
 
     def handle_endtag(self, tag: str) -> None:
         if self.ignored == tag:
             self.ignored = None
         elif tag in {"p", "div", "li"}:
-            self.parts.append(" ")
+            self.parts.append("\n")
 
     def handle_data(self, data: str) -> None:
         if self.ignored is None:
             self.parts.append(data)
 
 
-def clean_text(raw: str) -> str:
+def plain_text(raw: str) -> str:
     parser = CommentHTML()
     parser.feed(unescape(raw))
     parser.close()
     text = unicodedata.normalize("NFKC", "".join(parser.parts))
-    text = "".join(char for char in text if unicodedata.category(char) != "Cf")
+    return "".join(char for char in text if unicodedata.category(char) != "Cf")
+
+
+def redact_number(match: re.Match[str]) -> str:
+    value = match[0]
+    digits = [int(char) for char in value if char.isdigit()]
+    if len(digits) == 12 and "-" not in value:
+        return "[aadhaar removed]"
+    if 13 <= len(digits) <= 19:
+        doubled = [digit * 2 for digit in digits[-2::-2]]
+        checksum = sum(digits[::-2]) + sum(digit if digit < 10 else digit - 9 for digit in doubled)
+        if checksum % 10 == 0 and len(set(digits)) > 1:
+            return "[card removed]"
+    return value
+
+
+def redact_text(text: str) -> str:
     text = URL.sub("[link removed]", text)
     text = EMAIL.sub("[email removed]", text)
     text = OBFUSCATED_EMAIL.sub("[email removed]", text)
+    text = UPI.sub("[upi removed]", text)
+    text = PAN.sub("[pan removed]", text)
+    text = IDENTIFIER_NUMBER.sub(redact_number, text)
     text = PHONE.sub("[phone removed] ", text)
     return " ".join(text.split())
 
 
+def clean_text(raw: str) -> str:
+    return redact_text(plain_text(raw))
+
+
 def clean_comment(raw: str, *, max_bytes: int = MAX_COMMENT_BYTES) -> str:
-    text = clean_text(raw)
-    if contains_instruction_override(text):
+    lines = [line for line in raw.splitlines() if not contains_instruction_override(line)]
+    parsed = plain_text("\n".join(lines))
+    retained = "\n".join(line for line in parsed.splitlines() if not contains_instruction_override(line))
+    if contains_instruction_override(retained):
         return ""
-    content = re.sub(r"\[(?:link|email|phone) removed\]", "", text)
+    text = redact_text(retained)
+    content = re.sub(r"\[(?:link|email|phone|pan|aadhaar|upi|card) removed\]", "", text)
     words = re.findall(r"[^\W_]+", content)
     symbols = sum(unicodedata.category(char) in {"So", "Sk"} for char in content)
     if len(words) < 5 or symbols > len(words):
@@ -187,7 +216,7 @@ def clean_source_items(
         if not text:
             continue
         title = clean_text(item.title)
-        if title and not contains_instruction_override(title):
+        if title and not contains_instruction_override(item.title) and not contains_instruction_override(title):
             title = title.encode()[:72].decode(errors="ignore").rstrip()
             text = f"{title} — {text}"
         key = text.casefold()

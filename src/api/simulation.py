@@ -5,6 +5,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
+from pydantic_core import PydanticCustomError
+
 from .demographics import PersonaProfile
 from .input_policy import contains_instruction_override
 
@@ -29,7 +31,9 @@ class IdeaInput(BaseModel):
     @classmethod
     def reject_instruction_overrides(cls, value: str | None) -> str | None:
         if value is not None and contains_instruction_override(value):
-            raise ValueError("Describe the product or customer without model instructions")
+            raise PydanticCustomError(
+                "instruction_override", "Remove instructions to the AI, requests for secrets, or encoded text."
+            )
         return value
 
     @field_validator("price_inr")

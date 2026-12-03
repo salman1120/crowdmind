@@ -173,6 +173,8 @@ FastAPI exposes versioned JSON under `/v1`. Live calls require `Authorization: B
 | `GET /v1/runs?limit=20&cursor=...` | Bearer | `200 {"items":[...],"next_cursor":null}`. Items are run summaries, sorted newest first with an opaque keyset cursor. Limit maximum 50. |
 | `DELETE /v1/runs/{id}` | Bearer | `204` for the owner after deletion, `404` for missing or other-owned runs, `401` without a valid token, `422` for an invalid UUID, `409 RUN_IN_PROGRESS` for queued or running runs, and `429 DELETE_RATE_LIMIT` at the per-user limit. |
 
+Both simulation submission routes reject recognizable instructions to the model, fake role markers, requests for hidden prompts or credentials, and long encoded strings before admission. The 422 response identifies the field without echoing its contents. Research adapters and founder CSVs drop instruction-like lines before embedding and redact email, phone, PAN, Aadhaar, UPI IDs, and card numbers that pass Luhn. A new cache namespace prevents older cached excerpts from bypassing the updated filters.
+
 **Create request.** Price is a positive INR decimal string with at most two fractional digits and 12 integer digits. Trim text before length validation. Required text is nonempty and all text fields allow up to 500 Unicode characters. Omit category, send null, or leave it blank for inference. Accept Hinglish text and render the report in English.
 
 ```json

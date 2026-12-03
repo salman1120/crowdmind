@@ -247,7 +247,8 @@ class RunStore:
             ).fetchone()
         if row is None:
             return None
-        idea = IdeaInput(
+        # Historical rows were validated by the admission rules in force at the time.
+        idea = IdeaInput.model_construct(
             name=row["idea_name"], description=row["description"],
             target_customer=row["target_customer"], price_inr=str(row["price_inr"]),
             category=row["category_input"],
