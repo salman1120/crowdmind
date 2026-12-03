@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from .founder_evidence import delete_founder_vectors
 from .model_usage import AIUsage
+from .offer_replay import OfferComparison, SavedOfferEvidence, compare_offers
 from .rate_limit import RUN_LIMIT, RunQuota, UpstashRateLimiter, summarize_quota
 from .simulation import IdeaInput, SimulationResult
 from .telemetry import timed_step
@@ -49,6 +50,9 @@ class RunDetail(RunSummary):
     result: SimulationResult | None = None
     prompt_hashes: dict[str, str] | None = None
     ai_usage: AIUsage | None = None
+    can_test_offer: bool = False
+    rerun_of: UUID | None = None
+    offer_comparison: OfferComparison | None = None
     current_step: str | None = None
     progress: int = 0
     failure_code: str | None = None
@@ -87,10 +91,21 @@ class RunStore:
             return bool(require_row(row)["blocked"])
 
     @timed_step("storage.enqueue")
-    def enqueue(self, user_id: UUID, idea: IdeaInput, limiter: UpstashRateLimiter, *, live: bool = False, has_founder_vectors: bool = False) -> UUID:
+    def enqueue(
+        self, user_id: UUID, idea: IdeaInput, limiter: UpstashRateLimiter, *, live: bool = False,
+        has_founder_vectors: bool = False, rerun_of: UUID | None = None,
+    ) -> UUID:
         run_id = uuid4()
         with self.connection(user_id) as conn:
             conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 37))", (str(user_id),))
+            if rerun_of is not None and conn.execute("""
+                SELECT 1 FROM private.runs AS original
+                JOIN private.offer_replays AS replay ON replay.run_id = original.id
+                WHERE original.id = %s AND original.user_id = %s AND original.status = 'succeeded'
+                  AND replay.captured_at > clock_timestamp() - interval '24 hours'
+                FOR KEY SHARE OF original
+                """, (rerun_of, user_id)).fetchone() is None:
+                raise RunNoLongerActive()
             now_ms = require_row(conn.execute(
                 "SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS ms"
             ).fetchone())["ms"]
@@ -106,10 +121,10 @@ class RunStore:
             conn.execute("""
                 INSERT INTO private.runs
                     (id, user_id, idea_name, description, target_customer, price_inr,
-                     category_input, deadline_at, has_founder_vectors)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, clock_timestamp() + interval '85 seconds', %s)
+                     category_input, deadline_at, has_founder_vectors, rerun_of)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, clock_timestamp() + interval '85 seconds', %s, %s)
                 """, (run_id, user_id, idea.name, idea.description, idea.target_customer,
-                      idea.price_inr, idea.category or None, has_founder_vectors))
+                      idea.price_inr, idea.category or None, has_founder_vectors, rerun_of))
             conn.execute(
                 "INSERT INTO private.admissions (run_id, user_id) VALUES (%s, %s)",
                 (run_id, user_id),
@@ -170,7 +185,7 @@ class RunStore:
     @timed_step("storage.finalize")
     def finish(
         self, user_id: UUID, run_id: UUID, result: SimulationResult, *, prompt_hashes: dict[str, str] | None = None,
-        ai_usage: AIUsage | None = None,
+        ai_usage: AIUsage | None = None, offer_evidence: SavedOfferEvidence | None = None,
     ) -> bool:
         with self.connection(user_id) as conn:
             updated = conn.execute("""
@@ -187,6 +202,12 @@ class RunStore:
                     """,
                     (run_id, Jsonb(result.model_dump(mode="json"))),
                 )
+                if offer_evidence is not None:
+                    conn.execute("""
+                        INSERT INTO private.offer_replays (run_id, captured_at, evidence)
+                        SELECT %s, %s, %s WHERE %s > clock_timestamp() - interval '24 hours'
+                        """, (run_id, offer_evidence.captured_at, Jsonb(offer_evidence.evidence.model_dump(mode="json")),
+                              offer_evidence.captured_at))
         return updated == 1
 
     def fail(
@@ -237,6 +258,16 @@ class RunStore:
             ).fetchall()
         return [RunSummary.model_validate(row) for row in rows]
 
+    def get_offer_evidence(self, user_id: UUID, run_id: UUID) -> SavedOfferEvidence | None:
+        with self.connection(user_id) as conn:
+            row = conn.execute("""
+                SELECT replay.captured_at, replay.evidence FROM private.offer_replays AS replay
+                JOIN private.runs AS original ON original.id = replay.run_id
+                WHERE original.id = %s AND original.user_id = %s AND original.status = 'succeeded'
+                  AND replay.captured_at > clock_timestamp() - interval '24 hours'
+                """, (run_id, user_id)).fetchone()
+        return SavedOfferEvidence.model_validate(row) if row is not None else None
+
     @timed_step("storage.get_run")
     def get(self, user_id: UUID, run_id: UUID) -> RunDetail | None:
         with self.connection(user_id) as conn:
@@ -245,8 +276,13 @@ class RunStore:
                 """
                 SELECT r.id, r.idea_name, r.status, r.created_at,
                        r.description, r.target_customer, r.price_inr, r.category_input,
-                       r.current_step, r.progress, r.failure_code, r.failure_message, r.retry_after_seconds, r.prompt_hashes, r.ai_usage, p.payload
+                       r.current_step, r.progress, r.failure_code, r.failure_message, r.retry_after_seconds,
+                       r.prompt_hashes, r.ai_usage, r.rerun_of, p.payload, original_report.payload AS original_payload,
+                       EXISTS (SELECT 1 FROM private.offer_replays AS replay WHERE replay.run_id = r.id
+                         AND replay.captured_at > clock_timestamp() - interval '24 hours') AS can_test_offer
                 FROM private.runs AS r LEFT JOIN private.reports AS p ON p.run_id = r.id
+                LEFT JOIN private.runs AS original ON original.id = r.rerun_of AND original.user_id = r.user_id
+                LEFT JOIN private.reports AS original_report ON original_report.run_id = original.id
                 WHERE r.id = %s AND r.user_id = %s
                 """,
                 (run_id, user_id),
@@ -259,12 +295,16 @@ class RunStore:
             target_customer=row["target_customer"], price_inr=str(row["price_inr"]),
             category=row["category_input"],
         )
+        result = SimulationResult.model_validate(row["payload"]) if row["payload"] else None
+        original = SimulationResult.model_validate(row["original_payload"]) if result and row["original_payload"] else None
         return RunDetail(**RunSummary.model_validate(row).model_dump(),
                          idea=idea, prompt_hashes=row["prompt_hashes"], ai_usage=row["ai_usage"],
                          current_step=row["current_step"], progress=row["progress"],
                          failure_code=row["failure_code"], failure_message=row["failure_message"],
                          retry_after_seconds=row["retry_after_seconds"],
-                         result=SimulationResult.model_validate(row["payload"]) if row["payload"] else None)
+                         rerun_of=row["rerun_of"], can_test_offer=row["can_test_offer"],
+                         offer_comparison=compare_offers(original, result) if original and result else None,
+                         result=result)
 
 
 def get_store() -> RunStore:

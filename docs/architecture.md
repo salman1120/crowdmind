@@ -170,6 +170,7 @@ FastAPI exposes versioned JSON under `/v1`. Live calls require `Authorization: B
 | Method and path | Auth | Response |
 | --- | --- | --- |
 | `POST /simulate` | Bearer | `202 {"runId":"<uuid>"}` after admission, with `Location: /runs/{id}`. Defaults to `AI_MODE=mock`. |
+| `POST /runs/{id}/test-offer` | Bearer | `202` using one hourly slot. Returns 404 for an inaccessible original and 409 when its saved evidence is unavailable. |
 | `GET /runs?limit=20` | Bearer | `200 {"items":[...]}` with the caller’s run summaries, newest first. Limit 1–50. |
 | `GET /runs/{id}` | Bearer | `200` with the run summary, `idea`, `current_step`, `progress` (0–100), nullable `result`, owner-only `prompt_hashes` and `ai_usage`, `failure_code` and `failure_message`. Returns 404 for a missing or other user’s run. |
 | `GET /health` | Public | `200 {"status":"ok"}` when the API process is alive. |
@@ -422,6 +423,12 @@ Local keyless graph benchmark using Python 3.13.18, 8 warmups, 40 serial samples
 The reaction fan-out adds scheduling overhead to this CPU-light benchmark. It preserves panel order and the original verified citation for every persona. The measured improvement is fewer embedding requests for warm or overlapping searches. No hosted latency improvement is inferred from the mock numbers.
 
 Structured `[CM]` logs report graph-node durations, each debate round, and a per-run model usage summary even when graph execution fails. Model attempts count graph invocations, including local fake calls and invalid-output retries. The usage summary’s call and token fields cover Groq. Per-call provider logs show actual Groq and Gemini dispatches, including retries. Compare `llm_responses_with_usage` with `llm_calls` before interpreting token totals, especially after failed requests. Prompt JSON uses compact UTF-8 serialization. No prompt, quote, or reasoning text is logged.
+
+### Testing the better offer
+
+A completed run stores an owner-only evidence snapshot with its original per-persona pools and bound sources. The snapshot keeps the oldest applicable research timestamp and uses the existing 24-hour freshness window. Cleanup removes aged snapshots, and owner deletion cascades to the snapshot. The API omits the rerun action for reports without fresh evidence.
+
+The offer endpoint applies the server-saved terms and any revised price, admits through the usual hourly quota, and links the child to the original with `rerun_of`. The child reuses the original names, profiles, and evidence without a new source search. The owner gets side-by-side initial and final buy rates plus the final-turn reasons or bias blockers for personas whose final vote changed. If the original is deleted, the child remains readable and its comparison clears.
 
 ### Owner-visible AI usage
 

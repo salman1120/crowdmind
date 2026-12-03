@@ -60,6 +60,12 @@ export type Simulation = {
   } | null;
 };
 
+export type OfferComparison = {
+  original_before: { buy_percent: number };
+  original_after: { buy_percent: number };
+  changes: { name: string; original: Decision; revised: Decision; original_reason: string; revised_reason: string }[];
+};
+
 type UsageCounts = {
   input_tokens: number;
   output_tokens: number;
@@ -227,7 +233,12 @@ function BuyerSegments({ segments }: { segments: Segmentation }) {
   </section>;
 }
 
-export function Report({ result, usage }: { result: Simulation; usage?: AIUsage | null }) {
+export function Report({ result, usage, comparison, onTestOffer }: {
+  result: Simulation;
+  usage?: AIUsage | null;
+  comparison?: OfferComparison | null;
+  onTestOffer?: () => void;
+}) {
   const { low_percent: low, high_percent: high } = result.confidence_range;
   const report = result.report;
   const delta = report ? report.after.buy_percent - report.before.buy_percent : 0;
@@ -261,6 +272,24 @@ export function Report({ result, usage }: { result: Simulation; usage?: AIUsage 
       </div>}
       <p className="disclaimer"><Info size={15} /> This range reflects uncertainty within the simulated panel. Real customers may respond differently.</p>
     </section>
+    {comparison && report && <section className="card offer-comparison" aria-labelledby="offer-comparison-heading">
+      <div className="report-section-heading"><h3 id="offer-comparison-heading">Offer comparison</h3></div>
+      <table>
+        <thead><tr><th scope="col">Buy rate</th><th scope="col">Original</th><th scope="col">Revised</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Before debate</th><td>{comparison.original_before.buy_percent}%</td><td>{report.before.buy_percent}%</td></tr>
+          <tr><th scope="row">After debate</th><td>{comparison.original_after.buy_percent}%</td><td>{report.after.buy_percent}%</td></tr>
+        </tbody>
+      </table>
+      {comparison.changes.length ? <ul className="offer-vote-changes">
+        {comparison.changes.map(({ name, original, revised, original_reason, revised_reason }) =>
+          <li key={name}><strong>{name} · {original} → {revised}</strong>
+            <div><p><small className="muted">Original reason</small>{original_reason}</p>
+              <p><small className="muted">Revised reason</small>{revised_reason}</p></div>
+          </li>
+        )}
+      </ul> : <p className="muted">No personas changed their final vote.</p>}
+    </section>}
     {report?.segmentation && <BuyerSegments segments={report.segmentation} />}
     {report && <div className="insights">
       <section className="card insight">
@@ -275,6 +304,7 @@ export function Report({ result, usage }: { result: Simulation; usage?: AIUsage 
         <div className="insight-title"><Lightbulb size={18} /><h3>Better offer</h3></div>
         {report.better_offer.price_inr !== null && <p className="offer-price">₹{Number(report.better_offer.price_inr).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>}
         <p>{report.better_offer.summary}</p>
+        {onTestOffer && <button type="button" className="button secondary" onClick={onTestOffer}>Test this offer</button>}
       </section>
     </div>}
     <section aria-labelledby="panel-heading">

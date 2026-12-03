@@ -183,6 +183,8 @@ class LiveResearch:
         )
         self.category = ""
         self.batch_id = run_id
+        self.evidence_created_at: datetime | None = None
+        self.founder_created_at: datetime | None = None
         self.comments: dict[str, Comment] = {}
         self.keyword_index = BM25(self.comments)
         self.upsert_attempted = False
@@ -208,10 +210,12 @@ class LiveResearch:
             if not self.founder_points:
                 raise
             self.batch_id = self.run_id
+            self.evidence_created_at = self.founder_created_at
         else:
             self.batch_committed = True
             self.batch_id = batch.id
             public_comments = batch.comments
+            self.evidence_created_at = min(batch.created_at, self.founder_created_at or batch.created_at)
         if not public_comments and not self.founder_points:
             raise InsufficientEvidence()
         self.comments = {
@@ -250,6 +254,7 @@ class LiveResearch:
             if not isinstance(result, dict) or result.get("status") != "completed":
                 raise ResearchUnavailable()
         self.founder_points = points
+        self.founder_created_at = datetime.fromtimestamp(observed_at, UTC)
 
     def refresh(self) -> CategoryBatch:
         observed_at = datetime.now(UTC)

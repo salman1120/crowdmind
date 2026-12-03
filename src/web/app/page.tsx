@@ -1,7 +1,7 @@
 "use client";
 
 import { Activity, ArrowRight, CircleAlert, ClipboardList, Clock3, FlaskConical, History, LogOut, PanelsTopLeft, Play, Sparkles, Trash2 } from "lucide-react";
-import { Report, Stepper, type AIUsage, type Simulation, steps } from "./run-view";
+import { Report, Stepper, type AIUsage, type OfferComparison, type Simulation, steps } from "./run-view";
 import { LastRunDialog, QuotaCard, shortWait, useRunQuota } from "./run-quota";
 import type { Session } from "@supabase/supabase-js";
 import { type FormEvent, useEffect, useRef, useState } from "react";
@@ -13,7 +13,7 @@ import { FounderEvidenceFields, MAX_CSV_BYTES, readCsv } from "./founder-evidenc
 
 type Idea = { name: string; description: string; price_inr: string; target_customer: string; category?: string };
 type FounderUpload = { file: File; text_column: number; date_column: number | null };
-type Submission = { idea: Idea; upload?: FounderUpload };
+type Submission = { idea: Idea; upload?: FounderUpload } | { sourceRunId: string; title: string };
 
 type SimulationError = {
   code?: string;
@@ -28,6 +28,8 @@ type Run = {
   progress: number;
   result: Simulation | null;
   ai_usage?: AIUsage | null;
+  offer_comparison?: OfferComparison | null;
+  can_test_offer?: boolean;
   failure_message: string | null;
   failure_code?: string | null;
   retry_after_seconds?: number | null;
@@ -82,7 +84,7 @@ const apiUrl = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000")
 export default function Home() {
   const [status, setStatus] = useState<ApiStatus>("checking");
 
-  const [result, setResult] = useState<(Simulation & { ai_usage?: AIUsage | null }) | null>(null);
+  const [result, setResult] = useState<(Simulation & Pick<Run, "ai_usage" | "offer_comparison" | "can_test_offer">) | null>(null);
   const [error, setError] = useState<SimulationError | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [runId, setRunId] = useState<string | null>(null);
@@ -246,7 +248,9 @@ export default function Home() {
           log(run.status === "failed" ? "warn" : "info", "web.simulation", run.status, {
             runId: runId ?? undefined, code: run.status === "failed" ? "RUN_FAILED" : undefined,
           });
-          if (run.result) setResult({ ...run.result, ai_usage: run.ai_usage });
+          if (run.result) setResult({
+            ...run.result, ai_usage: run.ai_usage, offer_comparison: run.offer_comparison, can_test_offer: run.can_test_offer,
+          });
           else setError({
             message: run.failure_message ?? (run.status === "succeeded"
               ? "This report is unavailable." : "Simulation failed. Try again."),
@@ -303,7 +307,14 @@ export default function Home() {
     else void startIdea(submission);
   }
 
-  async function startIdea({ idea, upload }: Submission) {
+  function testOffer() {
+    if (!selectedId || !result?.can_test_offer || !canSubmit || loading || signingOut) return;
+    const offer = { sourceRunId: selectedId, title: runTitle };
+    if (allowance.quota?.remaining === 1) setPendingIdea(offer);
+    else void startIdea(offer);
+  }
+
+  async function startIdea(params: Submission) {
     if (submission.current || loading || signingOut || !canRun || !canSubmit) return;
     const controller = new AbortController();
     submission.current = controller;
@@ -312,25 +323,33 @@ export default function Home() {
     setSubmitting(true);
     setViewingSavedRun(false);
     setSelectedId(null);
-    setRunTitle(idea.name);
+    setRunTitle("idea" in params ? params.idea.name : params.title);
     setProgress(null);
     setReconnecting(false);
     setResult(null);
     setError(null);
 
     try {
-      const body = upload ? { idea, evidence: {
-        filename: upload.file.name, content: await readCsv(upload.file),
-        text_column: upload.text_column, date_column: upload.date_column,
-      } } : idea;
+      let path: string;
+      let body: object | undefined;
+      if ("sourceRunId" in params) {
+        path = `/runs/${encodeURIComponent(params.sourceRunId)}/test-offer`;
+      } else {
+        const { idea, upload } = params;
+        path = upload ? "/simulate/with-evidence" : "/simulate";
+        body = upload ? { idea, evidence: {
+          filename: upload.file.name, content: await readCsv(upload.file),
+          text_column: upload.text_column, date_column: upload.date_column,
+        } } : idea;
+      }
       if (controller.signal.aborted) return;
-      const response = await fetch(`${apiUrl}/simulate${upload ? "/with-evidence" : ""}`, {
+      const response = await fetch(`${apiUrl}${path}`, {
         method: "POST",
         headers: {
-          "Content-Type": "application/json",
+          ...(body ? { "Content-Type": "application/json" } : {}),
           ...(session ? { Authorization: `Bearer ${session.access_token}` } : {}),
         },
-        body: JSON.stringify(body),
+        body: body ? JSON.stringify(body) : undefined,
         signal: requestSignal(15000, controller.signal),
       });
       if (controller.signal.aborted) return;
@@ -634,7 +653,8 @@ export default function Home() {
               <p>{canRun ? "Run a simulation to see purchase intent, customer objections, and an offer you can test."
                 : "Sign in to run a simulation and review your customer panel’s findings here."}</p>
             </div>}
-            {result && <Report result={result} usage={result.ai_usage} />}
+            {result && <Report result={result} usage={result.ai_usage} comparison={result.offer_comparison}
+              onTestOffer={result.can_test_offer && canSubmit && selectedId && !loading && !signingOut ? testOffer : undefined} />}
           </section>
         </div>
       </main>

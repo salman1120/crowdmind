@@ -10,8 +10,9 @@ import uvicorn
 from src.api.auth import require_user
 from src.api.main import app
 from src.api.model_usage import AIUsage
+from src.api.offer_replay import SavedOfferEvidence, compare_offers
 from src.api.rate_limit import RunQuota, UpstashRateLimiter, UserRateLimited, get_rate_limiter, summarize_quota
-from src.api.runs import REFUNDABLE_FAILURES, RunDetail, RunInProgress, RunStore, RunSummary, get_store
+from src.api.runs import REFUNDABLE_FAILURES, RunDetail, RunInProgress, RunNoLongerActive, RunStore, RunSummary, get_store
 from src.api.simulation import IdeaInput, SimulationResult
 
 LOCAL_USER = UUID("00000000-0000-4000-8000-000000000001")
@@ -21,22 +22,28 @@ class MemoryRunStore(RunStore):
     def __init__(self) -> None:
         self.rows: dict[UUID, dict[UUID, RunDetail]] = {}
         self.admissions: dict[UUID, dict[UUID, datetime]] = {}
+        self.offer_evidence: dict[UUID, SavedOfferEvidence] = {}
         self.lock = Lock()
 
     def is_disposable(self, user_id: UUID, email: str) -> bool:
         return False
 
-    def enqueue(self, user_id: UUID, idea: IdeaInput, limiter: UpstashRateLimiter, *, live: bool = False) -> UUID:
+    def enqueue(
+        self, user_id: UUID, idea: IdeaInput, limiter: UpstashRateLimiter, *, live: bool = False,
+        has_founder_vectors: bool = False, rerun_of: UUID | None = None,
+    ) -> UUID:
         with self.lock:
             rows = self.rows.setdefault(user_id, {})
             now = datetime.now(UTC)
+            if rerun_of is not None and (rerun_of not in rows or self.fresh_offer(rerun_of) is None):
+                raise RunNoLongerActive()
             cutoff = now - timedelta(hours=1)
             admissions = {run_id: date for run_id, date in self.admissions.get(user_id, {}).items() if date > cutoff}
             limiter.check(user_id, int(now.timestamp() * 1000), [
                 (run_id, int(date.timestamp() * 1000)) for run_id, date in admissions.items()
             ])
             run = RunDetail(
-                id=uuid4(), idea_name=idea.name, status="queued", created_at=now, idea=idea,
+                id=uuid4(), idea_name=idea.name, status="queued", created_at=now, idea=idea, rerun_of=rerun_of,
             )
             if live:
                 limiter.reserve_live_run(run.id, int(now.timestamp() * 1000))
@@ -58,10 +65,10 @@ class MemoryRunStore(RunStore):
 
     def finish(
         self, user_id: UUID, run_id: UUID, result: SimulationResult, *, prompt_hashes: dict[str, str] | None = None,
-        ai_usage: AIUsage | None = None,
+        ai_usage: AIUsage | None = None, offer_evidence: SavedOfferEvidence | None = None,
     ) -> bool:
         return self.update(user_id, run_id, status="succeeded", current_step="done", progress=100, result=result,
-                           prompt_hashes=prompt_hashes, ai_usage=ai_usage)
+                           prompt_hashes=prompt_hashes, ai_usage=ai_usage, offer_evidence=offer_evidence)
 
     def fail(
         self, user_id: UUID, run_id: UUID, code: str, message: str, retry_after_seconds: int | None = None,
@@ -75,6 +82,9 @@ class MemoryRunStore(RunStore):
             run = self.rows.get(user_id, {}).get(run_id)
             if run is None or run.status not in {"queued", "running"}:
                 return False
+            evidence = updates.pop("offer_evidence", None)
+            if isinstance(evidence, SavedOfferEvidence):
+                self.offer_evidence[run_id] = evidence
             self.rows[user_id][run_id] = run.model_copy(update=updates)
             if updates.get("failure_code") in REFUNDABLE_FAILURES:
                 self.admissions[user_id].pop(run_id, None)
@@ -89,15 +99,37 @@ class MemoryRunStore(RunStore):
             if run.status in {"queued", "running"}:
                 raise RunInProgress()
             del rows[run_id]
+            self.offer_evidence.pop(run_id, None)
+            for key, other in rows.items():
+                if other.rerun_of == run_id:
+                    rows[key] = other.model_copy(update={"rerun_of": None})
             return True
 
     def list_runs(self, user_id: UUID, limit: int) -> list[RunSummary]:
         with self.lock:
             return list(reversed(self.rows.get(user_id, {}).values()))[:limit]
 
+    def fresh_offer(self, run_id: UUID) -> SavedOfferEvidence | None:
+        saved = self.offer_evidence.get(run_id)
+        if saved is not None and saved.captured_at > datetime.now(UTC) - timedelta(hours=24):
+            return saved
+        self.offer_evidence.pop(run_id, None)
+        return None
+
+    def get_offer_evidence(self, user_id: UUID, run_id: UUID) -> SavedOfferEvidence | None:
+        with self.lock:
+            return self.fresh_offer(run_id) if run_id in self.rows.get(user_id, {}) else None
+
     def get(self, user_id: UUID, run_id: UUID) -> RunDetail | None:
         with self.lock:
-            return self.rows.get(user_id, {}).get(run_id)
+            rows = self.rows.get(user_id, {})
+            row = rows.get(run_id)
+            if row is None:
+                return None
+            parent = rows.get(row.rerun_of) if row.rerun_of is not None else None
+            comparison = compare_offers(parent.result, row.result) if parent and parent.result and row.result else None
+            return row.model_copy(update={"can_test_offer": self.fresh_offer(run_id) is not None,
+                                          "offer_comparison": comparison})
 
 
 class LocalRateLimiter(UpstashRateLimiter):

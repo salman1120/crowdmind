@@ -177,3 +177,31 @@ it("shows group rates and counts while omitting empty groups", () => {
   expect(screen.getByText("2 of 3")).toBeTruthy();
   expect(screen.queryByText("Empty")).toBeNull();
 });
+
+it("shows judged results, attributed objections and changes for a revised offer", () => {
+  const score = { score: 4, note: "Most reasons cite a concrete concern." };
+  const result = {
+    buyPercent: 80, confidence_range: { low_percent: 20, high_percent: 90 },
+    customers: [{ name: "Asha", decision: "BUY" as const, reason: "The revised price fits." }],
+    report: {
+      before: { buy_percent: 60 }, after: { buy_percent: 80 },
+      objections: [{ label: "High price", count: 1, persona_ids: [1] }], debate: [],
+      better_offer: { summary: "Keep the trial.", price_inr: null },
+      quality_check: { reason_support: score, objection_alignment: score, offer_fit: score,
+        unsupported_persona_ids: [1] },
+    },
+  };
+  const comparison = {
+    original_before: { buy_percent: 40 }, original_after: { buy_percent: 40 },
+    changes: [{ name: "Asha", original: "NO" as const, revised: "BUY" as const,
+      original_reason: "The original price was high.", revised_reason: "The revised price fits." }],
+  };
+  const { rerender } = render(<Report result={result} comparison={comparison} />);
+  expect(screen.getByRole("heading", { name: "Offer comparison" })).toBeTruthy();
+  expect(screen.getByText("The original price was high.")).toBeTruthy();
+  expect(screen.getByText(/Unsupported reasons flagged for Asha/)).toBeTruthy();
+  expect(screen.getAllByText("4/5")).toHaveLength(3);
+  expect(screen.queryByRole("button", { name: "Test this offer" })).toBeNull();
+  rerender(<Report result={result} comparison={comparison} onTestOffer={() => undefined} />);
+  expect(screen.getByRole("button", { name: "Test this offer" })).toBeTruthy();
+});

@@ -3,6 +3,7 @@ import logging
 import os
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager, suppress
+from datetime import UTC, datetime
 from math import ceil
 from pathlib import Path
 from time import monotonic
@@ -27,6 +28,7 @@ from .model_providers import (
     DEFAULT_GEMINI_MODEL, GeminiProvider, GeminiRequestError, retry_after_seconds,
 )
 from .model_usage import AIUsage, RunModelUsage
+from .offer_replay import OfferEvidence, OfferPersona, OfferReplay, SavedOfferEvidence, revised_idea
 from .rate_limit import (
     ProviderBudgetExhausted, RateLimitUnavailable, RunQuota, UpstashRateLimiter, UserRateLimited, get_rate_limiter,
 )
@@ -232,7 +234,7 @@ async def validation_error(
 
 async def complete_run(
     store: RunStore, user_id: UUID, run_id: UUID, idea: IdeaInput, mode: str,
-    founder_rows: list[Comment] | None = None,
+    founder_rows: list[Comment] | None = None, offer_replay: OfferReplay | None = None,
 ) -> None:
     started = monotonic()
     deadline = started + SIMULATION_TIMEOUT_SECONDS
@@ -240,6 +242,12 @@ async def complete_run(
     previous_node: str | None = None
     used_prompt_hashes: dict[str, str] = {}
     run_usage = RunModelUsage()
+    offer_evidence: OfferEvidence | None = None
+    captured_at = offer_replay.captured_at if offer_replay is not None else datetime.now(UTC)
+
+    def save_offer_evidence(evidence: OfferEvidence) -> None:
+        nonlocal offer_evidence
+        offer_evidence = evidence
 
     def usage_snapshot() -> AIUsage:
         return run_usage.snapshot(mock=mode == "mock", duration_ms=round((monotonic() - started) * 1000))
@@ -255,11 +263,15 @@ async def complete_run(
             raise RunNoLongerActive()
 
     def execute() -> None:
+        nonlocal captured_at
         if mode == "mock":
-            chat = mock_chat(idea, use_budgets=True)
+            profiles = [persona.profile for persona in offer_replay.personas] if offer_replay is not None else None
+            chat = (mock_chat(idea, use_budgets=True, profiles=profiles) if profiles is not None
+                    else mock_chat(idea, use_budgets=True))
             result = run_simulation(
                 idea, chat, on_node, research=MockResearch(founder_rows), calibrate=True,
                 used_prompt_hashes=used_prompt_hashes, run_usage=run_usage,
+                offer_replay=offer_replay, save_offer_evidence=save_offer_evidence,
             )
         else:
             gemini_key = os.environ.get("GEMINI_API_KEY")
@@ -292,11 +304,15 @@ async def complete_run(
                 optional_deadline=deadline,
                 quality_chat=provider.optional(QualityCheck, REASONING_MODEL),
                 used_prompt_hashes=used_prompt_hashes, run_usage=run_usage,
+                offer_replay=offer_replay, save_offer_evidence=save_offer_evidence,
             )
+            if offer_replay is None:
+                captured_at = getattr(research, "evidence_created_at", None) or captured_at
         if previous_node:
             event(logging.INFO, previous_node, "succeeded", started=node_started)
+        saved = SavedOfferEvidence(captured_at=captured_at, evidence=offer_evidence) if offer_evidence is not None else None
         if not store.finish(user_id, run_id, result, prompt_hashes=used_prompt_hashes.copy(),
-                            ai_usage=usage_snapshot()):
+                            ai_usage=usage_snapshot(), offer_evidence=saved):
             raise RunNoLongerActive()
 
     failure = ("RUN_INTERRUPTED", "The simulation was interrupted. Please try again.")
@@ -404,9 +420,36 @@ async def simulate_with_evidence(
     return await admit_simulation(idea, request, response, user_id, store, limiter, founder_rows=rows)
 
 
+@app.post("/runs/{run_id}/test-offer", response_model=AcceptedRun, status_code=202)
+async def test_offer(
+    run_id: UUID, request: Request, response: Response,
+    user_id: Annotated[UUID, Depends(require_user)],
+    store: Annotated[RunStore, Depends(get_store)],
+    limiter: Annotated[UpstashRateLimiter, Depends(get_rate_limiter)],
+) -> AcceptedRun | JSONResponse:
+    original = await run_in_threadpool(store.get, user_id, run_id)
+    if original is None:
+        return error_response(404, "RUN_NOT_FOUND", "Run not found.")
+    result = original.result
+    saved = await run_in_threadpool(store.get_offer_evidence, user_id, run_id) if original.can_test_offer else None
+    if result is None or result.report is None or saved is None:
+        return error_response(409, "OFFER_UNAVAILABLE", "The original evidence is no longer available for this offer.")
+    personas = [OfferPersona(name=customer.name, profile=customer.profile)
+                for customer in result.customers if customer.profile is not None]
+    if len(personas) != 5:
+        return error_response(409, "OFFER_UNAVAILABLE", "The original panel is unavailable.")
+    try:
+        idea = revised_idea(original.idea, result)
+    except ValueError:
+        return error_response(409, "OFFER_UNAVAILABLE", "The suggested offer cannot be tested.")
+    replay = OfferReplay(parent_id=run_id, personas=personas, captured_at=saved.captured_at, evidence=saved.evidence)
+    return await admit_simulation(idea, request, response, user_id, store, limiter, offer_replay=replay)
+
+
 async def admit_simulation(
     idea: IdeaInput, request: Request, response: Response, user_id: UUID,
     store: RunStore, limiter: UpstashRateLimiter, *, founder_rows: list[Comment] | None = None,
+    offer_replay: OfferReplay | None = None,
 ) -> AcceptedRun | JSONResponse:
     mode = os.environ.get("AI_MODE", "mock")
     if mode not in {"mock", "live"}:
@@ -420,10 +463,16 @@ async def admit_simulation(
     await slots.acquire()
     started = monotonic()
     try:
-        if founder_rows and mode == "live":
+        if offer_replay is not None:
+            run_id = await run_in_threadpool(store.enqueue, user_id, idea, limiter, live=mode == "live",
+                                             rerun_of=offer_replay.parent_id)
+        elif founder_rows and mode == "live":
             run_id = await run_in_threadpool(store.enqueue, user_id, idea, limiter, live=True, has_founder_vectors=True)
         else:
             run_id = await run_in_threadpool(store.enqueue, user_id, idea, limiter, live=mode == "live")
+    except RunNoLongerActive:
+        slots.release()
+        return error_response(409, "OFFER_UNAVAILABLE", "The original evidence is no longer available for this offer.")
     except ProviderBudgetExhausted as exc:
         slots.release()
         return error_response(503, "PROVIDER_QUOTA", "Live simulation is at its shared limit. Try again later.",
@@ -448,7 +497,7 @@ async def admit_simulation(
     event(logging.INFO, "simulation.admission", "accepted", started=started, run_id=run_id)
     token = run_context.set(run_id)
     try:
-        task = asyncio.create_task(complete_run(store, user_id, run_id, idea, mode, founder_rows))
+        task = asyncio.create_task(complete_run(store, user_id, run_id, idea, mode, founder_rows, offer_replay))
     finally:
         run_context.reset(token)
     tasks.add(task)

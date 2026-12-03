@@ -181,6 +181,7 @@ def test_live_provider_flow_caps_youtube_and_filters_qdrant(
         try:
             assert warm.index("tiffin") == comments
             assert warm.agent.remaining == 4
+            assert warm.evidence_created_at == research.evidence_created_at == cache.batches["tiffin"].created_at
             assert [hit.similarity for hit in warm.retrieve(["tiffin price"])[0]] == [0.9, 0.8, 0.7]
             assert len(videos) == 4
             assert batch_sizes == [20, 20, 20, 20, 20, 2]

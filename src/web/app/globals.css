@@ -268,3 +268,11 @@ textarea { resize: vertical; }
 .buyer-segments caption { font-weight: 650; text-align: left; }
 .buyer-segments th, .buyer-segments td { padding: .45rem .3rem; border-bottom: 1px solid var(--line); text-align: left; }
 .buyer-segments small { display: block; }
+
+.offer .button { width: fit-content; }
+.offer-comparison table { width: 100%; border-collapse: collapse; font-size: .875rem; }
+.offer-comparison th, .offer-comparison td { padding: .5rem; border-bottom: 1px solid var(--line); text-align: left; }
+.offer-comparison > p, .offer-vote-changes { margin-top: var(--s3); }
+.offer-vote-changes { display: grid; gap: var(--s3); padding: 0; list-style: none; }
+.offer-vote-changes li > div { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }
+.offer-vote-changes small { display: block; }

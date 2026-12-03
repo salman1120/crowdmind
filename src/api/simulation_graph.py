@@ -25,6 +25,7 @@ from .model_providers import MODEL_TIMEOUT_SECONDS, FakeProvider, GeminiRequestE
 from .model_usage import RunModelUsage, current_usage
 from .hybrid_search import EVIDENCE_LIMIT, MIN_RELEVANT_SOURCES, source_ref
 from .objections import group_objections, summarize_groups
+from .offer_replay import OfferEvidence, OfferReplay
 from .prompts import prompt_hashes, prompt_text
 from .rate_limit import RateLimitUnavailable
 from .research import (
@@ -108,8 +109,11 @@ def fake_chat(output: Model, schema: type[Model]) -> Runnable[Messages, Model]:
     return FakeProvider(output).structured(schema)
 
 
-def mock_chat(idea: IdeaInput, *, use_budgets: bool = False) -> Runnable[Messages, PersonaPanel]:
-    profiles = sample_profiles(idea.model_dump_json(), 5) if use_budgets else None
+def mock_chat(
+    idea: IdeaInput, *, use_budgets: bool = False, profiles: list[PersonaProfile] | None = None,
+) -> Runnable[Messages, PersonaPanel]:
+    if profiles is None and use_budgets:
+        profiles = sample_profiles(idea.model_dump_json(), 5)
     return fake_chat(mock_panel(Decimal(idea.price_inr), profiles), PersonaPanel)
 
 
@@ -209,9 +213,12 @@ def run_simulation(
     objection_names: Runnable[Messages, ObjectionNames] | None = None,
     optional_deadline: float | None = None,
     quality_chat: Runnable[Messages, QualityCheck] | None = None,
+    offer_replay: OfferReplay | None = None,
+    save_offer_evidence: Callable[[OfferEvidence], None] | None = None,
 ) -> SimulationResult:
     index = research if research is not None else MockResearch()
-    profiles = sample_profiles(profile_seed or idea.model_dump_json(), 5)
+    profiles = ([persona.profile for persona in offer_replay.personas] if offer_replay is not None
+                else sample_profiles(profile_seed or idea.model_dump_json(), 5))
     price = Decimal(idea.price_inr)
     budget_reasons = [over_budget_reason(price, profile) for profile in profiles] if calibrate else [None] * 5
     retry_available = True
@@ -307,6 +314,10 @@ def run_simulation(
     @timed_step("graph.research", level=logging.INFO)
     def find_evidence(state: SimulationState) -> dict[str, object]:
         progress("research", 0)
+        if offer_replay is not None:
+            snapshot = offer_replay.evidence
+            return {"category": snapshot.summary.search_phrase, "evidence": snapshot.evidence,
+                    "persona_evidence": snapshot.pools, "summary": snapshot.summary}
         input_idea = state["idea"]
         city = None
         if category_chat is None:
@@ -387,8 +398,16 @@ def run_simulation(
                 for p in profiles
             ]
 
+        if offer_replay is not None:
+            payload["persona_names"] = [persona.name for persona in offer_replay.personas]
+
         def generate(messages: Messages) -> PersonaPanel:
             panel = PersonaPanel.model_validate(call_model(chat, messages))
+            if offer_replay is not None:
+                panel = PersonaPanel(customers=[
+                    draft.model_copy(update={"name": persona.name})
+                    for draft, persona in zip(panel.customers, offer_replay.personas, strict=True)
+                ])
             if pools:
                 return validate_persona_evidence(panel, pools)
             return validate_reason_evidence(panel, evidence) if grounded else panel
@@ -396,6 +415,8 @@ def run_simulation(
         system: tuple[str, ...] = ("PERSONAS_BY_LENS_V1" if pools else "PERSONAS_V1",)
         if calibrate and grounded:
             system += ("AFFORDABILITY_V1",)
+        if offer_replay is not None:
+            system += ("OFFER_REPLAY_PERSONAS_V1",)
         panel = invoke(
             "personas_sample" if calibrate else "personas",
             generate,
@@ -453,11 +474,11 @@ def run_simulation(
         # already verified evidence, with no concurrent access to the research client.
         fallback = iter(index.retrieve([
             reason_query(customer.reason) or state["category"] for customer in unanchored
-        ]) if unanchored else [])
+        ]) if unanchored and offer_replay is None else [])
         inputs: list[ReactionInput] = []
         for position, customer in enumerate(panel.customers):
             if customer.evidence_ref is None:
-                pool = next(fallback, [])
+                pool = [offer_replay.evidence.citations[position]] if offer_replay is not None else next(fallback, [])
                 if not pool:
                     raise InsufficientEvidence()
                 source = pool[0]
@@ -469,6 +490,11 @@ def run_simulation(
                     raise InvalidCitationOutput()
                 source = matched_source
             inputs.append({"position": position, "customer": customer, "source": source})
+        if save_offer_evidence is not None:
+            save_offer_evidence(OfferEvidence(
+                summary=state["summary"], evidence=state["evidence"], pools=state.get("persona_evidence", []),
+                citations=[item["source"] for item in inputs],
+            ))
         return {"reaction_inputs": inputs, "reaction_started": started}
 
     def fan_out(state: SimulationState) -> list[Send]:

@@ -58,6 +58,10 @@ def test_retention_batches_and_skips_overlapping_cycle(
                 INSERT INTO private.reports (run_id, payload, created_at)
                 VALUES (%s, %s, now() - %s * interval '31 days')
                 """, (run_id, Jsonb(report), age))
+            conn.execute("""
+                INSERT INTO private.offer_replays (run_id, captured_at, evidence)
+                VALUES (%s, now() - %s * interval '25 hours', '{}')
+                """, (run_id, age))
 
     requests: list[object] = []
     started, release = Event(), Event()
@@ -95,6 +99,9 @@ def test_retention_batches_and_skips_overlapping_cycle(
         ).fetchall() == [(ids[-1],)]
         assert conn.execute(
             "SELECT run_id FROM private.admissions WHERE run_id = ANY(%s)", (ids,),
+        ).fetchall() == [(ids[-1],)]
+        assert conn.execute(
+            "SELECT run_id FROM private.offer_replays WHERE run_id = ANY(%s)", (ids,),
         ).fetchall() == [(ids[-1],)]
         rows = dict(conn.execute(
             "SELECT run_id, payload FROM private.reports WHERE run_id = ANY(%s)", (ids,),

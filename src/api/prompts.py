@@ -106,6 +106,12 @@ QUALITY_JUDGE_V1 = (
 )
 
 
+OFFER_REPLAY_PERSONAS_V1 = (
+    " For this follow-up offer, keep the supplied persona names exactly in their original order. "
+    "Keep each persona's profile and evidence lens fixed, then reassess the new offer."
+)
+
+
 def prompt_text(name: str) -> str:
     text = globals()[name]
     assert isinstance(text, str)

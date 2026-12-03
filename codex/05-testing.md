@@ -153,6 +153,10 @@ On 3 Dec 2026, all 131 API tests passed with disposable PostgreSQL. The tests co
 
 On 3 Dec 2026, the API suite passed all 151 tests with disposable PostgreSQL. It checked the prompt manifest and retry hashes, both submission paths and quota behavior, shared evidence redaction, provider usage and retries, and owner-only access. Ruff, mypy, web typecheck, and the production web build passed. Static component rendering verified the live, mock, and legacy card states. Vitest remained blocked by the locked `ws@8.23.1` download.
 
+## Report segmentation, clustering, quality, and offer reruns
+
+On 3 Dec 2026, all 158 API tests passed with disposable PostgreSQL. Fake-provider tests covered final-vote segmentation, semantic grouping and the exact-label fallback, the optional judge, and a quota-consuming offer rerun. The rerun checks compared profiles and evidence, denied a second owner, and checked expiry and deletion. Web typecheck and build passed. Static report rendering checked the new sections. Vitest installation remained blocked on the locked `ws@8.23.1` download.
+
 ## Web tests
 
 The existing browser smoke tests cover the successful keyless simulation, report rendering, and the last-run confirmation and cooldown. Before this change, the web app had no Vitest suite or instrumented coverage baseline.

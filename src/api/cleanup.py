@@ -24,6 +24,14 @@ WITH batch AS (
 DELETE FROM private.youtube_category_cache AS cache USING batch WHERE cache.cache_key = batch.cache_key
 """
 
+REPLAYS_DELETE = """
+WITH batch AS (
+    SELECT run_id FROM private.offer_replays WHERE captured_at <= %s
+    ORDER BY captured_at LIMIT %s FOR UPDATE SKIP LOCKED
+)
+DELETE FROM private.offer_replays AS replay USING batch WHERE replay.run_id = batch.run_id
+"""
+
 ADMISSIONS_DELETE = """
 WITH batch AS (
     SELECT run_id FROM private.admissions WHERE admitted_at < %s
@@ -98,6 +106,7 @@ def cleanup_once() -> None:
         metrics: dict[str, int] = {}
         for name, statement, before in (
             ("cache_rows_deleted", CACHE_DELETE, cutoff),
+            ("offer_replays_deleted", REPLAYS_DELETE, cutoff),
             ("admissions_deleted", ADMISSIONS_DELETE, now - timedelta(hours=1)),
             ("reports_redacted", REPORT_REDACT, now - timedelta(days=30)),
         ):
