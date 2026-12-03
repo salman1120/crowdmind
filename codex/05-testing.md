@@ -185,6 +185,12 @@ The live-mode Learners integration regression used the real Groq SDK with an int
 
 All 191 API tests passed using disposable PostgreSQL and Redis 7.4.7. The Redis tests ran the production Lua script through a local REST adapter and covered concurrent claims across two clients, actual lease expiry without renewal, heartbeat renewal, fallback recovery, cancellation ordering, and `/status` reflecting another instance’s reservations. Ruff and mypy passed. CI runs these checks against its disposable Redis service. Hosted Upstash remains unverified.
 
+## Response cache and semantic research
+
+On 2026-12-03, the configured Cloudflare embedding model `@cf/baai/bge-small-en-v1.5` scored 10 synthetic pairs labeled reusable and 12 labeled unsuitable, including related but distinct product categories. At cosine above 0.92, 7 reusable pairs and 0 unsuitable pairs matched. At 0.85, 10 reusable pairs and 3 unsuitable pairs matched. At 0.94, 5 reusable pairs and 0 unsuitable pairs matched. The highest unsuitable-pair score was 0.8723. These figures describe the calibration set. Reproduce it with `python -m scripts.evaluate_category_cache`.
+
+All 194 API tests passed with disposable PostgreSQL and Redis. The cache cases covered owner isolation, exact matches at an exhausted allowance, expiry, founder attachment differences, the source-batch scope, and fresh voting after semantic reuse. Chromium, Edge, Firefox, and WebKit verified the quota and report flows with the keyless mock. Edge also checked a cache hit while the allowance was exhausted.
+
 ## Web tests
 
 The existing browser smoke tests cover the successful keyless simulation, report rendering, and the last-run confirmation and cooldown. Before this change, the web app had no Vitest suite or instrumented coverage baseline.

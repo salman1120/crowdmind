@@ -155,6 +155,18 @@ def test_only_owner_can_read_or_delete_run(
         person["profile"]["budget_inr"] >= 1799 for person in finished["result"]["customers"]
     )
     assert len(finished["result"]["report"]["debate"]) == 2
+    cache = client.post("/simulate?cache_only=true", json={**IDEA, "price_inr": "1799"}, headers=owner)
+    assert cache.status_code == 200 and cache.headers["Cache-Control"] == "private, no-store"
+    assert cache.json()["cachedRun"]["result"] == finished["result"]
+    assert client.post("/simulate?cache_only=true", json=IDEA, headers=other).status_code == 404
+    for field, value in (("target_customer", "Students"), ("description", "Weekend lunches"),
+                         ("price_inr", "1800"), ("category", "premium subscriptions")):
+        assert client.post("/simulate?cache_only=true", json={**IDEA, field: value}, headers=owner).status_code == 404
+    if store_backend == "postgres":
+        with psycopg.connect(dsn) as conn:
+            conn.execute("UPDATE private.runs SET finished_at = clock_timestamp() - interval '24 hours' WHERE id = %s",
+                         (run_id,))
+        assert client.post("/simulate?cache_only=true", json=IDEA, headers=owner).status_code == 404
     assert client.get("/runs/quota", headers=owner).json()["remaining"] == 2
     assert client.get("/runs/quota", headers=other).json() == {
         "limit": 3, "remaining": 3, "next_slot_in_seconds": None,

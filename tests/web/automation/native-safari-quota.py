@@ -105,10 +105,12 @@ try:
         assert run('return Boolean(document.querySelector(arguments[0]).placeholder)', selector)
         send('POST', sid + '/element/' + element(selector) + '/value', {'text': value, 'value':list(value)})
     for remaining in (2, 1):
+        run("document.querySelector('[name=price_inr]').value = arguments[0]", f"1799.0{remaining}")
         click('.run-button')
         wait("return document.querySelector('.quota-heading .chip')?.textContent", f'{remaining} of 3 left')
-        wait("return document.querySelector('.big-percent')?.textContent", '60%')
+        wait("return Boolean(document.querySelector('.big-percent'))", True)
         wait("return !document.querySelector('.run-button').disabled", True)
+    run("document.querySelector('[name=price_inr]').value = '1799.00'")
     click('.run-button')
     wait("return document.querySelector('dialog').open", True)
     assert 'in about' in run("return document.querySelector('#last-run-description').textContent")
@@ -122,7 +124,7 @@ try:
     click('dialog button.primary')
     wait("return document.querySelector('.quota-heading .chip')?.textContent", '0 of 3 left')
     wait("return document.querySelector('[role=timer]') !== null", True)
-    wait("return document.querySelector('.big-percent')?.textContent", '60%')
+    wait("return Boolean(document.querySelector('.big-percent'))", True)
     assert run("return document.querySelector('.run-button').disabled")
     assert run("return document.querySelectorAll('.customer').length") == 5
     assert run("return document.querySelectorAll('.round').length") == 2

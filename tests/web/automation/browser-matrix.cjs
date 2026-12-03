@@ -55,9 +55,7 @@ for (const [index, name] of names.entries()) {
     }
     if (index < 3) {
       await page.getByRole("button",{name:"Run simulation"}).click();
-      if (index === 2) {
-        await page.getByRole("dialog").getByRole("button",{name:"Run simulation"}).click();
-      }
+      if (index > 0) await page.getByText("Report from cache").waitFor();
     } else {
       await page.getByRole("button",{name:/Lunchbox Club.*Complete/}).first().click();
     }
@@ -66,7 +64,7 @@ for (const [index, name] of names.entries()) {
     assert.equal(await page.locator(".round").count(),2);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),375);
     assert.equal(await page.locator(".step-icon svg").count(),5);
-    hashes.push(await page.locator(".report").innerText());
+    hashes.push((await page.locator(".report").textContent()).replace("Report from cache","").replace(/\s+/g," ").trim());
     assert.deepEqual(errors,[]);
     const failing = await browser.newPage();
     let release;

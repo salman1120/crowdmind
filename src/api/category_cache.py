@@ -4,9 +4,10 @@ import logging
 import os
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Protocol
+from math import hypot, isfinite
+from typing import Literal, Protocol
 from urllib.request import Request, urlopen
 from uuid import UUID
 
@@ -17,12 +18,23 @@ from psycopg.types.json import Jsonb
 from .research import Comment, ResearchUnavailable
 from .telemetry import event, timed_step
 
+SEMANTIC_THRESHOLD = 0.92
+SEMANTIC_CANDIDATES = 64
+
 
 @dataclass(frozen=True)
 class CategoryBatch:
     id: UUID
     comments: list[Comment]
     created_at: datetime
+    reuse: Literal["exact", "semantic"] | None = field(default=None, compare=False)
+    indexed_category: str | None = None
+
+
+@dataclass(frozen=True)
+class CategoryMatch:
+    scope: str
+    embed: Callable[[], list[float]]
 
 
 class CategoryCache(Protocol):
@@ -47,9 +59,10 @@ def redis_manifest(command: list[str | int]) -> object:
         return None
 
 
-def read_batch(row: dict) -> CategoryBatch:
+def read_batch(row: dict, reuse: Literal["exact", "semantic"]) -> CategoryBatch:
     return CategoryBatch(
         id=row["batch_id"], created_at=row["created_at"],
+        reuse=reuse, indexed_category=row["indexed_category"] if reuse == "semantic" else None,
         comments=[
             Comment(
                 ref=comment["ref"], text=comment["text"], video_url=comment["video_url"],
@@ -81,7 +94,9 @@ class PostgresCategoryCache:
             raise ResearchUnavailable() from None
 
     @timed_step("category_cache.load")
-    def load(self, category: str, refresh: Callable[[], CategoryBatch]) -> CategoryBatch:
+    def load(
+        self, category: str, refresh: Callable[[], CategoryBatch], *, semantic: CategoryMatch | None = None,
+    ) -> CategoryBatch:
         key = self.key(category)
         redis_key = f"crowdmind:youtube-category:{key}"
         hint = redis_manifest(["GET", redis_key])
@@ -100,7 +115,7 @@ class PostgresCategoryCache:
                         """, (key, hinted_batch)).fetchone()
                 if row is not None:
                     event(logging.DEBUG, "category_cache.lookup", "redis_hint_hit")
-                    return read_batch(row)
+                    return read_batch(row, "exact")
 
         with self.connection() as conn:
             conn.execute("SET LOCAL lock_timeout = '20s'")
@@ -113,17 +128,26 @@ class PostgresCategoryCache:
                 """, (key,)).fetchone()
             if row is not None:
                 event(logging.DEBUG, "category_cache.lookup", "database_hit")
-                batch = read_batch(row)
+                batch = read_batch(row, "exact")
             else:
+                scope = self.key(semantic.scope) if semantic else None
+                unit = category_vector(semantic)
+                if scope and unit and (similar := similar_batch(conn, scope, unit)):
+                    event(logging.DEBUG, "category_cache.lookup", "semantic_hit")
+                    return similar
                 event(logging.DEBUG, "category_cache.lookup", "refresh")
                 batch = refresh()
                 conn.execute("""
-                    INSERT INTO private.youtube_category_cache (cache_key, batch_id, comments, created_at)
-                    VALUES (%s, %s, %s, %s)
+                    INSERT INTO private.youtube_category_cache
+                        (cache_key, batch_id, comments, created_at, semantic_scope, indexed_category, category_embedding)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT (cache_key) DO UPDATE SET
                         batch_id = excluded.batch_id,
                         comments = excluded.comments,
-                        created_at = excluded.created_at
+                        created_at = excluded.created_at,
+                        semantic_scope = excluded.semantic_scope,
+                        indexed_category = excluded.indexed_category,
+                        category_embedding = excluded.category_embedding
                     """, (key, batch.id, Jsonb([
                         {
                             "ref": c.ref, "text": c.text, "video_url": c.video_url, "parent_ref": c.parent_ref,
@@ -131,7 +155,8 @@ class PostgresCategoryCache:
                             "author": c.author, "license_name": c.license_name,
                         }
                         for c in batch.comments
-                    ]), batch.created_at))
+                    ]), batch.created_at, scope if unit and batch.comments else None,
+                      category if unit and batch.comments else None, unit if batch.comments else None))
         # Publish only after commit, using the original absolute freshness deadline.
         lifetime = timedelta(hours=24) if batch.comments else timedelta(minutes=5)
         ttl = int((batch.created_at + lifetime - datetime.now(UTC)).total_seconds())
@@ -144,3 +169,36 @@ class PostgresCategoryCache:
             conn.execute("""
                 DELETE FROM private.youtube_category_cache WHERE cache_key = %s AND batch_id = %s
                 """, (self.key(category), batch_id))
+
+
+def category_vector(semantic: CategoryMatch | None) -> list[float] | None:
+    if semantic is None:
+        return None
+    try:
+        vector = semantic.embed()
+    except ResearchUnavailable:
+        event(logging.DEBUG, "category_cache.lookup", "embedding_unavailable")
+        return None
+    norm = hypot(*vector)
+    return [value / norm for value in vector] if norm and isfinite(norm) else None
+
+
+def similar_batch(conn: psycopg.Connection[dict], scope: str, unit: list[float]) -> CategoryBatch | None:
+    row = conn.execute("""
+        WITH candidates AS (
+            SELECT cache_key, category_embedding, created_at FROM private.youtube_category_cache
+            WHERE semantic_scope = %s AND category_embedding IS NOT NULL
+              AND cardinality(category_embedding) = %s
+              AND created_at > clock_timestamp() - interval '24 hours'
+            ORDER BY created_at DESC LIMIT %s
+        )
+        SELECT cache.batch_id, cache.comments, cache.created_at, cache.indexed_category
+        FROM candidates
+        JOIN LATERAL (
+            SELECT sum(pair.a * pair.b) AS cosine
+            FROM unnest(candidates.category_embedding, %s::double precision[]) AS pair(a, b)
+        ) AS scores ON scores.cosine > %s
+        JOIN private.youtube_category_cache AS cache ON cache.cache_key = candidates.cache_key
+        ORDER BY scores.cosine DESC, cache.created_at DESC, cache.cache_key LIMIT 1
+        """, (scope, len(unit), SEMANTIC_CANDIDATES, unit, SEMANTIC_THRESHOLD)).fetchone()
+    return read_batch(row, "semantic") if row else None

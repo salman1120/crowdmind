@@ -302,11 +302,9 @@ def run_simulation(
         if on_node is not None:
             on_node(step, value)
 
-    def search(
-        category: str, description: str, *, local: bool = False,
+    def rank_evidence(
+        category: str, description: str, corpus: list[Comment],
     ) -> tuple[list[Comment], list[Comment], list[list[Comment]]]:
-        index_category = getattr(index, "index_local", index.index) if local else index.index
-        corpus = index_category(category)
         base = persona_query(category, description)
         if use_persona_pools:
             pools = index.retrieve([f"{base} {lens}" for lens in PERSONA_LENSES], limit=EVIDENCE_LIMIT)
@@ -322,6 +320,19 @@ def run_simulation(
             event(logging.DEBUG, "personas.evidence", "failed", code="TOO_FEW_DISTINCT_MATCHES")
             raise InsufficientEvidence()
         return corpus, evidence_batches[0], []
+
+    def search(
+        category: str, description: str, *, local: bool = False,
+    ) -> tuple[list[Comment], list[Comment], list[list[Comment]]]:
+        index_category = getattr(index, "index_local", index.index) if local else index.index
+        corpus = index_category(category)
+        try:
+            return rank_evidence(category, description, corpus)
+        except InsufficientEvidence:
+            if getattr(index, "evidence_cache", None) != "semantic":
+                raise
+            fresh = getattr(index, "index_without_semantic")(category)
+            return rank_evidence(category, description, fresh)
 
     @timed_step("graph.research", level=logging.INFO)
     def find_evidence(state: SimulationState) -> dict[str, object]:
@@ -378,6 +389,7 @@ def run_simulation(
                 "evidence_captured_at": getattr(index, "evidence_created_at", None) or datetime.now(UTC),
                 "mock_corpus": list(corpus) if isinstance(index, MockResearch) else [], "summary": EvidenceSummary(
             search_phrase=search_phrase, city=city, city_search_used=city_search_used,
+                from_cache=getattr(index, "evidence_cache", None),
             video_count=len({comment.video_url for comment in counted_sources if comment.source in (None, "youtube")}),
             has_hacker_news=has_hacker_news, has_app_store=has_app_store, has_stack_exchange=has_stack_exchange,
             has_bluesky=has_bluesky, has_mastodon=has_mastodon, has_founder_evidence=has_founder,

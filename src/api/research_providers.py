@@ -2,6 +2,7 @@ import json
 import logging
 import math
 import os
+import re
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from concurrent.futures import ThreadPoolExecutor
@@ -15,7 +16,7 @@ from uuid import UUID, uuid5
 
 from .app_store_source import AppStoreSource
 from .bluesky_source import bluesky_source
-from .category_cache import CategoryBatch, CategoryCache, PostgresCategoryCache
+from .category_cache import CategoryBatch, CategoryCache, CategoryMatch, PostgresCategoryCache
 from .extra_review_sources import PACKAGE, DatasetSource, PlayStoreSource, category_key
 from .founder_evidence import founder_filter
 from .hybrid_search import (
@@ -26,9 +27,9 @@ from .mastodon_source import MastodonSource
 from .query_embeddings import QueryEmbeddingCache
 from .hacker_news_source import HackerNewsSource
 from .research import Comment, InsufficientEvidence, ResearchSource, ResearchUnavailable
-from .research_agent import ResearchAgent
+from .research_agent import ResearchAgent, select_tools
 from .research_http import ProviderHttpError, request_json, request_private_json
-from .stack_exchange_source import StackExchangeSource
+from .stack_exchange_source import StackExchangeSource, site_for_category
 from .youtube_source import YouTubeSource
 from .telemetry import event, timed_step
 
@@ -182,6 +183,8 @@ class LiveResearch:
             f"{self.qdrant_base}/{EMBEDDING_MODEL}/mean/v12-input-guardrails"
         )
         self.category = ""
+        self.indexed_category = ""
+        self.evidence_cache: str | None = None
         self.batch_id = run_id
         self.evidence_created_at: datetime | None = None
         self.founder_created_at: datetime | None = None
@@ -199,13 +202,33 @@ class LiveResearch:
             f"{self.qdrant_base}{path}", {"api-key": self.qdrant_key}, method=method, body=body
         )
 
+    def _category_match(self, category: str) -> CategoryMatch | None:
+        if (self.local or category_key(category) in self.play_packages
+                or not re.fullmatch(r"[a-z]{2,24}(?: [a-z]{2,24}){1,4}", category)):
+            return None
+        available = {source.name for source in self.sources}
+        if "dataset" in available:
+            return None
+        tools = [name for name in select_tools(category, local=False) if name in available][:self.agent.remaining]
+        scope = json.dumps(["public-category-v1", tools, site_for_category(category)])
+        return CategoryMatch(scope, lambda: self.embed([category])[0])
+
     def index(self, category: str) -> list[Comment]:
+        return self._index(category, match=self._category_match(category))
+
+    def index_without_semantic(self, category: str) -> list[Comment]:
+        return self._index(category, match=None)
+
+    def _index(self, category: str, *, match: CategoryMatch | None) -> list[Comment]:
         self.category = category
+        self.indexed_category = category
+        self.evidence_cache = None
         if self.founder_rows and not self.founder_points:
             self.index_founder()
         public_comments: list[Comment] = []
         try:
-            batch = self.cache.load(category, self.refresh)
+            batch = (self.cache.load(category, self.refresh, semantic=match)
+                     if isinstance(self.cache, PostgresCategoryCache) else self.cache.load(category, self.refresh))
         except ResearchUnavailable:
             if not self.founder_points:
                 raise
@@ -214,12 +237,14 @@ class LiveResearch:
         else:
             self.batch_committed = True
             self.batch_id = batch.id
+            self.indexed_category = batch.indexed_category or category
+            self.evidence_cache = batch.reuse
             public_comments = batch.comments
             self.evidence_created_at = min(batch.created_at, self.founder_created_at or batch.created_at)
         if not public_comments and not self.founder_points:
             raise InsufficientEvidence()
         self.comments = {
-            comment_point_id(self.batch_id, category, comment.ref): comment for comment in public_comments
+            comment_point_id(self.batch_id, self.indexed_category, comment.ref): comment for comment in public_comments
         } | self.founder_points
         self.keyword_index = BM25(self.comments)
         return [*public_comments, *self.founder_points.values()]
@@ -320,9 +345,10 @@ class LiveResearch:
             return [future.result() for future in futures]
 
     def vector_rankings(self, queries: list[str]) -> list[list[str]]:
+        indexed_category = self.indexed_category or self.category
         public_restrictions = [
             {"key": "run_id", "match": {"value": str(self.batch_id)}},
-            {"key": "category", "match": {"value": self.category}},
+            {"key": "category", "match": {"value": indexed_category}},
             {"key": "created_at", "range": {"gt": int(time()) - 24 * 3600}},
         ]
         public_filter = {"must": public_restrictions, "must_not": [{"key": "source", "match": {"value": "founder"}}]}
@@ -346,7 +372,7 @@ class LiveResearch:
             response = self.qdrant("/points/query/batch", "POST", {"searches": searches})
         except ProviderHttpError as exc:
             if exc.status == 404:
-                self.cache.invalidate(self.category, self.batch_id)
+                self.cache.invalidate(indexed_category, self.batch_id)
                 prepare_collection.cache_clear()
             raise
         batches = response.get("result")
@@ -368,7 +394,7 @@ class LiveResearch:
                 ranking.append(point_id)
             rankings.append(ranking)
         if not any(rankings):
-            self.cache.invalidate(self.category, self.batch_id)
+            self.cache.invalidate(indexed_category, self.batch_id)
         return rankings
 
     def close(self) -> None:

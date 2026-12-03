@@ -24,6 +24,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 ## Stage 4 · Implementation
 
+- [x] Verify exact owner-scoped product cache hits and fresh voting after semantic evidence reuse. [Cache verification](../codex/05-testing.md#response-cache-and-semantic-research)
 - [x] Verify DSN-gated API and browser Sentry error tracking with synthetic envelope inspection and 1% performance sampling. Hosted free-tier alert delivery remains open.
 - [x] Verify five shared worker leases across API instances, Redis-clock expiry, renewal, outage fallback and recovery, and fresh public status counts. All 191 API tests passed with disposable Redis 7.4.7 and PostgreSQL. Hosted Upstash verification remains open.
 - [x] Verify optional Langfuse tracing for product and Learners runs, including per-node token counts, the payload allowlist, and export failure isolation. All 182 API tests passed with disposable PostgreSQL. Ruff, mypy, web typecheck, and the production build passed. [Tracing configuration](architecture.md#optional-langfuse-tracing)

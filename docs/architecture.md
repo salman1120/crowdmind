@@ -178,7 +178,7 @@ FastAPI exposes versioned JSON under `/v1`. Live calls require `Authorization: B
 | Method and path | Auth | Response |
 | --- | --- | --- |
 | `POST /simulate/learners` | Bearer | `202` using one shared hourly slot. Body contains `article` and `level`. |
-| `POST /simulate` | Bearer | `202 {"runId":"<uuid>"}` after admission, with `Location: /runs/{id}`. Defaults to `AI_MODE=mock`. |
+| `POST /simulate` | Bearer | `202 {"runId":"<uuid>"}` after admission, or `200 {"runId":"<uuid>","cachedRun":{...}}` on an exact hit. Both include `Location: /runs/{id}`. `cache_only=true` checks without admission and returns `404 CACHE_MISS` on a miss. The same cache contract applies to `/simulate/with-evidence`. |
 | `POST /runs/{id}/test-offer` | Bearer | `202` using one hourly slot. Returns 404 for an inaccessible original and 409 when its saved evidence is unavailable. |
 | `GET /runs?limit=20` | Bearer | `200 {"items":[...]}` with the caller’s run summaries, newest first. Limit 1–50. |
 | `GET /runs/{id}` | Bearer | `200` with the run summary, `idea`, `current_step`, `progress` (0–100), nullable `result`, owner-only `prompt_hashes` and `ai_usage`, `failure_code` and `failure_message`. Returns 404 for a missing or other user’s run. |
@@ -449,6 +449,12 @@ Structured `[CM]` logs report graph-node durations, each debate round, and a per
 The k6 harness exercises the same HTTP admission and graph execution as the local mock API. It uses an in-memory store, disables external telemetry and data services, and assigns one synthetic identity per iteration. The load script targets the dedicated loopback port and verifies the harness marker and mock mode before sending simulations. It measures both individual request latencies and the full interval from submission to a saved report. [Measured results](../codex/05-testing.md#local-mock-load-and-provider-authentication-failure)
 
 An integration test exercises live-mode Groq routing and the actual SDK against a local HTTP transport double that rejects the invalid key with 401. The terminal run receives a safe authentication-failure message, and an additional submission verifies capacity was released.
+
+### Saved reports and semantic research reuse
+
+An ordinary product submission looks up an owner-scoped fingerprint before claiming a worker slot and checks again under the admission lock before charging quota. The fingerprint includes the validated idea fields, audience, normalized INR amount, category override, mock or live mode, and any selected redacted founder rows. The API returns the original completed report only within 24 hours of completion. A hit spends no allowance and creates no history row. Owner deletion removes the cache entry with the run. Reports created before migration 017 remain readable and become cacheable when the same inputs produce a new report. Learners submissions and better-offer reruns use their existing admission flow.
+
+On a live exact-category miss, the cache can reuse an existing public evidence batch when the category cosine is strictly above 0.92 and both requests use the same research tooling scope. The lookup considers up to 64 recent batches. City searches, configured datasets, and authorized app-package overrides skip semantic lookup. Shared semantic entries preserve the original index category and timestamp. The graph reranks the original public vectors for the new category and generates new votes. It fetches fresh evidence if the reused batch fails the evidence gate. Founder rows stay owner- and run-scoped. [Threshold measurement](../codex/05-testing.md#response-cache-and-semantic-research)
 
 ### Optional Sentry error tracking
 

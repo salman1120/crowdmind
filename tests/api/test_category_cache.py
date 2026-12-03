@@ -10,9 +10,36 @@ import psycopg
 import pytest
 
 from src.api import category_cache
-from src.api.category_cache import CategoryBatch, PostgresCategoryCache
+from src.api.category_cache import CategoryBatch, CategoryMatch, PostgresCategoryCache
 from src.api.migrate import migrate
 from src.api.research import Comment
+
+
+@pytest.mark.skipif(not os.getenv("CROWDMIND_TEST_DATABASE_URL"), reason="requires disposable PostgreSQL")
+def test_semantic_batch_uses_original_category_scope_and_freshness(monkeypatch: pytest.MonkeyPatch) -> None:
+    dsn = os.environ["CROWDMIND_TEST_DATABASE_URL"]
+    monkeypatch.setenv("DATABASE_URL", dsn)
+    monkeypatch.setattr(category_cache, "redis_manifest", lambda _: None)
+    migrate()
+    cache = PostgresCategoryCache(str(uuid4()))
+    comments = [Comment("c1", "Public evidence", "https://www.youtube.com/watch?v=Fixture0001")]
+
+    def fresh() -> CategoryBatch:
+        return CategoryBatch(uuid4(), comments, datetime.now(UTC))
+
+    original = cache.load("office lunch delivery", fresh, semantic=CategoryMatch("public", lambda: [1.0, 0.0]))
+    other = cache.load("office lunch catering", fresh, semantic=CategoryMatch("local", lambda: [1.0, 0.0]))
+    assert other.id != original.id
+    hit = cache.load("office lunch box delivery", fresh, semantic=CategoryMatch("public", lambda: [0.94, 0.34]))
+    assert (hit.id, hit.indexed_category, hit.reuse, hit.created_at) == (
+        original.id, "office lunch delivery", "semantic", original.created_at,
+    )
+    assert cache.load("office catering service", fresh, semantic=CategoryMatch("public", lambda: [0.6, 0.8])).id != original.id
+    with psycopg.connect(dsn) as conn:
+        conn.execute("UPDATE private.youtube_category_cache SET created_at = now() - interval '24 hours' WHERE batch_id = %s",
+                     (original.id,))
+    renewed = cache.load("office lunch box delivery", fresh, semantic=CategoryMatch("public", lambda: [0.94, 0.34]))
+    assert renewed.id != original.id and renewed.reuse is None
 
 
 @pytest.mark.skipif(

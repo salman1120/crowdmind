@@ -44,8 +44,9 @@ from .report_shares import (
 from .run_capacity import RunCapacity
 from .run_checkpoint import CheckpointSaver, RecoveryCandidate, RunInputs, RunLeaseBusy
 from .run_events import EventBatch, EventDraft
+from .response_cache import response_key
 from .runs import (
-    AcceptedRun, RunDetail, RunInProgress, RunNoLongerActive, RunStore, RunStoreUnavailable,
+    AcceptedRun, CachedSimulation, RunDetail, RunInProgress, RunNoLongerActive, RunStore, RunStoreUnavailable,
     RunSummary, get_store,
 )
 from .founder_evidence import MAX_CSV_BYTES, FounderCSV, InvalidFounderCSV
@@ -577,8 +578,9 @@ async def simulate(
     user_id: Annotated[UUID, Depends(require_user)],
     store: Annotated[RunStore, Depends(get_store)],
     limiter: Annotated[UpstashRateLimiter, Depends(get_rate_limiter)],
+    cache_only: bool = False,
 ) -> AcceptedRun | JSONResponse:
-    return await admit_simulation(idea, request, response, user_id, store, limiter)
+    return await admit_simulation(idea, request, response, user_id, store, limiter, cache_only=cache_only)
 
 
 @app.post("/simulate/learners", response_model=AcceptedRun, status_code=202)
@@ -602,12 +604,14 @@ async def simulate_with_evidence(
     user_id: Annotated[UUID, Depends(require_user)],
     store: Annotated[RunStore, Depends(get_store)],
     limiter: Annotated[UpstashRateLimiter, Depends(get_rate_limiter)],
+    cache_only: bool = False,
 ) -> AcceptedRun | JSONResponse:
     try:
         rows = await run_in_threadpool(evidence.comments, mock=os.environ.get("AI_MODE", "mock") == "mock")
     except InvalidFounderCSV as exc:
         return error_response(422, "INVALID_CSV", str(exc))
-    return await admit_simulation(idea, request, response, user_id, store, limiter, founder_rows=rows)
+    return await admit_simulation(idea, request, response, user_id, store, limiter,
+                                  founder_rows=rows, cache_only=cache_only)
 
 
 @app.post("/runs/{run_id}/test-offer", response_model=AcceptedRun, status_code=202)
@@ -639,11 +643,26 @@ async def test_offer(
 async def admit_simulation(
     idea: IdeaInput | LearnerInput, request: Request, response: Response, user_id: UUID,
     store: RunStore, limiter: UpstashRateLimiter, *, founder_rows: list[Comment] | None = None,
-    offer_replay: OfferReplay | None = None,
+    offer_replay: OfferReplay | None = None, cache_only: bool = False,
 ) -> AcceptedRun | JSONResponse:
     mode = os.environ.get("AI_MODE", "mock")
     if mode not in {"mock", "live"}:
         return error_response(503, "LIVE_DISABLED", "This simulation mode is unavailable.")
+    fingerprint = response_key(idea, mode == "live", founder_rows) if (
+        isinstance(idea, IdeaInput) and offer_replay is None
+    ) else None
+
+    def cached_response(run: RunDetail) -> AcceptedRun:
+        response.status_code = 200
+        response.headers["Location"] = f"/runs/{run.id}"
+        response.headers["Cache-Control"] = "private, no-store"
+        request.state.verified_run_id = run.id
+        return AcceptedRun(runId=run.id, cachedRun=run.model_copy(update={"share_available": share_secret() is not None}))
+
+    if fingerprint and (cached := await run_in_threadpool(store.cached_run, user_id, fingerprint)):
+        return cached_response(cached)
+    if cache_only:
+        return error_response(404, "CACHE_MISS", "No saved report matches this submission from the last 24 hours.")
     if mode == "live" and not os.environ.get("GROQ_API_KEY"):
         return error_response(503, "LIVE_DISABLED", "Live simulation is not configured.")
 
@@ -660,10 +679,13 @@ async def admit_simulation(
         elif founder_rows:
             run_id = await run_in_threadpool(
                 store.enqueue, user_id, idea, limiter, live=mode == "live", has_founder_vectors=mode == "live",
-                inputs=RunInputs(founder_rows=founder_rows),
+                inputs=RunInputs(founder_rows=founder_rows), response_fingerprint=fingerprint,
             )
         else:
-            run_id = await run_in_threadpool(store.enqueue, user_id, idea, limiter, live=mode == "live")
+            run_id = await run_in_threadpool(store.enqueue, user_id, idea, limiter, live=mode == "live",
+                                              response_fingerprint=fingerprint)
+    except CachedSimulation as hit:
+        return cached_response(hit.run)
     except RunNoLongerActive:
         return error_response(409, "OFFER_UNAVAILABLE", "The original evidence is no longer available for this offer.")
     except ProviderBudgetExhausted as exc:

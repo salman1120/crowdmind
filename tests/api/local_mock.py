@@ -16,7 +16,9 @@ from src.api.rate_limit import RunQuota, UpstashRateLimiter, UserRateLimited, ge
 from src.api.report_shares import ShareKey, SharedReport, public_report
 from src.api.run_checkpoint import RunInputs
 from src.api.run_events import EventBatch, EventDraft, RunEvent
-from src.api.runs import REFUNDABLE_FAILURES, RunDetail, RunInProgress, RunNoLongerActive, RunStore, RunSummary, get_store
+from src.api.runs import (
+    REFUNDABLE_FAILURES, CachedSimulation, RunDetail, RunInProgress, RunNoLongerActive, RunStore, RunSummary, get_store,
+)
 from src.api.simulation import IdeaInput, SimulationResult
 
 LOCAL_USER = UUID("00000000-0000-4000-8000-000000000001")
@@ -29,6 +31,8 @@ class MemoryRunStore(RunStore):
         self.events: dict[UUID, dict[str, RunEvent]] = {}
         self.shares: dict[UUID, ShareKey] = {}
         self.offer_evidence: dict[UUID, SavedOfferEvidence] = {}
+        self.response_keys: dict[UUID, str] = {}
+        self.completed_at: dict[UUID, datetime] = {}
         self.lock = Lock()
 
     def durable_checkpoints(self) -> bool:
@@ -40,10 +44,12 @@ class MemoryRunStore(RunStore):
     def enqueue(
         self, user_id: UUID, idea: IdeaInput | LearnerInput, limiter: UpstashRateLimiter, *, live: bool = False,
         has_founder_vectors: bool = False, rerun_of: UUID | None = None,
-        inputs: RunInputs | None = None,
+        inputs: RunInputs | None = None, response_fingerprint: str | None = None,
     ) -> UUID:
         with self.lock:
             rows = self.rows.setdefault(user_id, {})
+            if response_fingerprint and (cached := self._cached_run(user_id, response_fingerprint)):
+                raise CachedSimulation(cached)
             now = datetime.now(UTC)
             if rerun_of is not None and (rerun_of not in rows or self.fresh_offer(rerun_of) is None):
                 raise RunNoLongerActive()
@@ -62,7 +68,21 @@ class MemoryRunStore(RunStore):
             rows[run.id] = run
             admissions[run.id] = now
             self.admissions[user_id] = admissions
+            if response_fingerprint:
+                self.response_keys[run.id] = response_fingerprint
             return run.id
+
+    def _cached_run(self, user_id: UUID, key: str) -> RunDetail | None:
+        cutoff = datetime.now(UTC) - timedelta(hours=24)
+        matches = [run for run in self.rows.get(user_id, {}).values()
+                   if self.response_keys.get(run.id) == key and run.id in self.completed_at
+                   and self.completed_at[run.id] > cutoff and run.result is not None]
+        hit = max(matches, key=lambda run: (self.completed_at[run.id], run.id), default=None)
+        return hit.model_copy(update={"can_test_offer": self.fresh_offer(hit.id) is not None}) if hit else None
+
+    def cached_run(self, user_id: UUID, key: str) -> RunDetail | None:
+        with self.lock:
+            return self._cached_run(user_id, key)
 
     def quota(self, user_id: UUID) -> RunQuota:
         with self.lock:
@@ -120,6 +140,8 @@ class MemoryRunStore(RunStore):
             if isinstance(evidence, SavedOfferEvidence):
                 self.offer_evidence[run_id] = evidence
             self.rows[user_id][run_id] = run.model_copy(update=updates)
+            if updates.get("status") == "succeeded" and run_id in self.response_keys:
+                self.completed_at[run_id] = datetime.now(UTC)
             if updates.get("failure_code") in REFUNDABLE_FAILURES:
                 self.admissions[user_id].pop(run_id, None)
             return True
@@ -133,6 +155,8 @@ class MemoryRunStore(RunStore):
             if run.status in {"queued", "running"}:
                 raise RunInProgress()
             del rows[run_id]
+            self.response_keys.pop(run_id, None)
+            self.completed_at.pop(run_id, None)
             self.offer_evidence.pop(run_id, None)
             self.shares.pop(run_id, None)
             self.events.pop(run_id, None)
