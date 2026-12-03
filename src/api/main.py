@@ -22,6 +22,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .auth import AuthFailure, require_user
 from .cleanup import cleanup_enabled, cleanup_loop
+from .error_tracking import configure_error_tracking, performance_span, report_failure
 from .groq_budget import GroqBudget, ModelCapacityError
 from .groq_routing import FAST_MODEL, REASONING_MODEL, GroqRouting
 from .migrate import migrate
@@ -73,14 +74,16 @@ SIMULATION_TIMEOUT_SECONDS = 85
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    configure_error_tracking()
     started = monotonic()
     event(logging.INFO, "api.startup", "started")
     try:
         if os.environ.get("APP_ENV") == "production" or os.environ.get("RENDER"):
             require_https_origin(os.environ.get("FRONTEND_ORIGIN", ""))
         await run_in_threadpool(migrate)
-    except Exception:
+    except Exception as exc:
         event(logging.ERROR, "api.startup", "failed", started=started, code="STARTUP_FAILED")
+        report_failure("STARTUP_FAILED", error=exc)
         raise
     event(logging.INFO, "api.startup", "ready", started=started)
     tasks: set[asyncio.Task[None]] = set()
@@ -142,20 +145,29 @@ async def log_request(
         except ValueError:
             pass
     token = run_context.set(run_id)
-    try:
-        response = await call_next(request)
-        route = request.scope.get("route")
-        step = f"api.{route.name}" if route is not None else "api.request"
-        level = logging.WARNING if response.status_code >= 400 else (
-            logging.DEBUG if step in {"api.health", "api.get_run"} else logging.INFO
-        )
-        event(level, step, response.status_code, started=started)
-        return response
-    except Exception:
-        event(logging.ERROR, "api.request", 500, started=started, code="INTERNAL_ERROR")
-        return error_response(500, "INTERNAL_ERROR", "The request could not complete.")
-    finally:
-        run_context.reset(token)
+    with performance_span("api.request") as span:
+        try:
+            response = await call_next(request)
+            route = request.scope.get("route")
+            step = f"api.{route.name}" if route is not None else "api.request"
+            level = logging.WARNING if response.status_code >= 400 else (
+                logging.DEBUG if step in {"api.health", "api.get_run"} else logging.INFO
+            )
+            event(level, step, response.status_code, started=started)
+            if span is not None:
+                span.set_attribute("http.response.status_code", response.status_code)
+                tracked = getattr(request.state, "verified_run_id", None)
+                if isinstance(tracked, UUID):
+                    span.set_attribute("run_id", str(tracked))
+            return response
+        except Exception as exc:
+            if span is not None:
+                span.set_attribute("http.response.status_code", 500)
+            event(logging.ERROR, "api.request", 500, started=started, code="INTERNAL_ERROR")
+            report_failure("INTERNAL_ERROR", getattr(request.state, "verified_run_id", None), exc)
+            return error_response(500, "INTERNAL_ERROR", "The request could not complete.")
+        finally:
+            run_context.reset(token)
 
 
 @app.get("/health")
@@ -252,7 +264,8 @@ async def auth_error(_request: Request, exc: AuthFailure) -> JSONResponse:
 
 
 @app.exception_handler(RunStoreUnavailable)
-async def storage_error(_request: Request, _exc: RunStoreUnavailable) -> JSONResponse:
+async def storage_error(_request: Request, exc: RunStoreUnavailable) -> JSONResponse:
+    report_failure("STORAGE_UNAVAILABLE", error=exc)
     return error_response(503, "NOT_READY", "Run storage is temporarily unavailable.")
 
 
@@ -453,7 +466,13 @@ async def complete_run(
 
     failure = ("RUN_INTERRUPTED", "The simulation was interrupted. Please try again.")
     retry_after = None
-    worker = asyncio.create_task(asyncio.to_thread(execute))
+
+    def execute_traced() -> None:
+        with performance_span("api.simulation", run_id):
+            execute()
+
+    unexpected_error: Exception | None = None
+    worker = asyncio.create_task(asyncio.to_thread(execute_traced))
     try:
         await asyncio.wait_for(asyncio.shield(worker), timeout=max(0, deadline - monotonic()))
         event(logging.INFO, "simulation", "succeeded", started=started)
@@ -507,10 +526,12 @@ async def complete_run(
             failure = ("RUN_TIMEOUT", "The simulation took too long. Please try again.")
         else:
             failure = ("PROVIDER_UNAVAILABLE", "Could not reach the simulation model.")
-    except Exception:
+    except Exception as exc:
+        unexpected_error = exc
         failure = (("RUN_INTERRUPTED", "The saved run could not be resumed. Start a new run to try again.")
                    if recovering else ("INTERNAL_ERROR", "The simulation could not complete. Please try again."))
     event(logging.ERROR, previous_node or "simulation", "failed", started=started, code=failure[0])
+    report_failure(failure[0], run_id, unexpected_error)
     try:
         await persist_failure(store, user_id, run_id, *failure, retry_after_seconds=retry_after,
                               prompt_hashes=used_prompt_hashes.copy(), ai_usage=usage_snapshot())
@@ -529,8 +550,9 @@ async def persist_failure(
     try:
         await asyncio.to_thread(store.fail, user_id, run_id, code, message, retry_after_seconds,
                                 prompt_hashes=prompt_hashes, ai_usage=ai_usage)
-    except RunStoreUnavailable:
+    except RunStoreUnavailable as exc:
         event(logging.ERROR, "finalize", "failed", code="STORAGE_UNAVAILABLE", run_id=run_id)
+        report_failure("STORAGE_UNAVAILABLE", run_id, exc)
 
 
 @app.post("/simulate", response_model=AcceptedRun, status_code=202)
@@ -663,6 +685,7 @@ async def admit_simulation(
         slots.release()
 
     task.add_done_callback(release_slot)
+    request.state.verified_run_id = run_id
     response.headers["Location"] = f"/runs/{run_id}"
     return AcceptedRun(runId=run_id)
 
@@ -688,13 +711,14 @@ def get_run_quota(
 
 @app.get("/runs/{run_id}", response_model=RunDetail)
 def get_run(
-    run_id: UUID, response: Response,
+    run_id: UUID, request: Request, response: Response,
     user_id: Annotated[UUID, Depends(require_user)],
     store: Annotated[RunStore, Depends(get_store)],
 ) -> RunDetail | JSONResponse:
     run = store.get(user_id, run_id)
     if run is None:
         return error_response(404, "RUN_NOT_FOUND", "Run not found.")
+    request.state.verified_run_id = run.id
     response.headers["Cache-Control"] = "private, no-store"
     run.share_available = share_secret() is not None and run.status == "succeeded" and run.simulation_kind == "product"
     return run
@@ -710,6 +734,7 @@ async def stream_run_events(
     initial = await run_in_threadpool(store.events_since, user_id, run_id, after)
     if initial is None:
         return error_response(404, "RUN_NOT_FOUND", "Run not found.")
+    request.state.verified_run_id = run_id
 
     async def frames() -> AsyncIterator[str]:
         cursor = after

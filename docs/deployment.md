@@ -48,6 +48,7 @@ Render's `PYTHON_VERSION` variable takes a full released version. Pin a current 
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | Live Workers AI embeddings configuration. |
 | `QDRANT_URL`, `QDRANT_API_KEY`, `QDRANT_COLLECTION` | Live vector search endpoint, secret, and optional collection override. |
 | `LOG_LEVEL`, `LOG_FILE` | Use `INFO` for hosted logs. Set `LOG_FILE` to empty to use stdout only. |
+| `SENTRY_DSN`, `SENTRY_RELEASE` | Optional free-tier API error tracking. Render supplies `RENDER_GIT_COMMIT` by default. Set `SENTRY_RELEASE` to the full Git SHA if that variable is unavailable. |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | Optional server-side tracing. Set both keys to export graph timing and token counts. Set the base URL for a different HTTPS region or instance. See [trace configuration and privacy](architecture.md#optional-langfuse-tracing). |
 
 Hacker News and App Store research use public endpoints and need no environment variables. Supply other provider values through their dashboards. Use the Supabase email OTP template and configure its SMTP sender separately. The authenticated hosted mock still requires database, auth, and rate-limit setup. The [keyless loopback launcher](../README.md#local-keyless-mock) is for local testing.
@@ -62,6 +63,7 @@ Use Vercel Hobby, the Next.js preset, Node.js 24 and `src/web` as the project ro
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase base URL and public browser key. Keep all database and provider secrets server-side. |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Optional public site key. Set it only when the allowed hostnames and Supabase challenge verification are configured. |
 | `NEXT_PUBLIC_LOG_LEVEL` | Optional browser log level. |
+| `NEXT_PUBLIC_SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_RELEASE` | Optional public browser DSN and full Git SHA at build time. Vercel supplies `VERCEL_GIT_COMMIT_SHA` by default. Rebuild after switching the DSN. |
 
 Public values are built into the web bundle. Rebuild after changing them.
 

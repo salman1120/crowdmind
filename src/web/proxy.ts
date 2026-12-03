@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { sentryDsn } from "./app/sentry-config";
 
 function origin(value: string | undefined) {
   return value ? new URL(value).origin : undefined;
@@ -12,6 +13,7 @@ export function proxy(request: NextRequest) {
     ? " https://challenges.cloudflare.com" : "";
   const connections = [
     origin(process.env.NEXT_PUBLIC_API_URL), origin(process.env.NEXT_PUBLIC_SUPABASE_URL),
+    sentryDsn(process.env.NEXT_PUBLIC_SENTRY_DSN)?.origin,
   ].filter(Boolean).join(" ");
   const policy = [
     "default-src 'self'",

@@ -27,6 +27,8 @@ The live journal and stream use the verified owner ID and database RLS. Event fr
 
 The recovery journal and saved redacted inputs are owner-scoped private tables. Worker leases are server-owned. Checkpoints use an allowlisted serializer with pickle disabled and exclude exception bodies. Terminal writes clear the journal, and retention clears stale jobs.
 
+Sentry error and performance payloads use a field allowlist. Run IDs come from accepted or owner-verified runs. Error capture excludes user data, headers, request and response bodies, raw exception text, breadcrumbs, and local variables. Integration tests inspect outgoing envelopes with synthetic private values. Browser CSP adds only the configured HTTPS Sentry origin to `connect-src`. Free-tier projects and alert delivery require hosted verification.
+
 ## OWASP coverage and control checks
 
 | Standard | Coverage |

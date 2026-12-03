@@ -1,3 +1,5 @@
+import { reportWebFailure, reportWebTiming } from "./error-tracking";
+
 type Level = "debug" | "info" | "warn" | "error";
 const levels: Record<Level, number> = { debug: 10, info: 20, warn: 30, error: 40 };
 const configured = process.env.NEXT_PUBLIC_LOG_LEVEL?.toLowerCase();
@@ -12,6 +14,8 @@ export function log(
   status: string | number,
   { runId, started, code }: { runId?: string; started?: number; code?: string } = {},
 ) {
+  if (code && step !== "web.runtime") reportWebFailure(code, runId);
+  if (started !== undefined) reportWebTiming(step, status, started, runId);
   if (levels[level] < threshold) return;
   const fields = [
     "[CM]", `step=${step}`, `status=${status}`,

@@ -441,6 +441,12 @@ The reaction fan-out adds scheduling overhead to this CPU-light benchmark. It pr
 
 Structured `[CM]` logs report graph-node durations, each debate round, and a per-run model usage summary even when graph execution fails. Model attempts count graph invocations, including local fake calls and invalid-output retries. The usage summary’s call and token fields cover Groq. Per-call provider logs show actual Groq and Gemini dispatches, including retries. Compare `llm_responses_with_usage` with `llm_calls` before interpreting token totals, especially after failed requests. Prompt JSON uses compact UTF-8 serialization. No prompt, quote, or reasoning text is logged.
 
+### Optional Sentry error tracking
+
+Set `SENTRY_DSN` on the API and `NEXT_PUBLIC_SENTRY_DSN` at web build time to enable their respective Sentry projects. The collectors report selected API and browser failures and sample 1% of API request, simulation worker, browser submission, and browser polling spans. They correlate events by verified run ID when available and use the full release Git SHA. Production release metadata comes from Render and Vercel or the explicit release variables.
+
+Collectors construct outbound events from approved error codes, run IDs, release SHAs, and sanitized code locations. Performance spans add fixed operation names, timing, and numeric status where available. They exclude emails, user IDs, auth headers, URLs, request bodies, idea or article text, CSV rows, and raw exception messages. Automatic SDK integrations, logs, and session capture are disabled. The web CSP permits the configured DSN origin for connections.
+
 ### Optional Langfuse tracing
 
 Set both `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` on the API service to trace product and Learners graphs in mock or live mode. Leave either key unset to disable export. `LANGFUSE_BASE_URL` selects the HTTPS project server and defaults to `https://cloud.langfuse.com`. `LANGFUSE_HOST` is an alias used when `LANGFUSE_BASE_URL` is unset. The API sends batched OTLP/HTTP JSON to Langfuse using its project keys. [Langfuse OpenTelemetry endpoint](https://langfuse.com/integrations/native/opentelemetry)

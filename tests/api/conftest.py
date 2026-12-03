@@ -20,9 +20,9 @@ def isolate_database(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
-def disable_langfuse(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("LANGFUSE_PUBLIC_KEY", raising=False)
-    monkeypatch.delenv("LANGFUSE_SECRET_KEY", raising=False)
+def disable_external_telemetry(monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in ("LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY", "SENTRY_DSN"):
+        monkeypatch.delenv(key, raising=False)
 
 
 @pytest.fixture
