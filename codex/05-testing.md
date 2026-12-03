@@ -181,6 +181,10 @@ All 60 failed admissions returned HTTP 503 with `CAPACITY_REACHED`. Every admitt
 
 The live-mode Learners integration regression used the real Groq SDK with an intentionally invalid key and a local HTTP transport double that returned 401. Five held provider calls filled capacity and a sixth submission received `CAPACITY_REACHED`. After the five failed cleanly, another submission was admitted. All six terminal reports had `PROVIDER_UNAVAILABLE` and a clear authentication message. The invalid key and upstream response text were absent from the reports. The focused API suite passed all 27 tests.
 
+### Shared worker capacity
+
+All 191 API tests passed using disposable PostgreSQL and Redis 7.4.7. The Redis tests ran the production Lua script through a local REST adapter and covered concurrent claims across two clients, actual lease expiry without renewal, heartbeat renewal, fallback recovery, cancellation ordering, and `/status` reflecting another instance’s reservations. Ruff and mypy passed. CI runs these checks against its disposable Redis service. Hosted Upstash remains unverified.
+
 ## Web tests
 
 The existing browser smoke tests cover the successful keyless simulation, report rendering, and the last-run confirmation and cooldown. Before this change, the web app had no Vitest suite or instrumented coverage baseline.

@@ -57,7 +57,7 @@ class StatusCache:
         with self.lock:
             now = monotonic()
             if self.value is not None and now < self.expires_at:
-                return self.value
+                return self.value.model_copy(update={"active_runs": active, "max_active_runs": limit})
             version = os.getenv("RENDER_GIT_COMMIT", "")
             models = []
             for name in (FAST_MODEL, REASONING_MODEL):

@@ -41,6 +41,7 @@ from .report_shares import (
     SHARE_LIFETIME_SECONDS, ShareInput, ShareKey, ShareLink, ShareUnavailable, SharedReport,
     share_secret, sign_share, verify_share,
 )
+from .run_capacity import RunCapacity
 from .run_checkpoint import CheckpointSaver, RecoveryCandidate, RunInputs, RunLeaseBusy
 from .run_events import EventBatch, EventDraft
 from .runs import (
@@ -88,7 +89,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     event(logging.INFO, "api.startup", "ready", started=started)
     tasks: set[asyncio.Task[None]] = set()
     app.state.simulations = tasks
-    app.state.simulation_slots = asyncio.BoundedSemaphore(MAX_ACTIVE_SIMULATIONS)
+    capacity = RunCapacity.from_env(MAX_ACTIVE_SIMULATIONS)
+    app.state.run_capacity = capacity
+    renewal = asyncio.create_task(capacity.maintain()) if capacity.redis is not None else None
     app.state.public_status = StatusCache()
     cleanup_task = asyncio.create_task(cleanup_loop()) if cleanup_enabled() else None
     recovery_task = asyncio.create_task(recover_at_startup(app)) if os.getenv("DATABASE_URL") else None
@@ -104,6 +107,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        if renewal is not None:
+            renewal.cancel()
+            await asyncio.gather(renewal, return_exceptions=True)
+        await capacity.close()
         event(logging.INFO, "api.shutdown", "complete")
 
 
@@ -176,10 +183,11 @@ def health() -> dict[str, Literal["ok"]]:
 
 
 @app.get("/status", response_model=PublicStatus)
-def public_status(request: Request, response: Response) -> PublicStatus:
+async def public_status(request: Request, response: Response) -> PublicStatus:
     response.headers["Cache-Control"] = "no-store"
     cache: StatusCache = request.app.state.public_status
-    return cache.get(len(request.app.state.simulations), MAX_ACTIVE_SIMULATIONS)
+    capacity: RunCapacity = request.app.state.run_capacity
+    return await run_in_threadpool(cache.get, await capacity.count(), capacity.limit)
 
 
 def error_response(
@@ -300,41 +308,42 @@ async def recover_at_startup(app: FastAPI) -> None:
 
 
 async def resume_candidate(app: FastAPI, store: RunStore, candidate: RecoveryCandidate) -> None:
-    slots = app.state.simulation_slots
+    capacity: RunCapacity = app.state.run_capacity
     tasks = app.state.simulations
-    async with slots:
-        task = asyncio.current_task()
-        tasks.add(task)
-        token = run_context.set(candidate.run_id)
-        try:
-            while True:
-                run = await run_in_threadpool(store.get, candidate.owner_id, candidate.run_id)
-                if run is None or run.status not in {"queued", "running"}:
-                    return
-                if run.created_at <= datetime.now(UTC) - timedelta(minutes=10):
+    lease = await capacity.acquire()
+    task = asyncio.current_task()
+    tasks.add(task)
+    token = run_context.set(candidate.run_id)
+    try:
+        while True:
+            run = await run_in_threadpool(store.get, candidate.owner_id, candidate.run_id)
+            if run is None or run.status not in {"queued", "running"}:
+                return
+            if run.created_at <= datetime.now(UTC) - timedelta(minutes=10):
+                await persist_failure(store, candidate.owner_id, candidate.run_id, "RUN_INTERRUPTED",
+                                      "This run was interrupted and is too old to resume. Start a new run to try again.")
+                return
+            if candidate.mode == "live" and (os.getenv("AI_MODE") != "live" or not os.getenv("GROQ_API_KEY")):
+                await persist_failure(store, candidate.owner_id, candidate.run_id, "RUN_INTERRUPTED",
+                                      "Live mode is unavailable. This interrupted run could not resume.")
+                return
+            try:
+                idea = candidate.inputs.learner or run.idea
+                if idea is None:
                     await persist_failure(store, candidate.owner_id, candidate.run_id, "RUN_INTERRUPTED",
-                                          "This run was interrupted and is too old to resume. Start a new run to try again.")
+                                          "The saved run input is unavailable. Start a new run.")
                     return
-                if candidate.mode == "live" and (os.getenv("AI_MODE") != "live" or not os.getenv("GROQ_API_KEY")):
-                    await persist_failure(store, candidate.owner_id, candidate.run_id, "RUN_INTERRUPTED",
-                                          "Live mode is unavailable. This interrupted run could not resume.")
-                    return
-                try:
-                    idea = candidate.inputs.learner or run.idea
-                    if idea is None:
-                        await persist_failure(store, candidate.owner_id, candidate.run_id, "RUN_INTERRUPTED",
-                                              "The saved run input is unavailable. Start a new run.")
-                        return
-                    await complete_run(store, candidate.owner_id, candidate.run_id, idea, candidate.mode,
-                                       candidate.inputs.founder_rows, candidate.inputs.offer_replay, recovering=True)
-                    return
-                except RunLeaseBusy:
-                    await asyncio.sleep(1)
-        except RunStoreUnavailable:
-            event(logging.ERROR, "simulation.recovery", "failed", code="STORAGE_UNAVAILABLE")
-        finally:
-            run_context.reset(token)
-            tasks.discard(task)
+                await complete_run(store, candidate.owner_id, candidate.run_id, idea, candidate.mode,
+                                   candidate.inputs.founder_rows, candidate.inputs.offer_replay, recovering=True)
+                return
+            except RunLeaseBusy:
+                await asyncio.sleep(1)
+    except RunStoreUnavailable:
+        event(logging.ERROR, "simulation.recovery", "failed", code="STORAGE_UNAVAILABLE")
+    finally:
+        run_context.reset(token)
+        tasks.discard(task)
+        await capacity.release(lease)
 
 
 async def complete_run(
@@ -478,11 +487,14 @@ async def complete_run(
         event(logging.INFO, "simulation", "succeeded", started=started)
         return
     except asyncio.CancelledError:
-        worker.cancel()
         event(logging.WARNING, previous_node or "simulation", "interrupted", started=started, code=failure[0])
-        if not store.durable_checkpoints():
-            await persist_failure(store, user_id, run_id, *failure, prompt_hashes=used_prompt_hashes.copy(),
-                                  ai_usage=usage_snapshot())
+        try:
+            if not store.durable_checkpoints():
+                await persist_failure(store, user_id, run_id, *failure, prompt_hashes=used_prompt_hashes.copy(),
+                                      ai_usage=usage_snapshot())
+        finally:
+            with suppress(Exception):
+                await asyncio.shield(worker)
         raise
     except RunLeaseBusy:
         if recovering:
@@ -635,11 +647,12 @@ async def admit_simulation(
     if mode == "live" and not os.environ.get("GROQ_API_KEY"):
         return error_response(503, "LIVE_DISABLED", "Live simulation is not configured.")
 
-    slots = request.app.state.simulation_slots
-    if slots.locked():
+    capacity: RunCapacity = request.app.state.run_capacity
+    lease = await capacity.try_acquire()
+    if lease is None:
         return error_response(503, "CAPACITY_REACHED", "All simulation slots are busy. Try again shortly.", retryable=True)
-    await slots.acquire()
     started = monotonic()
+    run_id = None
     try:
         if offer_replay is not None:
             run_id = await run_in_threadpool(store.enqueue, user_id, idea, limiter, live=mode == "live",
@@ -652,41 +665,43 @@ async def admit_simulation(
         else:
             run_id = await run_in_threadpool(store.enqueue, user_id, idea, limiter, live=mode == "live")
     except RunNoLongerActive:
-        slots.release()
         return error_response(409, "OFFER_UNAVAILABLE", "The original evidence is no longer available for this offer.")
     except ProviderBudgetExhausted as exc:
-        slots.release()
         return error_response(503, "PROVIDER_QUOTA", "Live simulation is at its shared limit. Try again later.",
                               retry_after=exc.retry_after)
     except UserRateLimited as exc:
-        slots.release()
         return error_response(
             429, "USER_RATE_LIMIT", "You have used three runs in the past hour.",
             retry_after=exc.retry_after,
         )
     except RateLimitUnavailable:
-        slots.release()
         return error_response(
             503, "RATE_LIMIT_UNAVAILABLE", "Run admission is temporarily unavailable.",
             retryable=True,
         )
-    except BaseException:
-        slots.release()
-        raise
+    finally:
+        if run_id is None:
+            await capacity.release(lease)
 
     tasks = request.app.state.simulations
     event(logging.INFO, "simulation.admission", "accepted", started=started, run_id=run_id)
+
+    async def run_with_capacity() -> None:
+        try:
+            await complete_run(store, user_id, run_id, idea, mode, founder_rows, offer_replay)
+        finally:
+            await capacity.release(lease)
+
     token = run_context.set(run_id)
     try:
-        task = asyncio.create_task(complete_run(store, user_id, run_id, idea, mode, founder_rows, offer_replay))
+        task = asyncio.create_task(run_with_capacity())
+    except BaseException:
+        await capacity.release(lease)
+        raise
     finally:
         run_context.reset(token)
     tasks.add(task)
-    def release_slot(finished: asyncio.Task[None]) -> None:
-        tasks.discard(finished)
-        slots.release()
-
-    task.add_done_callback(release_slot)
+    task.add_done_callback(tasks.discard)
     request.state.verified_run_id = run_id
     response.headers["Location"] = f"/runs/{run_id}"
     return AcceptedRun(runId=run_id)

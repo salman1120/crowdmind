@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from src.api import main
 from src.api.model_usage import AIUsage
 from src.api.run_checkpoint import CheckpointSaver
+from src.api.run_capacity import RunCapacity
 from src.api.runs import RunStore
 from src.api.simulation import IdeaInput
 from src.api.simulation_graph import mock_chat, run_simulation
@@ -61,7 +62,7 @@ def test_startup_resumes_after_debate_without_repeating_it(postgres_user, monkey
 
     monkeypatch.setattr("src.api.simulation_graph.mock_debate_round", never_repeat)
     resume_app = FastAPI()
-    resume_app.state = SimpleNamespace(simulation_slots=asyncio.BoundedSemaphore(5), simulations=set())
+    resume_app.state = SimpleNamespace(run_capacity=RunCapacity(5), simulations=set())
     asyncio.run(main.recover_at_startup(resume_app))
     result = store.get(user, original)
     assert result is not None and result.status == "succeeded" and result.result is not None
