@@ -66,6 +66,84 @@ export type OfferComparison = {
   changes: { name: string; original: Decision; revised: Decision; original_reason: string; revised_reason: string }[];
 };
 
+export type LearnerLevel = "beginner" | "intermediate" | "advanced";
+type Understanding = "UNDERSTOOD" | "PARTIAL" | "LOST";
+type LearnerOpinion = { decision: Understanding; reason: string; confused_sentence: string | null };
+
+export type LearnerSimulation = {
+  mode: "learners";
+  level: LearnerLevel;
+  learners: { name: string; level: LearnerLevel; before: LearnerOpinion; after: LearnerOpinion }[];
+  debate: LearnerOpinion[][];
+  rewrite: { original: string; replacement: string; rationale: string };
+};
+
+const understandingLabel: Record<Understanding, string> = {
+  UNDERSTOOD: "Understood", PARTIAL: "Partial", LOST: "Lost",
+};
+
+function UnderstandingBadge({ decision }: { decision: Understanding }) {
+  const tone = { UNDERSTOOD: "vote-buy", PARTIAL: "shift", LOST: "vote-no" }[decision];
+  return <span className={`chip ${tone}`}>{understandingLabel[decision]}</span>;
+}
+
+function LearnerReport({ result, usage }: { result: LearnerSimulation; usage?: AIUsage | null }) {
+  const understood = result.learners.filter(({ after }) => after.decision === "UNDERSTOOD").length;
+  const initialUnderstood = result.learners.filter(({ before }) => before.decision === "UNDERSTOOD").length;
+  return <div className="report learner-report">
+    <section className="card headline" aria-labelledby="comprehension-heading">
+      <div className="headline-label"><ChartNoAxesCombined size={17} /><h3 id="comprehension-heading">Comprehension</h3></div>
+      <div className="purchase-summary">
+        <div><p className="big-percent">{understood}<span>/{result.learners.length}</span></p>
+          <p className="metric-caption">Understood after debate</p></div>
+        <div className="vote-comparison">
+          <div><small>Before debate</small><strong>{initialUnderstood} of {result.learners.length}</strong></div>
+          <div><small>Topic level</small><strong className="learner-level">{result.level}</strong></div>
+        </div>
+      </div>
+    </section>
+    <section className="card insight offer" aria-labelledby="rewrite-heading">
+      <div className="insight-title"><Lightbulb size={18} /><h3 id="rewrite-heading">Most useful rewrite</h3></div>
+      <div className="learner-rewrite">
+        <div><h4>Original sentence</h4><blockquote>{result.rewrite.original}</blockquote></div>
+        <div><h4>Suggested rewrite</h4><p>{result.rewrite.replacement}</p></div>
+      </div>
+      <p className="muted">{result.rewrite.rationale}</p>
+    </section>
+    <section aria-labelledby="learner-panel-heading">
+      <div className="report-section-heading"><h3 id="learner-panel-heading">Learner panel</h3>
+        <span className="muted">{result.learners.length} simulated learners</span></div>
+      <div className="customers">
+        {result.learners.map(({ name, level, before, after }) => <article key={name} className="card customer">
+          <header><Avatar name={name} /><h4>{name}</h4><UnderstandingBadge decision={after.decision} /></header>
+          <p className="muted learner-level">{level}</p>
+          <div><strong>Initial reaction · {understandingLabel[before.decision]}</strong><p>{before.reason}</p>
+            {before.confused_sentence && <div className="quote"><small>Confusing sentence</small><blockquote>{before.confused_sentence}</blockquote></div>}
+          </div>
+          <div><strong>After debate</strong><p>{after.reason}</p>
+            {after.confused_sentence && after.confused_sentence !== before.confused_sentence &&
+              <div className="quote"><small>Confusing sentence</small><blockquote>{after.confused_sentence}</blockquote></div>}
+          </div>
+        </article>)}
+      </div>
+    </section>
+    <section aria-labelledby="learner-debate-heading">
+      <div className="report-section-heading"><h3 id="learner-debate-heading">Learner debate</h3>
+        <span className="muted">{result.debate.length} rounds</span></div>
+      <div className="card timeline">{result.debate.map((round, number) => <section key={number} className="round">
+        <h4>Round {number + 1}</h4><ol>{round.map((turn, index) => {
+          const name = result.learners[index].name;
+          return <li key={name}><Avatar name={name} /><div className="chat-message">
+            <div><strong>{name}</strong><UnderstandingBadge decision={turn.decision} /></div>
+            <p>{turn.reason}</p>
+          </div></li>;
+        })}</ol>
+      </section>)}</div>
+    </section>
+    {usage && <UsageCard usage={usage} />}
+  </div>;
+}
+
 type UsageCounts = {
   input_tokens: number;
   output_tokens: number;
@@ -90,11 +168,13 @@ export const steps = [
   { id: "report", label: "Report", completeAt: 100, icon: ChartNoAxesCombined },
 ];
 
-export function Stepper({ progress, loading, failed }: {
+export function Stepper({ progress, loading, failed, learners = false }: {
   progress: { progress: number; current_step: string | null } | null;
   loading: boolean;
   failed: boolean;
+  learners?: boolean;
 }) {
+  const learnerLabels: Record<string, string> = {research: "Read article", personas: "Learners", initial_votes: "Reactions", report: "Rewrite"};
   return <ol className="card stepper" aria-label="Simulation progress">
     {steps.map(({ id, label, completeAt, icon: Icon }) => {
       const complete = (progress?.progress ?? 0) >= completeAt;
@@ -102,7 +182,7 @@ export function Stepper({ progress, loading, failed }: {
       const state = complete ? "complete" : current && failed ? "failed" : current && loading ? "active" : "pending";
       return <li key={id} className={`step ${state}`} aria-current={current ? "step" : undefined}>
         <span className="step-icon" aria-hidden="true">{complete ? <Check size={17} /> : state === "failed" ? <CircleAlert size={17} /> : <Icon size={17} />}</span>
-        <span>{label}<span className="sr-only">, {state === "active" ? "in progress" : state}</span></span>
+        <span>{learners ? learnerLabels[id] ?? label : label}<span className="sr-only">, {state === "active" ? "in progress" : state}</span></span>
       </li>;
     })}
   </ol>;
@@ -234,11 +314,12 @@ function BuyerSegments({ segments }: { segments: Segmentation }) {
 }
 
 export function Report({ result, usage, comparison, onTestOffer }: {
-  result: Simulation;
+  result: Simulation | LearnerSimulation;
   usage?: AIUsage | null;
   comparison?: OfferComparison | null;
   onTestOffer?: () => void;
 }) {
+  if ("mode" in result) return <LearnerReport result={result} usage={usage} />;
   const { low_percent: low, high_percent: high } = result.confidence_range;
   const report = result.report;
   const delta = report ? report.after.buy_percent - report.before.buy_percent : 0;

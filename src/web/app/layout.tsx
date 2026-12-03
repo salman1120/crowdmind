@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { connection } from "next/server";
 import type { ReactNode } from "react";
 import "./globals.css";
 
@@ -7,7 +8,9 @@ export const metadata: Metadata = {
   title: "Crowd Mind",
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  // Next needs the incoming CSP to apply its nonce to hydration scripts.
+  if (process.env.NODE_ENV !== "development") await connection();
   return (
     <html lang="en">
       <body>

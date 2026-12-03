@@ -15,18 +15,20 @@ from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables import Runnable, RunnableConfig
 from langchain_groq import ChatGroq
-from langgraph.graph import END, START, StateGraph
+from langgraph.graph import StateGraph
 from langgraph.types import Send
 from langsmith import tracing_context
 from pydantic import ValidationError
 
 from .demographics import PersonaProfile, sample_profiles
 from .groq_budget import ModelCapacityError
+from .langfuse_tracing import graph_trace
 from .model_providers import MODEL_TIMEOUT_SECONDS, FakeProvider, GeminiRequestError, Messages, Model
 from .model_usage import RunModelUsage, current_usage
 from .hybrid_search import EVIDENCE_LIMIT, MIN_RELEVANT_SOURCES, source_ref
 from .objections import group_objections, summarize_groups
 from .offer_replay import OfferEvidence, OfferReplay
+from .panel_graph import wire_panel_graph
 from .prompts import prompt_hashes, prompt_text
 from .rate_limit import RateLimitUnavailable
 from .research import (
@@ -680,22 +682,16 @@ def run_simulation(
             )
         return {"result": result}
 
+    trace = graph_trace("product_panel")
     graph = StateGraph(SimulationState, input_schema=SimulationInput)
-    graph.add_node("research", find_evidence)
-    graph.add_node("personas", personas)
-    graph.add_node("prepare_reactions", prepare_reactions)
-    graph.add_node("react_persona", react_persona, input_schema=ReactionInput)
-    graph.add_node("collect_reactions", collect_reactions)
-    graph.add_node("debate", debate)
-    graph.add_node("report", report)
-    graph.add_edge(START, "research")
-    graph.add_edge("research", "personas")
-    graph.add_edge("personas", "prepare_reactions")
-    graph.add_conditional_edges("prepare_reactions", fan_out, ["react_persona"])
-    graph.add_edge("react_persona", "collect_reactions")
-    graph.add_edge("collect_reactions", "debate")
-    graph.add_conditional_edges("debate", after_debate)
-    graph.add_edge("report", END)
+    graph.add_node("research", trace.node("research", find_evidence))
+    graph.add_node("personas", trace.node("personas", personas))
+    graph.add_node("prepare_reactions", trace.node("prepare_reactions", prepare_reactions))
+    graph.add_node("react_persona", trace.node("react_persona", react_persona), input_schema=ReactionInput)
+    graph.add_node("collect_reactions", trace.node("collect_reactions", collect_reactions))
+    graph.add_node("debate", trace.node("debate", debate))
+    graph.add_node("report", trace.node("report", report))
+    wire_panel_graph(graph, fan_out, after_debate)
     started = monotonic()
     status = "failed"
     try:
@@ -718,6 +714,7 @@ def run_simulation(
         status = "succeeded"
         return result
     finally:
+        trace.finish(status == "succeeded")
         try:
             index.close()
         finally:

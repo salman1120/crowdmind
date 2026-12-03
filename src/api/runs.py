@@ -3,7 +3,7 @@ import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 import psycopg
@@ -12,6 +12,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel
 
 from .founder_evidence import delete_founder_vectors
+from .learner_models import LearnerInput, LearnerResult
 from .model_usage import AIUsage
 from .offer_replay import OfferComparison, SavedOfferEvidence, compare_offers
 from .rate_limit import RUN_LIMIT, RunQuota, UpstashRateLimiter, summarize_quota
@@ -46,11 +47,12 @@ class RunSummary(BaseModel):
     idea_name: str
     status: str
     created_at: datetime
+    simulation_kind: Literal["product", "learners"] = "product"
 
 
 class RunDetail(RunSummary):
-    idea: IdeaInput
-    result: SimulationResult | None = None
+    idea: IdeaInput | None = None
+    result: SimulationResult | LearnerResult | None = None
     prompt_hashes: dict[str, str] | None = None
     ai_usage: AIUsage | None = None
     share_available: bool = False
@@ -96,11 +98,14 @@ class RunStore:
 
     @timed_step("storage.enqueue")
     def enqueue(
-        self, user_id: UUID, idea: IdeaInput, limiter: UpstashRateLimiter, *, live: bool = False,
+        self, user_id: UUID, idea: IdeaInput | LearnerInput, limiter: UpstashRateLimiter, *, live: bool = False,
         has_founder_vectors: bool = False, rerun_of: UUID | None = None,
         inputs: RunInputs | None = None,
     ) -> UUID:
         run_id = uuid4()
+        product = idea if isinstance(idea, IdeaInput) else None
+        if isinstance(idea, LearnerInput):
+            inputs = RunInputs(learner=idea)
         with self.connection(user_id) as conn:
             conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 37))", (str(user_id),))
             if rerun_of is not None and conn.execute("""
@@ -126,10 +131,12 @@ class RunStore:
             conn.execute("""
                 INSERT INTO private.runs
                     (id, user_id, idea_name, description, target_customer, price_inr,
-                     category_input, deadline_at, has_founder_vectors, rerun_of)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, clock_timestamp() + interval '85 seconds', %s, %s)
-                """, (run_id, user_id, idea.name, idea.description, idea.target_customer,
-                      idea.price_inr, idea.category or None, has_founder_vectors, rerun_of))
+                     category_input, deadline_at, has_founder_vectors, rerun_of, simulation_kind)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, clock_timestamp() + interval '85 seconds', %s, %s, %s)
+                """, (run_id, user_id, idea.name, product.description if product else None,
+                      product.target_customer if product else None, product.price_inr if product else None,
+                      product.category or None if product else None, has_founder_vectors, rerun_of,
+                      "product" if product else "learners"))
             conn.execute(
                 "INSERT INTO private.admissions (run_id, user_id) VALUES (%s, %s)",
                 (run_id, user_id),
@@ -320,7 +327,7 @@ class RunStore:
 
     @timed_step("storage.finalize")
     def finish(
-        self, user_id: UUID, run_id: UUID, result: SimulationResult, *, prompt_hashes: dict[str, str] | None = None,
+        self, user_id: UUID, run_id: UUID, result: SimulationResult | LearnerResult, *, prompt_hashes: dict[str, str] | None = None,
         ai_usage: AIUsage | None = None, offer_evidence: SavedOfferEvidence | None = None,
     ) -> bool:
         with self.connection(user_id) as conn:
@@ -390,7 +397,7 @@ class RunStore:
             self.reconcile(conn, user_id)
             rows = conn.execute(
                 """
-                SELECT id, idea_name, status, created_at
+                SELECT id, idea_name, status, created_at, simulation_kind
                 FROM private.runs WHERE user_id = %s
                 ORDER BY created_at DESC, id DESC LIMIT %s
                 """,
@@ -403,7 +410,7 @@ class RunStore:
             return conn.execute("""
                 INSERT INTO private.report_shares (run_id, nonce, expires_at)
                 SELECT id, %s, to_timestamp(%s) FROM private.runs
-                WHERE id = %s AND user_id = %s AND status = 'succeeded'
+                WHERE id = %s AND user_id = %s AND status = 'succeeded' AND simulation_kind = 'product'
                 ON CONFLICT (run_id) DO UPDATE SET nonce = excluded.nonce, expires_at = excluded.expires_at
                 """, (key.nonce, key.expires_at, key.run_id, user_id)).rowcount == 1
 
@@ -422,7 +429,7 @@ class RunStore:
             with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=5) as conn:
                 row = conn.execute("""
                     SELECT report.payload, run.has_founder_vectors FROM private.report_shares AS share
-                    JOIN private.runs AS run ON run.id = share.run_id AND run.status = 'succeeded'
+                    JOIN private.runs AS run ON run.id = share.run_id AND run.status = 'succeeded' AND run.simulation_kind = 'product'
                     JOIN private.reports AS report ON report.run_id = run.id
                     WHERE share.run_id = %s AND share.nonce = %s AND share.expires_at = to_timestamp(%s)
                       AND share.expires_at > clock_timestamp()
@@ -449,7 +456,7 @@ class RunStore:
             self.reconcile(conn, user_id)
             row = conn.execute(
                 """
-                SELECT r.id, r.idea_name, r.status, r.created_at,
+                SELECT r.id, r.idea_name, r.status, r.created_at, r.simulation_kind,
                        r.description, r.target_customer, r.price_inr, r.category_input,
                        r.current_step, r.progress, r.failure_code, r.failure_message, r.retry_after_seconds,
                        r.prompt_hashes, r.ai_usage, r.rerun_of, p.payload, original_report.payload AS original_payload,
@@ -464,21 +471,28 @@ class RunStore:
             ).fetchone()
         if row is None:
             return None
-        # Historical rows were validated by the admission rules in force at the time.
-        idea = IdeaInput.model_construct(
-            name=row["idea_name"], description=row["description"],
-            target_customer=row["target_customer"], price_inr=str(row["price_inr"]),
-            category=row["category_input"],
-        )
-        result = SimulationResult.model_validate(row["payload"]) if row["payload"] else None
-        original = SimulationResult.model_validate(row["original_payload"]) if result and row["original_payload"] else None
+        idea = None
+        result: SimulationResult | LearnerResult | None = None
+        comparison = None
+        if row["simulation_kind"] == "product":
+            # Historical rows were validated by the admission rules in force at the time.
+            idea = IdeaInput.model_construct(
+                name=row["idea_name"], description=row["description"], target_customer=row["target_customer"],
+                price_inr=str(row["price_inr"]), category=row["category_input"],
+            )
+            if row["payload"] is not None:
+                result = SimulationResult.model_validate(row["payload"])
+                if row["original_payload"] is not None:
+                    comparison = compare_offers(SimulationResult.model_validate(row["original_payload"]), result)
+        elif row["payload"] is not None:
+            result = LearnerResult.model_validate(row["payload"])
         return RunDetail(**RunSummary.model_validate(row).model_dump(),
                          idea=idea, prompt_hashes=row["prompt_hashes"], ai_usage=row["ai_usage"],
                          current_step=row["current_step"], progress=row["progress"],
                          failure_code=row["failure_code"], failure_message=row["failure_message"],
                          retry_after_seconds=row["retry_after_seconds"],
                          rerun_of=row["rerun_of"], can_test_offer=row["can_test_offer"],
-                         offer_comparison=compare_offers(original, result) if original and result else None,
+                         offer_comparison=comparison,
                          result=result)
 
 

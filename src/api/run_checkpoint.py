@@ -12,6 +12,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from pydantic import BaseModel, Field
 
+from .learner_models import LearnerInput
 from .model_usage import AIUsage
 from .offer_replay import OfferReplay
 from .research import Comment
@@ -25,6 +26,7 @@ class RunLeaseBusy(Exception):
 class RunInputs(BaseModel):
     founder_rows: list[Comment] = Field(default_factory=list)
     offer_replay: OfferReplay | None = None
+    learner: LearnerInput | None = None
 
 
 @dataclass(frozen=True)
@@ -51,6 +53,10 @@ class CheckpointSaver(InMemorySaver):
         ] + [
             ("src.api.research", "Comment"), ("src.api.run_events", "EventDraft"),
             ("src.api.offer_replay", "OfferEvidence"), ("langgraph.types", "Send"),
+        ] + [
+            ("src.api.learner_models", name) for name in (
+                "LearnerInput", "LearnerPanel", "LearnerVote", "LearnerRoundDraft", "LearnerResult",
+            )
         ]))
         self.persist = persist
         self.metadata = metadata

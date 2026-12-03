@@ -205,3 +205,20 @@ it("shows judged results, attributed objections and changes for a revised offer"
   rerender(<Report result={result} comparison={comparison} onTestOffer={() => undefined} />);
   expect(screen.getByRole("button", { name: "Test this offer" })).toBeTruthy();
 });
+
+it("shows learner verdicts, exact passages, debate and one rewrite using learner labels", () => {
+  const partial = { decision: "PARTIAL" as const, reason: "The second clause is unclear.", confused_sentence: "Water cools,  forming drops." };
+  const understood = { decision: "UNDERSTOOD" as const, reason: "The example helped.", confused_sentence: null };
+  render(<Report result={{
+    mode: "learners", level: "beginner",
+    learners: [{name: "Mira", level: "beginner", before: partial, after: understood}],
+    debate: [[understood]],
+    rewrite: { original: partial.confused_sentence, replacement: "Cool water vapor forms drops.", rationale: "Makes the subject explicit." },
+  }} />);
+  expect(screen.getByRole("heading", { name: "Comprehension" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Learner debate" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Most useful rewrite" })).toBeTruthy();
+  expect(screen.getByText("Cool water vapor forms drops.")).toBeTruthy();
+  expect(screen.getAllByText("Water cools,  forming drops.", { normalizer: (text) => text })).toHaveLength(2);
+  expect(screen.queryByRole("heading", { name: "Purchase intent" })).toBeNull();
+});

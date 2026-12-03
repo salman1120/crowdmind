@@ -103,7 +103,7 @@ def cleanup_interval() -> int:
     return seconds if seconds > 0 else DEFAULT_INTERVAL
 
 
-def cleanup_vectors(cutoff: int, now: int) -> None:
+def cleanup_vectors(cutoff: int, now: int) -> bool:
     base, key = qdrant_settings()
     try:
         response = request_json(
@@ -117,11 +117,12 @@ def cleanup_vectors(cutoff: int, now: int) -> None:
         )
     except ProviderHttpError as exc:
         if exc.status == 404:
-            return
+            return False
         raise
     result = response.get("result")
     if not isinstance(result, dict) or result.get("status") != "completed":
         raise ResearchUnavailable()
+    return True
 
 
 def cleanup_once() -> None:
@@ -151,8 +152,7 @@ def cleanup_once() -> None:
                     break
             metrics[name] = total
         if os.environ.get("AI_MODE") == "live" or os.environ.get("QDRANT_URL"):
-            cleanup_vectors(int(cutoff.timestamp()), int(now.timestamp()))
-            metrics["qdrant_delete_requests"] = 1
+            metrics["qdrant_delete_completed"] = int(cleanup_vectors(int(cutoff.timestamp()), int(now.timestamp())))
         event(logging.INFO, "retention.cleanup", "succeeded", started=started, metrics=metrics)
 
 

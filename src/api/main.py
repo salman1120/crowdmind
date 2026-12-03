@@ -8,6 +8,7 @@ from math import ceil
 from pathlib import Path
 from time import monotonic, time
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from dotenv import load_dotenv
@@ -24,6 +25,8 @@ from .cleanup import cleanup_enabled, cleanup_loop
 from .groq_budget import GroqBudget, ModelCapacityError
 from .groq_routing import FAST_MODEL, REASONING_MODEL, GroqRouting
 from .migrate import migrate
+from .learner_graph import run_learner_simulation
+from .learner_models import LearnerInput, LearnerPanel, LearnerResult, LearnerRoundDraft
 from .model_providers import (
     DEFAULT_GEMINI_MODEL, GeminiProvider, GeminiRequestError, retry_after_seconds,
 )
@@ -46,7 +49,10 @@ from .runs import (
 from .founder_evidence import MAX_CSV_BYTES, FounderCSV, InvalidFounderCSV
 from .research import Comment, InsufficientEvidence, MockResearch, ResearchUnavailable
 from .research_providers import LiveResearch
-from .simulation import BiasFlags, DebateRound, IdeaInput, ObjectionNames, PersonaAnswers, PersonaPanel, QualityCheck, SearchPhrase
+from .simulation import (
+    BiasFlags, DebateRound, IdeaInput, ObjectionNames, PersonaAnswers, PersonaPanel, QualityCheck, SearchPhrase,
+    SimulationResult,
+)
 from .simulation_graph import (
     InvalidCitationOutput, InvalidPanelOutput, live_model, mock_chat, run_simulation,
 )
@@ -70,6 +76,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     started = monotonic()
     event(logging.INFO, "api.startup", "started")
     try:
+        if os.environ.get("APP_ENV") == "production" or os.environ.get("RENDER"):
+            require_https_origin(os.environ.get("FRONTEND_ORIGIN", ""))
         await run_in_threadpool(migrate)
     except Exception:
         event(logging.ERROR, "api.startup", "failed", started=started, code="STARTUP_FAILED")
@@ -99,6 +107,22 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 def frontend_origins(origin: str, *, local_dev: bool) -> list[str]:
     loopback = ["http://localhost:3000", "http://127.0.0.1:3000"]
     return loopback if local_dev and origin in loopback else [origin]
+
+
+def require_https_origin(origin: str) -> None:
+    try:
+        parsed = urlsplit(origin)
+        port = parsed.port
+    except ValueError:
+        parsed, port = None, None
+    if (
+        parsed is None or parsed.scheme != "https" or not parsed.hostname
+        or origin != f"https://{parsed.netloc}" or parsed.username is not None
+        or parsed.netloc != f"{parsed.hostname}{f':{port}' if port else ''}"
+        or any(char not in "abcdefghijklmnopqrstuvwxyz0123456789.-" for char in parsed.hostname)
+        or port == 443
+    ):
+        raise RuntimeError("Set FRONTEND_ORIGIN to the exact HTTPS frontend origin.")
 
 
 app = FastAPI(title="Crowd Mind", lifespan=lifespan)
@@ -174,10 +198,11 @@ class SimulationBodyLimit:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         path = scope["path"].rstrip("/") if scope["type"] == "http" else ""
-        if scope["type"] != "http" or scope["method"] != "POST" or path not in {"/simulate", "/simulate/with-evidence", "/shared/report"}:
+        if scope["type"] != "http" or scope["method"] != "POST" or path not in {"/simulate", "/simulate/with-evidence", "/simulate/learners", "/shared/report"}:
             await self.app(scope, receive, send)
             return
-        limit = MAX_UPLOAD_BODY_BYTES if path == "/simulate/with-evidence" else MAX_SIMULATION_BODY_BYTES
+        limit = {"/simulate/with-evidence": MAX_UPLOAD_BODY_BYTES,
+                 "/simulate/learners": 40 * 1024}.get(path, MAX_SIMULATION_BODY_BYTES)
         body = bytearray()
         while True:
             message = await receive()
@@ -282,7 +307,12 @@ async def resume_candidate(app: FastAPI, store: RunStore, candidate: RecoveryCan
                                           "Live mode is unavailable. This interrupted run could not resume.")
                     return
                 try:
-                    await complete_run(store, candidate.owner_id, candidate.run_id, run.idea, candidate.mode,
+                    idea = candidate.inputs.learner or run.idea
+                    if idea is None:
+                        await persist_failure(store, candidate.owner_id, candidate.run_id, "RUN_INTERRUPTED",
+                                              "The saved run input is unavailable. Start a new run.")
+                        return
+                    await complete_run(store, candidate.owner_id, candidate.run_id, idea, candidate.mode,
                                        candidate.inputs.founder_rows, candidate.inputs.offer_replay, recovering=True)
                     return
                 except RunLeaseBusy:
@@ -295,7 +325,7 @@ async def resume_candidate(app: FastAPI, store: RunStore, candidate: RecoveryCan
 
 
 async def complete_run(
-    store: RunStore, user_id: UUID, run_id: UUID, idea: IdeaInput, mode: str,
+    store: RunStore, user_id: UUID, run_id: UUID, idea: IdeaInput | LearnerInput, mode: str,
     founder_rows: list[Comment] | None = None, offer_replay: OfferReplay | None = None,
     *, recovering: bool = False,
 ) -> None:
@@ -336,6 +366,21 @@ async def complete_run(
         with store.worker_lease(run_id):
             execute_with_lease()
 
+    def configure_provider(checkpointer: CheckpointSaver | None) -> GroqRouting:
+        gemini_key = os.environ.get("GEMINI_API_KEY")
+        gemini_model = os.environ.get("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL
+        fast = os.environ.get("GROQ_FAST_MODEL") or os.environ.get("GROQ_MODEL") or FAST_MODEL
+        reasoning = os.environ.get("GROQ_REASONING_MODEL") or REASONING_MODEL
+        if {fast, reasoning} - {FAST_MODEL, REASONING_MODEL}:
+            raise RateLimitUnavailable()
+        provider = GroqRouting(
+            live_model(fast), live_model(reasoning),
+            GeminiProvider(gemini_key, gemini_model) if gemini_key else None, deadline, GroqBudget(),
+        )
+        if checkpointer is not None and checkpointer.previous_usage is not None:
+            provider.provider.retry_available = checkpointer.previous_usage.transport_retries == 0
+        return provider
+
     def execute_with_lease() -> None:
         nonlocal deadline, prior_runtime
         if recovering:
@@ -354,7 +399,18 @@ async def complete_run(
             if checkpointer.previous_usage is not None:
                 run_usage.restore(checkpointer.previous_usage)
                 prior_runtime = checkpointer.previous_usage.duration_ms
-        if mode == "mock":
+        provider = configure_provider(checkpointer) if mode == "live" else None
+        result: LearnerResult | SimulationResult
+        if isinstance(idea, LearnerInput):
+            result = run_learner_simulation(
+                idea, on_node,
+                panel_chat=provider.structured(LearnerPanel) if provider else None,
+                debate_chat=provider.structured(LearnerRoundDraft, reasoning=True) if provider else None,
+                step_scope=provider.step if provider else None,
+                used_prompt_hashes=used_prompt_hashes, run_usage=run_usage, publish_events=publish_events,
+                checkpointer=checkpointer, checkpoint_thread=str(run_id),
+            )
+        elif provider is None:
             profiles = [persona.profile for persona in offer_replay.personas] if offer_replay is not None else None
             chat = (mock_chat(idea, use_budgets=True, profiles=profiles) if profiles is not None
                     else mock_chat(idea, use_budgets=True))
@@ -365,18 +421,6 @@ async def complete_run(
                 checkpointer=checkpointer, checkpoint_thread=str(run_id),
             )
         else:
-            gemini_key = os.environ.get("GEMINI_API_KEY")
-            gemini_model = os.environ.get("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL
-            fast = os.environ.get("GROQ_FAST_MODEL") or os.environ.get("GROQ_MODEL") or FAST_MODEL
-            reasoning = os.environ.get("GROQ_REASONING_MODEL") or REASONING_MODEL
-            if {fast, reasoning} - {FAST_MODEL, REASONING_MODEL}:
-                raise RateLimitUnavailable()
-            provider = GroqRouting(
-                live_model(fast), live_model(reasoning),
-                GeminiProvider(gemini_key, gemini_model) if gemini_key else None, deadline, GroqBudget(),
-            )
-            if checkpointer is not None and checkpointer.previous_usage is not None:
-                provider.provider.retry_available = checkpointer.previous_usage.transport_retries == 0
             research = LiveResearch(
                 run_id, owner_id=user_id if founder_rows else None, founder_rows=founder_rows,
                 founder_write=lambda: store.founder_write(user_id, run_id),
@@ -501,6 +545,18 @@ async def simulate(
     return await admit_simulation(idea, request, response, user_id, store, limiter)
 
 
+@app.post("/simulate/learners", response_model=AcceptedRun, status_code=202)
+async def simulate_learners(
+    lesson: LearnerInput,
+    request: Request,
+    response: Response,
+    user_id: Annotated[UUID, Depends(require_user)],
+    store: Annotated[RunStore, Depends(get_store)],
+    limiter: Annotated[UpstashRateLimiter, Depends(get_rate_limiter)],
+) -> AcceptedRun | JSONResponse:
+    return await admit_simulation(lesson, request, response, user_id, store, limiter)
+
+
 @app.post("/simulate/with-evidence", response_model=AcceptedRun, status_code=202)
 async def simulate_with_evidence(
     idea: IdeaInput,
@@ -530,7 +586,7 @@ async def test_offer(
         return error_response(404, "RUN_NOT_FOUND", "Run not found.")
     result = original.result
     saved = await run_in_threadpool(store.get_offer_evidence, user_id, run_id) if original.can_test_offer else None
-    if result is None or result.report is None or saved is None:
+    if not isinstance(result, SimulationResult) or result.report is None or saved is None or original.idea is None:
         return error_response(409, "OFFER_UNAVAILABLE", "The original evidence is no longer available for this offer.")
     personas = [OfferPersona(name=customer.name, profile=customer.profile)
                 for customer in result.customers if customer.profile is not None]
@@ -545,7 +601,7 @@ async def test_offer(
 
 
 async def admit_simulation(
-    idea: IdeaInput, request: Request, response: Response, user_id: UUID,
+    idea: IdeaInput | LearnerInput, request: Request, response: Response, user_id: UUID,
     store: RunStore, limiter: UpstashRateLimiter, *, founder_rows: list[Comment] | None = None,
     offer_replay: OfferReplay | None = None,
 ) -> AcceptedRun | JSONResponse:
@@ -640,7 +696,7 @@ def get_run(
     if run is None:
         return error_response(404, "RUN_NOT_FOUND", "Run not found.")
     response.headers["Cache-Control"] = "private, no-store"
-    run.share_available = share_secret() is not None and run.status == "succeeded"
+    run.share_available = share_secret() is not None and run.status == "succeeded" and run.simulation_kind == "product"
     return run
 
 

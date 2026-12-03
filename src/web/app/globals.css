@@ -276,3 +276,12 @@ textarea { resize: vertical; }
 .offer-vote-changes { display: grid; gap: var(--s3); padding: 0; list-style: none; }
 .offer-vote-changes li > div { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }
 .offer-vote-changes small { display: block; }
+
+.workspace-modes { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.form-card form[hidden] { display: none; }
+.learner-level { text-transform: capitalize; }
+.learner-rewrite { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); gap: var(--s3); }
+.learner-rewrite blockquote, .learner-rewrite p, .learner-report .quote blockquote { white-space: pre-wrap; }
+.learner-form select { width: 100%; padding: var(--s2); border: 1px solid var(--line); border-radius: var(--radius);
+  font: inherit; color: inherit; background: var(--surface); }
+.learner-rewrite blockquote, .learner-rewrite p { margin: var(--s2) 0 0; }

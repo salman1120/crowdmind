@@ -105,6 +105,14 @@ Live reports embed distinct objection labels with the existing Cloudflare model 
 
 After bias recheck and objection clustering, a separate optional GPT-OSS 120B request audits reason support, objection alignment, and offer fit. It returns a 1–5 score and short note per criterion plus unsupported persona IDs. Budget, deadline, and provider failures omit the quality check without changing the verdict. Mock mode uses a deterministic local check.
 
+### Learners mode
+
+Learners uses the same LangGraph stage sequence for reading, persona assessment, reactions, debate, and report. The owner submits up to 3,000 characters of tutorial or article text and chooses beginner, intermediate, or advanced. The same hourly allowance and five execution slots cover both modes.
+
+Five fixed personas assess comprehension with `UNDERSTOOD`, `PARTIAL`, or `LOST`. The model receives numbered sentences with contact details redacted. A partial or lost reaction must reference a valid original sentence. The API takes the shown excerpt directly from that sentence. Two debate rounds produce a single final rewrite, with its original sentence and rationale. The owner can reopen the learner report from history. Public product share links and better-offer reruns stay on product reports.
+
+The article is saved as private background-job input so the job can resume from a checkpoint. Finalization or retention removes that input. The private report keeps the selected exact sentences and rewrite until the owner deletes it. Learner inference uses the existing model budget ledger. Mock uses deterministic local judgements and a local rewrite without needing API keys.
+
 ### Prompt versions
 
 Versioned prompt constants and validation-retry instructions are kept in `src/api/prompts.py`. The golden test checks their UTF-8 SHA-256 digests. When changing a prompt, bump its version and regenerate the manifest with the command in the test failure. Terminal runs save only the digests of templates attempted by the graph, including any retry templates. The owner-scoped run detail exposes these digests. Older runs have a null manifest.
@@ -161,7 +169,7 @@ Postgres is authoritative. Use UUIDs for runs and UTC `timestamptz` for timestam
 
 FastAPI starts one internal asyncio task in live mode by default. It runs a cycle at startup and waits `CLEANUP_INTERVAL_SECONDS` (900 by default) between cycles. The task sends blocking work to a thread and uses a Postgres session advisory lock to skip concurrent cycles. Each cycle deletes category cache rows older than 24 hours and admissions older than one hour in batches of 1,000. It makes one source-independent Qdrant filter delete for points older than 24 hours, including legacy points whose old 24-hour expiry has elapsed. New Qdrant points have an integer `created_at` payload index, and the cache namespace was changed so legacy points cannot be returned through old cache pointers.
 
-The same cycle clears `customers[].citation.quote` on reports older than 30 days, in batches of 1,000 and only on rows with quote text. Source URLs, verdicts, and all other report fields remain. Runs and reports stay readable by their owner until deletion. Logs contain counts, timing and a safe failure code. A failed cycle retries at the next interval. Mock mode requires explicit opt-in. There is no public cleanup endpoint. [Qdrant point deletion](https://api.qdrant.tech/api-reference/points/delete-points) · [YouTube developer policies](https://developers.google.com/youtube/terms/developer-policies)
+The same cycle clears `customers[].citation.quote` on reports older than 30 days, in batches of 1,000 and only on rows with quote text. Source URLs, verdicts, and all other report fields remain. Runs and reports stay readable by their owner until deletion. Logs contain counts, timing and a safe failure code. The `qdrant_delete_completed` field distinguishes an acknowledged deletion from a missing collection. A failed cycle retries at the next interval. Mock mode requires explicit opt-in. There is no public cleanup endpoint. [Qdrant point deletion](https://api.qdrant.tech/api-reference/points/delete-points) · [YouTube developer policies](https://developers.google.com/youtube/terms/developer-policies)
 
 ### HTTP API
 
@@ -169,6 +177,7 @@ FastAPI exposes versioned JSON under `/v1`. Live calls require `Authorization: B
 
 | Method and path | Auth | Response |
 | --- | --- | --- |
+| `POST /simulate/learners` | Bearer | `202` using one shared hourly slot. Body contains `article` and `level`. |
 | `POST /simulate` | Bearer | `202 {"runId":"<uuid>"}` after admission, with `Location: /runs/{id}`. Defaults to `AI_MODE=mock`. |
 | `POST /runs/{id}/test-offer` | Bearer | `202` using one hourly slot. Returns 404 for an inaccessible original and 409 when its saved evidence is unavailable. |
 | `GET /runs?limit=20` | Bearer | `200 {"items":[...]}` with the caller’s run summaries, newest first. Limit 1–50. |
@@ -209,6 +218,8 @@ Owner-only `GET /runs/{id}/events` streams committed progress, reactions and deb
 ### Browser compatibility
 
 Web changes must use APIs, CSS, and assets supported by current stable Chrome, Edge, Firefox, and Safari, with feature detection and a working fallback for features outside that baseline. Verify the affected flows at desktop and narrow mobile widths, including keyboard focus, dialogs, disabled controls, and error recovery. Use Chromium, Firefox, and WebKit for automated coverage. Verify native Safari on macOS separately, and use iOS Safari for touch-specific changes. Record tested browsers and versions alongside release evidence.
+
+Production pages render per request with a CSP nonce for Next.js scripts. The policy permits the configured API and Supabase connections, permits the Cloudflare challenge origin when Turnstile is configured, and denies framing. Hosted API startup requires an exact HTTPS frontend origin and `sslmode=verify-full` for database connections. [Security release checks](security-operations.md#s10--browser-and-transport)
 
 **Run summary.** The create and list responses use the same summary shape. The list envelope wraps these summaries. Timestamps use ISO 8601 UTC.
 
@@ -429,6 +440,14 @@ Local keyless graph benchmark using Python 3.13.18, 8 warmups, 40 serial samples
 The reaction fan-out adds scheduling overhead to this CPU-light benchmark. It preserves panel order and the original verified citation for every persona. The measured improvement is fewer embedding requests for warm or overlapping searches. No hosted latency improvement is inferred from the mock numbers.
 
 Structured `[CM]` logs report graph-node durations, each debate round, and a per-run model usage summary even when graph execution fails. Model attempts count graph invocations, including local fake calls and invalid-output retries. The usage summary’s call and token fields cover Groq. Per-call provider logs show actual Groq and Gemini dispatches, including retries. Compare `llm_responses_with_usage` with `llm_calls` before interpreting token totals, especially after failed requests. Prompt JSON uses compact UTF-8 serialization. No prompt, quote, or reasoning text is logged.
+
+### Optional Langfuse tracing
+
+Set both `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` on the API service to trace product and Learners graphs in mock or live mode. Leave either key unset to disable export. `LANGFUSE_BASE_URL` selects the HTTPS project server and defaults to `https://cloud.langfuse.com`. `LANGFUSE_HOST` is an alias used when `LANGFUSE_BASE_URL` is unset. The API sends batched OTLP/HTTP JSON to Langfuse using its project keys. [Langfuse OpenTelemetry endpoint](https://langfuse.com/integrations/native/opentelemetry)
+
+Each graph execution has a root span and one child span per executed node. Each parallel reaction and debate round has its own span. A resumed execution creates a fresh trace for the nodes it executes. Node spans carry input, output, and total token counts from Groq and Gemini responses that reported usage, including retries. Mock nodes and nodes with no reported usage show zero. The exporter sends only fixed graph and node names, random trace and span IDs, timing, success or error status, and numeric usage. It excludes account emails, user and run IDs, prompts, idea and article text, reports, comment text and author data, and exception details.
+
+The API queues exports in memory and sends them in a background thread. Export errors, a full queue, or process shutdown can drop a trace without affecting simulation results.
 
 ### Testing the better offer
 

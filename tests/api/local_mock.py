@@ -9,6 +9,7 @@ import uvicorn
 
 from src.api.auth import require_user
 from src.api.main import app
+from src.api.learner_models import LearnerInput, LearnerResult
 from src.api.model_usage import AIUsage
 from src.api.offer_replay import SavedOfferEvidence, compare_offers
 from src.api.rate_limit import RunQuota, UpstashRateLimiter, UserRateLimited, get_rate_limiter, summarize_quota
@@ -37,7 +38,7 @@ class MemoryRunStore(RunStore):
         return False
 
     def enqueue(
-        self, user_id: UUID, idea: IdeaInput, limiter: UpstashRateLimiter, *, live: bool = False,
+        self, user_id: UUID, idea: IdeaInput | LearnerInput, limiter: UpstashRateLimiter, *, live: bool = False,
         has_founder_vectors: bool = False, rerun_of: UUID | None = None,
         inputs: RunInputs | None = None,
     ) -> UUID:
@@ -52,7 +53,9 @@ class MemoryRunStore(RunStore):
                 (run_id, int(date.timestamp() * 1000)) for run_id, date in admissions.items()
             ])
             run = RunDetail(
-                id=uuid4(), idea_name=idea.name, status="queued", created_at=now, idea=idea, rerun_of=rerun_of,
+                id=uuid4(), idea_name=idea.name, status="queued", created_at=now, rerun_of=rerun_of,
+                idea=idea if isinstance(idea, IdeaInput) else None,
+                simulation_kind="product" if isinstance(idea, IdeaInput) else "learners",
             )
             if live:
                 limiter.reserve_live_run(run.id, int(now.timestamp() * 1000))
@@ -95,7 +98,7 @@ class MemoryRunStore(RunStore):
                                            if item.seq > after][:64])
 
     def finish(
-        self, user_id: UUID, run_id: UUID, result: SimulationResult, *, prompt_hashes: dict[str, str] | None = None,
+        self, user_id: UUID, run_id: UUID, result: SimulationResult | LearnerResult, *, prompt_hashes: dict[str, str] | None = None,
         ai_usage: AIUsage | None = None, offer_evidence: SavedOfferEvidence | None = None,
     ) -> bool:
         return self.update(user_id, run_id, status="succeeded", current_step="done", progress=100, result=result,
@@ -145,7 +148,7 @@ class MemoryRunStore(RunStore):
     def create_share(self, user_id: UUID, key: ShareKey) -> bool:
         with self.lock:
             row = self.rows.get(user_id, {}).get(key.run_id)
-            if row is None or row.status != "succeeded":
+            if row is None or row.status != "succeeded" or row.simulation_kind != "product":
                 return False
             self.shares[key.run_id] = key
             return True
@@ -161,7 +164,7 @@ class MemoryRunStore(RunStore):
                 return None
             for rows in self.rows.values():
                 row = rows.get(key.run_id)
-                if row is not None and row.result is not None:
+                if row is not None and isinstance(row.result, SimulationResult):
                     return public_report(row.result, founder_run=False)
             return None
 
@@ -183,7 +186,9 @@ class MemoryRunStore(RunStore):
             if row is None:
                 return None
             parent = rows.get(row.rerun_of) if row.rerun_of is not None else None
-            comparison = compare_offers(parent.result, row.result) if parent and parent.result and row.result else None
+            comparison = (compare_offers(parent.result, row.result)
+                          if parent and isinstance(parent.result, SimulationResult)
+                          and isinstance(row.result, SimulationResult) else None)
             return row.model_copy(update={"can_test_offer": self.fresh_offer(run_id) is not None,
                                           "offer_comparison": comparison})
 

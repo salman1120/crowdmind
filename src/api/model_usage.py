@@ -12,6 +12,8 @@ from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, LLMResult
 from pydantic import BaseModel, Field
 
+from .langfuse_tracing import node_tokens
+
 
 class RunModelUsage(BaseCallbackHandler):
     def __init__(self) -> None:
@@ -52,6 +54,10 @@ class RunModelUsage(BaseCallbackHandler):
             row.input_tokens += input_tokens or 0
             row.output_tokens += output_tokens or 0
             row.calls_with_usage += int(input_tokens is not None and output_tokens is not None)
+        counts = node_tokens.get()
+        if counts is not None:
+            counts.input += input_tokens or 0
+            counts.output += output_tokens or 0
 
     def validation_retry(self) -> None:
         with self._lock:

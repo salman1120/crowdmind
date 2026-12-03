@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "17 3 * * 1"
 
 permissions:
   contents: read
@@ -45,6 +47,12 @@ jobs:
           cache-dependency-path: src/api/requirements*.txt
       - name: Install API and verification dependencies
         run: python -m pip install -r src/api/requirements-dev.txt
+      - name: Audit resolved Python dependencies
+        run: |
+          python -m venv "$RUNNER_TEMP/crowdmind-audit"
+          "$RUNNER_TEMP/crowdmind-audit/bin/python" -m pip install pip-audit==2.10.1
+          "$RUNNER_TEMP/crowdmind-audit/bin/pip-audit" --strict \
+            --path "$(python -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
       - name: Ruff
         run: python -m ruff check src/api tests/api
       - name: mypy
@@ -84,6 +92,13 @@ jobs:
           cache-dependency-path: |
             src/web/package-lock.json
             tests/web/package-lock.json
+      - name: Audit npm lockfiles
+        run: |
+          audit_status=0
+          for project in src/web tests/web tests/web/automation; do
+            npm audit --prefix "$project" --package-lock-only --audit-level=high || audit_status=1
+          done
+          exit "$audit_status"
       - name: Install web and verification dependencies
         run: |
           npm ci --prefix src/web

@@ -24,6 +24,12 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 ## Stage 4 · Implementation
 
+- [x] Verify optional Langfuse tracing for product and Learners runs, including per-node token counts, the payload allowlist, and export failure isolation. All 182 API tests passed with disposable PostgreSQL. Ruff, mypy, web typecheck, and the production build passed. [Tracing configuration](architecture.md#optional-langfuse-tracing)
+- [x] Verify real Langfuse Cloud ingestion from the local mock API. Both synthetic traces had 12 child spans with zero token counts. Observations v2 confirmed exact span IDs and the privacy checks passed. A run with one key unset completed without export.
+- [ ] If tracing is enabled in deployment, verify receipt of a synthetic trace in the configured Langfuse project.
+
+- [x] Verify Learners mode, exact sentence binding, shared allowance, and owner-only reports.
+
 - [x] Verify crash recovery after a committed debate, preserved quota, and terminal checkpoint cleanup.
 
 - [x] Verify the authenticated stream journal, event order, and the canonical final report.
@@ -101,6 +107,8 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 ## Stage 6 · Release and maintenance
 
 - [x] Complete the [repository security review](security-review.md) and add regressions for the high-severity fixes. Deployment controls and blocked test reruns remain tracked in the review.
+- [x] Implement the S08–S11 repository controls and document hosted verification. [Security evidence](../codex/05-testing.md#s08-through-s11-security-checks)
+- [ ] Verify the S08–S11 dashboard settings, first CI audit results, and hosted smoke evidence. [Security release checks](security-operations.md)
 - [ ] Deploy the complete MVP to Vercel and Render on the free tiers by the end of day 5.
 - [x] Resolve the keyboard retry focus finding and verify it in Chrome, Edge, Firefox, and WebKit at desktop and mobile widths. Mobile keyless run captured at 390 px with no horizontal scroll: [workspace](../codex/screenshots/mobile-workspace.png) · [report](../codex/screenshots/mobile-report.png). The [code review](../codex/06-code-review.md) records blockers for the locked web test dependencies and the native Safari rerun.
 - [ ] Complete the remaining code, security, and performance reviews and capture release evidence.
