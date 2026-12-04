@@ -20,7 +20,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 - [x] Write [the architecture](architecture.md) with the web/API contract, persona grounding, and the mock and live flows.
 - [x] Record MVP dependencies, the semantic retrieval and Redis decision, and open provider checks in [the architecture record](../codex/03-architecture.md).
-- [ ] Verify provider account limits, email OTP delivery and sign-in with an external inbox, Turnstile verification and disposable-domain rejection, fixture reuse, and permitted use of YouTube API data before enabling live grounding.
+- [ ] Verify provider account limits, email OTP delivery and sign-in with an external inbox, fixture reuse, and permitted use of YouTube API data before enabling live grounding.
 
 ## Stage 4 · Implementation
 
@@ -70,7 +70,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [x] Run pending database migrations automatically on API startup.
 - [x] Add background simulation, saved node progress, polling, and the Upstash per-user limit.
 - [x] Implement bounded YouTube research, run-filtered retrieval and per-customer citation validation. Verify the keyless mock and provider contracts with test doubles.
-- [ ] Enable disposable-domain blocking with the staged seed and Auth hook.
+- **Risk accepted on 2026-12-04.** Temporary-email blocking, CAPTCHA, and an API edge rate-limit rule are outside the release scope. [S08 decision](security-operations.md#s08--otp-and-ingress)
 - [ ] Verify OTP sign-in and persistence on the configured hosted project.
 - **Deferred for the hackathon.** Standalone public keyless demo. See the [scope decision](requirements.md#hackathon-scope-decision).
 - [x] Add shared category TTLs with Upstash and Postgres and verify warm reuse.
@@ -119,7 +119,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 - [x] Complete the [repository security review](security-review.md) and add regressions for the high-severity fixes. Deployment controls and blocked test reruns remain tracked in the review.
 - [x] Implement the S08–S11 repository controls and document hosted verification. [Security evidence](../codex/05-testing.md#s08-through-s11-security-checks)
-- [ ] Verify the S08–S11 dashboard settings, first CI audit results, and hosted smoke evidence. [Security release checks](security-operations.md)
+- [ ] Verify the remaining S08–S11 dashboard settings, latest main CI audit results, hosted smoke checks, and Sentry alert delivery. Automated thresholds for the remaining operational signals are open. [Security release checks](security-operations.md)
 - [ ] Deploy the complete MVP to Vercel and Render on the free tiers by the end of day 5.
 - [x] Resolve the keyboard retry focus finding and verify it in Chrome, Edge, Firefox, and WebKit at desktop and mobile widths. Mobile keyless run captured at 390 px with no horizontal scroll: [workspace](../codex/screenshots/mobile-workspace.png) · [report](../codex/screenshots/mobile-report.png). The [code review](../codex/06-code-review.md) records blockers for the locked web test dependencies and the native Safari rerun.
 - [ ] Complete the remaining code, security, and performance reviews and capture release evidence.
