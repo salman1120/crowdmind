@@ -20,15 +20,18 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 - [x] Write [the architecture](architecture.md) with the web/API contract, persona grounding, and the mock and live flows.
 - [x] Record MVP dependencies, the semantic retrieval and Redis decision, and open provider checks in [the architecture record](../codex/03-architecture.md).
-- [ ] Verify provider account limits, email OTP delivery and sign-in with an external inbox, Turnstile verification and disposable-domain rejection, fixture reuse, and permitted use of YouTube API data before enabling live grounding.
+- [ ] Verify provider account limits, email OTP delivery and sign-in with an external inbox, fixture reuse, and permitted use of YouTube API data before enabling live grounding.
 
 ## Stage 4 · Implementation
 
+- [x] Bring the implementation log through PR #33 and record local follow-ups separately. [Implementation evidence](../codex/04-implementation.md#after-release-preparation)
 - [x] Verify exact owner-scoped product cache hits and fresh voting after semantic evidence reuse. [Cache verification](../codex/05-testing.md#response-cache-and-semantic-research)
 - [x] Verify owner-only PDF and CSV downloads, per-persona CSV rows, PDF citation links, and founder evidence exclusion from shared reports. [Export verification](../codex/05-testing.md#owner-report-exports)
 - [x] Verify DSN-gated API and browser Sentry error tracking with synthetic envelope inspection and 1% performance sampling. Hosted free-tier alert delivery remains open.
 - [x] Verify both configured EU Sentry projects accept a synthetic event from a local build. Both ingestion responses returned HTTP 200 and confirmed the event IDs. The outgoing envelopes excluded the synthetic private fields.
-- [ ] Verify Sentry on a hosted release that contains the integration. The 2026-12-04 Vercel response lacked the Sentry CSP origin and the Render status SHA matched a main commit that predated the integration.
+- [x] Verify that an API exception keeps its class, normalized application stack frames, and matched route template and method. The real EU ingest endpoint accepted one local synthetic `KeyError`, and the captured envelope excluded private markers and fields. All 203 API tests passed with disposable Redis and PostgreSQL.
+- [x] Verify the deployed Vercel Sentry origin and browser release metadata. On 2026-12-04 the production CSP allowed the configured EU ingest origin and the bundle carried the full SHA of green main commit `18bf8354f7f8`. [CI](https://github.com/salman1120/crowdmind/actions/runs/47256891012)
+- [ ] Confirm runtime Sentry initialization on Render. The 2026-12-04 redeploy reported the matching release `18bf8354f7f8` and passed `/health`. Neither public endpoint exposes Sentry state.
 - [x] Verify five shared worker leases across API instances, Redis-clock expiry, renewal, outage fallback and recovery, and fresh public status counts. All 191 API tests passed with disposable Redis 7.4.7 and PostgreSQL. Hosted Upstash verification remains open.
 - [x] Verify optional Langfuse tracing for product and Learners runs, including per-node token counts, the payload allowlist, and export failure isolation. All 182 API tests passed with disposable PostgreSQL. Ruff, mypy, web typecheck, and the production build passed. [Tracing configuration](architecture.md#optional-langfuse-tracing)
 - [x] Verify real Langfuse Cloud ingestion from the local mock API. Both synthetic traces had 12 child spans with zero token counts. Observations v2 confirmed exact span IDs and the privacy checks passed. A run with one key unset completed without export.
@@ -68,7 +71,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [x] Run pending database migrations automatically on API startup.
 - [x] Add background simulation, saved node progress, polling, and the Upstash per-user limit.
 - [x] Implement bounded YouTube research, run-filtered retrieval and per-customer citation validation. Verify the keyless mock and provider contracts with test doubles.
-- [ ] Enable disposable-domain blocking with the staged seed and Auth hook.
+- **Risk accepted on 2026-12-04.** Temporary-email blocking, CAPTCHA, and an API edge rate-limit rule are outside the release scope. [S08 decision](security-operations.md#s08--otp-and-ingress)
 - [ ] Verify OTP sign-in and persistence on the configured hosted project.
 - **Deferred for the hackathon.** Standalone public keyless demo. See the [scope decision](requirements.md#hackathon-scope-decision).
 - [x] Add shared category TTLs with Upstash and Postgres and verify warm reuse.
@@ -86,6 +89,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 - [x] Run the three-minute loopback k6 test with 20 VUs and verify the live-mode Groq authentication failure and slot release. [Measured load and failure results](../codex/05-testing.md#local-mock-load-and-provider-authentication-failure)
 - [x] Backtest 30 blinded historical launches against a plain LLM prompt and the majority baseline. Verify accuracy and Brier scores from all saved predictions. [Live results](../data/launch_backtest/README.md#live-results)
+- [x] Diagnose the launch backtest's extreme forecasts and affordability cap, then verify leave-one-out calibration on saved forecasts. The plain prompt still leads. [Offline recalibration](../data/launch_backtest/README.md#offline-recalibration)
 - [x] Verify sampled offer budgets, three-answer majority voting, and the final bias recheck. Compare baseline and calibrated live buy percentages on five fixed ideas. [Persona calibration benchmark](../codex/05-testing.md#persona-vote-calibration)
 - [x] Verify seeded Indian persona profiles, private CSV validation, run and owner filtering, and owner deletion. [Founder CSV test evidence](../codex/05-testing.md#persona-profiles-and-founder-csv)
 - [x] Close Q2h as skipped. The Amazon and Olist review datasets were excluded after checking licensing and category fit. [Skipped sources](architecture.md#skipped-sources)
@@ -98,6 +102,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [x] Verify YouTube and Hacker News source adapters, shared cache metadata, keyless mock citations, and 24-hour vector cleanup with fake providers and disposable PostgreSQL. Web typecheck, build, and local report rendering passed. Vitest installation remains blocked by the locked npm mirror tarball.
 - [x] Verify hybrid persona retrieval, overlap and parent attribution, and the one-retry evidence gate with fake providers. Measure precision on ten labelled queries using live Cloudflare embeddings and reranking. [Retrieval benchmark](../codex/05-testing.md#hybrid-retrieval-precision)
 - [x] Verify Q1 with keyless routing and accounting tests and three completed synthetic five-person runs using live inference and Upstash. Record the fallback and measured token usage in [Q1 performance evidence](architecture.md#q1-measured-and-reserved-tokens). Hosted peak-size and concurrency tests remain open.
+- **Decided on 2026-12-04.** Keep five as the only panel size. The 10-person option would halve projected daily live-run capacity on the free tier. [Budget check](architecture.md#10-person-panel-budget-check)
 - [x] Verify the History delete icon’s 44 px touch target, confirmation flow, and neutral keyboard focus at 375 px and 1280 px in Chrome, Edge, Firefox, and WebKit. Web typecheck and build passed.
 - [x] Sync M7 and M15 acceptance criteria and evidence after PR #27 merged. Main CI and the signed-in History reload check passed. [M7 evidence](https://github.com/salman1120/crowdmind/issues/7#issuecomment-7335193961) · [M15 evidence](https://github.com/salman1120/crowdmind/issues/15#issuecomment-7335195017).
 - [x] Verify revised M5 owner deletion and internal retention. All 90 API tests passed with disposable PostgreSQL and fake providers. Web typecheck and build passed. Playwright compatibility, keyboard retry, quote links, deletion, and privacy checks passed on Chrome, Firefox, Edge, and WebKit. Hosted cleanup remains pending.
@@ -117,7 +122,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 - [x] Complete the [repository security review](security-review.md) and add regressions for the high-severity fixes. Deployment controls and blocked test reruns remain tracked in the review.
 - [x] Implement the S08–S11 repository controls and document hosted verification. [Security evidence](../codex/05-testing.md#s08-through-s11-security-checks)
-- [ ] Verify the S08–S11 dashboard settings, first CI audit results, and hosted smoke evidence. [Security release checks](security-operations.md)
+- [ ] Verify the remaining S08–S11 dashboard settings, latest main CI audit results, hosted smoke checks, and Sentry alert delivery. Automated thresholds for the remaining operational signals are open. [Security release checks](security-operations.md)
 - [ ] Deploy the complete MVP to Vercel and Render on the free tiers by the end of day 5.
 - [x] Resolve the keyboard retry focus finding and verify it in Chrome, Edge, Firefox, and WebKit at desktop and mobile widths. Mobile keyless run captured at 390 px with no horizontal scroll: [workspace](../codex/screenshots/mobile-workspace.png) · [report](../codex/screenshots/mobile-report.png). The [code review](../codex/06-code-review.md) records blockers for the locked web test dependencies and the native Safari rerun.
 - [ ] Complete the remaining code, security, and performance reviews and capture release evidence.

@@ -924,3 +924,63 @@ Original follow-up prompt not identified in the exported sessions.
 ### F37
 
 Original follow-up prompt not identified in the exported sessions.
+
+## Later implementation prompt summaries
+
+These summaries describe the recorded requests from 2–4 December 2026.
+
+### Deployment filters
+
+Gate Vercel production on main CI and deploy only for runtime or deployment file changes.
+
+### Monitoring and resilience
+
+Record the Render uptime monitor, handle transient Groq failures with retries and refunds, add Gemini fallback, implement owner deletion and retention, and reconcile the closed milestones.
+
+### Research and personas
+
+Route calls by model tier, improve per-persona retrieval and select research tools by category, add sources, use seeded Indian demographics and private founder CSV evidence, and check vote bias.
+
+### Launch backtest
+
+Compare Crowd Mind with a plain prompt on 30 blinded past launches using accuracy and Brier.
+
+### Prompt integrity and run usage
+
+Version prompts and save their hashes, reject abusive inputs and redact evidence, and show per-run AI usage to the owner.
+
+### Report analysis
+
+Add segmentation, objection clustering, a quality judge, and an option to rerun a better offer with the same panel.
+
+### Report delivery
+
+Add public status, revocable report sharing, streamed debate events, and checkpoint recovery.
+
+### Learners mode
+
+Add an article-based Learners mode using the shared graph and quota, then refine the mode switch and topic level control.
+
+### Security controls
+
+Resolve the repository changes for S08–S11 and document the hosted checks.
+
+### Langfuse
+
+Add optional per-node tracing with token counts and verify local export, privacy, and the missing-key path.
+
+### Reliability
+
+Add opt-in Sentry with scrubbing, run a loopback mock load test and test provider failure, and share worker capacity through Redis.
+
+### Cache and exports
+
+Return saved reports for exact repeats, reuse only research for semantic matches, and add owner-only PDF and CSV downloads.
+
+### API Sentry context
+
+Keep exception type, function, and matched route template while scrubbing private fields. Verify the payload with one local event.
+
+### Backtest recalibration
+
+Diagnose extreme saved forecasts and market budget effects, then score a leave-one-out calibration before making new model calls.
