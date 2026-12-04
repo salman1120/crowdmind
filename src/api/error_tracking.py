@@ -3,12 +3,15 @@
 import os
 import re
 from contextlib import contextmanager, suppress
+from dataclasses import dataclass
 from pathlib import Path
 from subprocess import DEVNULL, SubprocessError, check_output
 from typing import Iterator, Literal
 from uuid import UUID
 
 import sentry_sdk
+from fastapi import Request
+from fastapi.routing import APIRoute
 from sentry_sdk.traces import Span
 from sentry_sdk.types import Attributes, Event, Hint, SpanJSON
 
@@ -19,7 +22,28 @@ ERROR_CODES = frozenset({
 PERFORMANCE_SPANS = frozenset({"api.request", "api.simulation"})
 COMMIT = re.compile(r"[a-f0-9]{40}")
 RUN_ID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", re.IGNORECASE)
-SOURCE = re.compile(r"src/api/[a-z_]+\.py")
+API_ROOT = Path(__file__).resolve().parent
+SOURCE = re.compile(r"(?:(?:src/)?api/)?([a-z_][a-z_0-9]*\.py)")
+API_FILES = frozenset(path.name for path in API_ROOT.glob("*.py"))
+IDENTIFIER = r"[a-zA-Z_][a-zA-Z_0-9]*"
+EXCEPTION_NAME = re.compile(rf"{IDENTIFIER}(?:\.{IDENTIFIER})*")
+FUNCTION_NAME = re.compile(rf"{IDENTIFIER}(?:\.{IDENTIFIER})*|<(?:module|lambda|listcomp|dictcomp|setcomp|genexpr)>")
+ROUTE_SEGMENT = rf"(?:[a-zA-Z0-9_-]+|\{{{IDENTIFIER}\}})"
+ROUTE_TEMPLATE = re.compile(rf"/(?:{ROUTE_SEGMENT}(?:/{ROUTE_SEGMENT})*/?)?")
+HTTP_METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT"})
+
+
+@dataclass(frozen=True)
+class ErrorRoute:
+    method: str
+    template: str
+
+
+def matched_route(request: Request) -> ErrorRoute | None:
+    route = request.scope.get("route")
+    if isinstance(route, APIRoute) and route.methods and request.method in route.methods:
+        return ErrorRoute(request.method, route.path_format)
+    return None
 
 
 def safe_release(value: object) -> str:
@@ -49,6 +73,10 @@ def scrub_error(event: Event, _hint: Hint) -> Event | None:
         return None
     release = safe_release(event.get("release"))
     public_tags = {"error_code": code, **({"release": release} if release else {})}
+    method, route = tags.get("http.method"), tags.get("http.route")
+    if (isinstance(method, str) and method in HTTP_METHODS
+            and isinstance(route, str) and ROUTE_TEMPLATE.fullmatch(route)):
+        public_tags.update({"http.method": method, "http.route": route})
     run_id = safe_run_id(tags.get("run_id"))
     if run_id:
         public_tags["run_id"] = run_id
@@ -58,14 +86,38 @@ def scrub_error(event: Event, _hint: Hint) -> Event | None:
     }
     if release:
         cleaned["release"] = release
-    frames = []
+    if "http.route" in public_tags:
+        cleaned["transaction"] = f"{public_tags['http.method']} {public_tags['http.route']}"
+        cleaned["transaction_info"] = {"source": "route"}
+    exceptions = []
     for error in (event.get("exception") or {}).get("values", []):
+        name, module = error.get("type"), error.get("module")
+        if not isinstance(name, str) or not EXCEPTION_NAME.fullmatch(name):
+            continue
+        if isinstance(module, str) and module != "builtins" and EXCEPTION_NAME.fullmatch(module) and "." not in name:
+            name = f"{module}.{name}"
+        frames = []
         for frame in (error.get("stacktrace") or {}).get("frames", []):
             filename, line = frame.get("filename"), frame.get("lineno")
-            if isinstance(filename, str) and SOURCE.fullmatch(filename) and type(line) is int:
-                frames.append({"filename": filename, "lineno": line})
-    if frames:
-        cleaned["exception"] = {"values": [{"type": code, "stacktrace": {"frames": frames}}]}
+            path = frame.get("abs_path") or filename
+            if isinstance(path, str) and Path(path).is_absolute():
+                source = Path(path).resolve()
+                if source.parent != API_ROOT:
+                    continue
+                filename = source.name
+            match = SOURCE.fullmatch(filename) if isinstance(filename, str) else None
+            if not match or match[1] not in API_FILES or type(line) is not int or line < 1:
+                continue
+            safe_frame = {"filename": f"src/api/{match[1]}", "lineno": line, "in_app": True}
+            function = frame.get("function")
+            if isinstance(function, str) and FUNCTION_NAME.fullmatch(function):
+                safe_frame["function"] = function
+            frames.append(safe_frame)
+        exceptions.append({"type": name, **({"stacktrace": {"frames": frames}} if frames else {})})
+    if exceptions:
+        cleaned["exception"] = {"values": exceptions}
+        # Let Sentry distinguish exceptions by class and stack within each application error code.
+        cleaned["fingerprint"] = [code, "{{ default }}"]
     return cleaned
 
 
@@ -109,10 +161,14 @@ def configure_error_tracking() -> bool:
     return False
 
 
-def report_failure(code: str, run_id: UUID | None = None, error: BaseException | None = None) -> None:
+def report_failure(
+    code: str, run_id: UUID | None = None, error: BaseException | None = None, *, route: ErrorRoute | None = None,
+) -> None:
     if code not in ERROR_CODES or not sentry_sdk.is_initialized():
         return
     tags = {"error_code": code, **({"run_id": str(run_id)} if run_id else {})}
+    if route is not None:
+        tags.update({"http.method": route.method, "http.route": route.template})
     with suppress(Exception):
         if error is None:
             sentry_sdk.capture_event({"message": code, "tags": tags})

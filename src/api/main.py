@@ -22,7 +22,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from .auth import AuthFailure, require_user
 from .cleanup import cleanup_enabled, cleanup_loop
-from .error_tracking import configure_error_tracking, performance_span, report_failure
+from .error_tracking import ErrorRoute, configure_error_tracking, matched_route, performance_span, report_failure
 from .groq_budget import GroqBudget, ModelCapacityError
 from .groq_routing import FAST_MODEL, REASONING_MODEL, GroqRouting
 from .migrate import migrate
@@ -173,7 +173,8 @@ async def log_request(
             if span is not None:
                 span.set_attribute("http.response.status_code", 500)
             event(logging.ERROR, "api.request", 500, started=started, code="INTERNAL_ERROR")
-            report_failure("INTERNAL_ERROR", getattr(request.state, "verified_run_id", None), exc)
+            report_failure("INTERNAL_ERROR", getattr(request.state, "verified_run_id", None), exc,
+                           route=matched_route(request))
             return error_response(500, "INTERNAL_ERROR", "The request could not complete.")
         finally:
             run_context.reset(token)
@@ -274,8 +275,8 @@ async def auth_error(_request: Request, exc: AuthFailure) -> JSONResponse:
 
 
 @app.exception_handler(RunStoreUnavailable)
-async def storage_error(_request: Request, exc: RunStoreUnavailable) -> JSONResponse:
-    report_failure("STORAGE_UNAVAILABLE", error=exc)
+async def storage_error(request: Request, exc: RunStoreUnavailable) -> JSONResponse:
+    report_failure("STORAGE_UNAVAILABLE", error=exc, route=matched_route(request))
     return error_response(503, "NOT_READY", "Run storage is temporarily unavailable.")
 
 
@@ -351,7 +352,7 @@ async def resume_candidate(app: FastAPI, store: RunStore, candidate: RecoveryCan
 async def complete_run(
     store: RunStore, user_id: UUID, run_id: UUID, idea: IdeaInput | LearnerInput, mode: str,
     founder_rows: list[Comment] | None = None, offer_replay: OfferReplay | None = None,
-    *, recovering: bool = False,
+    *, recovering: bool = False, route: ErrorRoute | None = None,
 ) -> None:
     started = monotonic()
     deadline = started + SIMULATION_TIMEOUT_SECONDS
@@ -482,7 +483,7 @@ async def complete_run(
         with performance_span("api.simulation", run_id):
             execute()
 
-    unexpected_error: Exception | None = None
+    failure_error: Exception | None = None
     worker = asyncio.create_task(asyncio.to_thread(execute_traced))
     try:
         await asyncio.wait_for(asyncio.shield(worker), timeout=max(0, deadline - monotonic()))
@@ -493,7 +494,7 @@ async def complete_run(
         try:
             if not store.durable_checkpoints():
                 await persist_failure(store, user_id, run_id, *failure, prompt_hashes=used_prompt_hashes.copy(),
-                                      ai_usage=usage_snapshot())
+                                      ai_usage=usage_snapshot(), route=route)
         finally:
             with suppress(Exception):
                 await asyncio.shield(worker)
@@ -502,7 +503,8 @@ async def complete_run(
         if recovering:
             raise
         return
-    except (TimeoutError, APITimeoutError):
+    except (TimeoutError, APITimeoutError) as exc:
+        failure_error = exc
         failure = ("RUN_TIMEOUT", "The simulation took too long. Please try again.")
     except RunNoLongerActive:
         pass
@@ -510,16 +512,20 @@ async def complete_run(
         failure = ("INSUFFICIENT_EVIDENCE", "Not enough relevant comments. Try adding a category.")
     except ResearchUnavailable:
         failure = ("RETRIEVAL_UNAVAILABLE", "Comment research is temporarily unavailable.")
-    except InvalidCitationOutput:
+    except InvalidCitationOutput as exc:
+        failure_error = exc
         failure = ("CITATION_INVALID", "A panel citation could not be verified.")
-    except InvalidPanelOutput:
+    except InvalidPanelOutput as exc:
+        failure_error = exc
         failure = ("MODEL_OUTPUT_INVALID", "The model returned an invalid panel.")
     except ModelCapacityError as exc:
         retry_after = exc.retry_after
         failure = ("MODEL_BUSY", "The AI model is busy right now. Please try again in about a minute.")
-    except RateLimitUnavailable:
+    except RateLimitUnavailable as exc:
+        failure_error = exc
         failure = ("PROVIDER_UNAVAILABLE", "Could not reach the simulation model.")
     except (GroqError, GeminiRequestError) as exc:
+        failure_error = exc
         provider_status = exc.status if isinstance(exc, GeminiRequestError) else (
             exc.status_code if isinstance(exc, APIStatusError) else None
         )
@@ -543,14 +549,14 @@ async def complete_run(
         else:
             failure = ("PROVIDER_UNAVAILABLE", "Could not reach the simulation model.")
     except Exception as exc:
-        unexpected_error = exc
+        failure_error = exc
         failure = (("RUN_INTERRUPTED", "The saved run could not be resumed. Start a new run to try again.")
                    if recovering else ("INTERNAL_ERROR", "The simulation could not complete. Please try again."))
     event(logging.ERROR, previous_node or "simulation", "failed", started=started, code=failure[0])
-    report_failure(failure[0], run_id, unexpected_error)
+    report_failure(failure[0], run_id, failure_error, route=route)
     try:
         await persist_failure(store, user_id, run_id, *failure, retry_after_seconds=retry_after,
-                              prompt_hashes=used_prompt_hashes.copy(), ai_usage=usage_snapshot())
+                              prompt_hashes=used_prompt_hashes.copy(), ai_usage=usage_snapshot(), route=route)
     finally:
         # Cancelling an await does not stop work already dispatched to a thread.
         # Keep the admission slot until that work exits.
@@ -561,14 +567,14 @@ async def complete_run(
 async def persist_failure(
     store: RunStore, user_id: UUID, run_id: UUID, code: str, message: str,
     *, retry_after_seconds: int | None = None, prompt_hashes: dict[str, str] | None = None,
-    ai_usage: AIUsage | None = None,
+    ai_usage: AIUsage | None = None, route: ErrorRoute | None = None,
 ) -> None:
     try:
         await asyncio.to_thread(store.fail, user_id, run_id, code, message, retry_after_seconds,
                                 prompt_hashes=prompt_hashes, ai_usage=ai_usage)
     except RunStoreUnavailable as exc:
         event(logging.ERROR, "finalize", "failed", code="STORAGE_UNAVAILABLE", run_id=run_id)
-        report_failure("STORAGE_UNAVAILABLE", run_id, exc)
+        report_failure("STORAGE_UNAVAILABLE", run_id, exc, route=route)
 
 
 @app.post("/simulate", response_model=AcceptedRun, status_code=202)
@@ -708,10 +714,11 @@ async def admit_simulation(
 
     tasks = request.app.state.simulations
     event(logging.INFO, "simulation.admission", "accepted", started=started, run_id=run_id)
+    route = matched_route(request)
 
     async def run_with_capacity() -> None:
         try:
-            await complete_run(store, user_id, run_id, idea, mode, founder_rows, offer_replay)
+            await complete_run(store, user_id, run_id, idea, mode, founder_rows, offer_replay, route=route)
         finally:
             await capacity.release(lease)
 
