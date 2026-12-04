@@ -1,6 +1,6 @@
 "use client";
 
-import { Activity, ArrowRight, CircleAlert, ClipboardList, Clock3, FlaskConical, History, LogOut, PanelsTopLeft, Play, Sparkles, Trash2 } from "lucide-react";
+import { Activity, ArrowRight, ChevronDown, CircleAlert, ClipboardList, Clock3, FlaskConical, History, LogOut, PanelsTopLeft, Play, Sparkles, Trash2 } from "lucide-react";
 import { Report, Stepper, type AIUsage, type LearnerLevel, type LearnerSimulation, type OfferComparison, type Simulation, steps } from "./run-view";
 import { readRunStream, type LiveEvent } from "./run-stream";
 import { LastRunDialog, QuotaCard, shortWait, useRunQuota } from "./run-quota";
@@ -8,6 +8,7 @@ import type { Session } from "@supabase/supabase-js";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { EmailLogin, localDemo, supabase } from "./auth";
 import { ReportShare } from "./report-share";
+import { ReportExports } from "./report-exports";
 import { PendingButton } from "./pending-button";
 import { log } from "./telemetry";
 
@@ -49,6 +50,13 @@ type RunSummary = {
   simulation_kind?: WorkspaceMode;
   created_at: string;
 };
+
+function reportFromRun(run: Run) {
+  return run.result ? {
+    ...run.result, ai_usage: run.ai_usage, offer_comparison: run.offer_comparison,
+    can_test_offer: run.can_test_offer, share_available: run.share_available,
+  } : null;
+}
 
 const historyDate = new Intl.DateTimeFormat("en-IN", {
   day: "numeric", month: "short", timeZone: "Asia/Kolkata",
@@ -96,6 +104,7 @@ export default function Home() {
   const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>("product");
 
   const [result, setResult] = useState<((Simulation | LearnerSimulation) & Pick<Run, "ai_usage" | "offer_comparison" | "can_test_offer" | "share_available">) | null>(null);
+  const [fromResponseCache, setFromResponseCache] = useState(false);
   const [error, setError] = useState<SimulationError | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [runId, setRunId] = useState<string | null>(null);
@@ -111,6 +120,7 @@ export default function Home() {
   const activeUser = useRef<string | null>(null);
   const submission = useRef<AbortController | null>(null);
   const runHeading = useRef<HTMLHeadingElement>(null);
+  const productRunButton = useRef<HTMLButtonElement>(null);
   const canRun = Boolean(session || localDemo);
   const allowance = useRunQuota(apiUrl, canRun, accessToken);
   const [pendingIdea, setPendingIdea] = useState<Submission | null>(null);
@@ -263,9 +273,7 @@ export default function Home() {
           log(run.status === "failed" ? "warn" : "info", "web.simulation", run.status, {
             runId: runId ?? undefined, code: run.status === "failed" ? "RUN_FAILED" : undefined,
           });
-          if (run.result) setResult({
-            ...run.result, ai_usage: run.ai_usage, offer_comparison: run.offer_comparison, can_test_offer: run.can_test_offer, share_available: run.share_available,
-          });
+          if (run.result) setResult(reportFromRun(run));
           else setError({
             message: run.failure_message ?? (run.status === "succeeded"
               ? "This report is unavailable." : "Simulation failed. Try again."),
@@ -317,7 +325,7 @@ export default function Home() {
 
   function submitIdea(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (loading || signingOut || !canRun || !canSubmit) return;
+    if (loading || signingOut || !canRun) return;
 
     const data = new FormData(event.currentTarget);
     const category = String(data.get("category") ?? "").trim();
@@ -340,8 +348,7 @@ export default function Home() {
     const submission = { idea, upload: upload ? {
       file: upload, text_column: Number(textColumn), date_column: dateColumn ? Number(dateColumn) : null,
     } : undefined };
-    if (allowance.quota?.remaining === 1) setPendingIdea(submission);
-    else void startIdea(submission);
+    void startIdea(submission, !canSubmit || allowance.quota?.remaining === 1);
   }
 
   function testOffer() {
@@ -363,22 +370,25 @@ export default function Home() {
     else void startIdea(next);
   }
 
-  async function startIdea(params: Submission) {
-    if (submission.current || loading || signingOut || !canRun || !canSubmit) return;
+  async function startIdea(params: Submission, cacheOnly = false) {
+    if (submission.current || loading || signingOut || !canRun || (!cacheOnly && !canSubmit)) return;
     const controller = new AbortController();
     submission.current = controller;
     const started = performance.now();
     log("info", "web.simulation.submit", "started");
     setSubmitting(true);
-    setViewingSavedRun(false);
-    setSelectedId(null);
-    setReportMode("lesson" in params ? "learners" : "product");
-    setRunTitle("idea" in params ? params.idea.name : "lesson" in params
-      ? `Learners · ${params.lesson.level}` : params.title);
-    setProgress(null);
-    setReconnecting(false);
-    setResult(null);
-    setLiveEvents(null);
+    if (!cacheOnly) {
+      setViewingSavedRun(false);
+      setSelectedId(null);
+      setReportMode("lesson" in params ? "learners" : "product");
+      setRunTitle("idea" in params ? params.idea.name : "lesson" in params
+        ? `Learners · ${params.lesson.level}` : params.title);
+      setProgress(null);
+      setReconnecting(false);
+      setResult(null);
+      setFromResponseCache(false);
+      setLiveEvents(null);
+    }
     setError(null);
 
     try {
@@ -398,7 +408,7 @@ export default function Home() {
         } } : idea;
       }
       if (controller.signal.aborted) return;
-      const response = await fetch(`${apiUrl}${path}`, {
+      const response = await fetch(`${apiUrl}${path}${cacheOnly ? "?cache_only=true" : ""}`, {
         method: "POST",
         headers: {
           ...(body ? { "Content-Type": "application/json" } : {}),
@@ -414,14 +424,29 @@ export default function Home() {
         });
         const failure = await readError(response);
         if (controller.signal.aborted) return;
-        if (response.status === 429 && failure.code === "USER_RATE_LIMIT" && failure.retry_after_seconds) {
+        if (cacheOnly && failure.code === "CACHE_MISS" && canSubmit && allowance.quota?.remaining === 1) {
+          setPendingIdea(params);
+        } else if (response.status === 429 && failure.code === "USER_RATE_LIMIT" && failure.retry_after_seconds) {
           allowance.markExhausted(failure.retry_after_seconds);
         } else setError(failure);
         return;
       }
 
-      const accepted: { runId: string } = await response.json();
+      const accepted: { runId: string; cachedRun?: Run & { idea_name: string } } = await response.json();
       if (controller.signal.aborted) return;
+      if (accepted.cachedRun?.result) {
+        const run = accepted.cachedRun;
+        setViewingSavedRun(true);
+        setReportMode(run.simulation_kind ?? "product");
+        setRunTitle(run.idea_name);
+        setSelectedId(accepted.runId);
+        setProgress({ current_step: run.current_step, progress: run.progress });
+        setResult(reportFromRun(run));
+        setFromResponseCache(true);
+        setLiveEvents(null);
+        runHeading.current?.focus();
+        return;
+      }
       setProgress({ current_step: null, progress: 0 });
       log("info", "web.simulation.submit", "accepted", { runId: accepted.runId, started });
       setSelectedId(accepted.runId);
@@ -433,7 +458,8 @@ export default function Home() {
       if (controller.signal.aborted) return;
       log("warn", "web.simulation.submit", "failed", { started, code: "SUBMISSION_UNCONFIRMED" });
       allowance.refresh();
-      setError({ message: "Could not confirm submission. Check your run history before trying again." });
+      setError({ message: cacheOnly ? "Could not check for a saved report. Try again."
+        : "Could not confirm submission. Check your run history before trying again." });
     } finally {
       if (submission.current === controller) {
         submission.current = null;
@@ -482,6 +508,7 @@ export default function Home() {
     setReportMode(run.simulation_kind ?? "product");
     setRunTitle(run.idea_name);
     setResult(null);
+    setFromResponseCache(false);
     setLiveEvents(null);
     setError(null);
     setProgress(null);
@@ -605,9 +632,9 @@ export default function Home() {
                       : "Choose a topic level and paste your tutorial or article."}</p></div>
                 </div>
                 <div className="workspace-modes" role="group" aria-label="Simulation mode">
-                  <button type="button" className={`button ${workspaceMode === "product" ? "primary" : "secondary"}`}
+                  <button type="button" className="button"
                     aria-pressed={workspaceMode === "product"} onClick={() => setWorkspaceMode("product")}>Product</button>
-                  <button type="button" className={`button ${workspaceMode === "learners" ? "primary" : "secondary"}`}
+                  <button type="button" className="button"
                     aria-pressed={workspaceMode === "learners"} onClick={() => setWorkspaceMode("learners")}>Learners</button>
                 </div>
                 <QuotaCard {...allowance} />
@@ -622,23 +649,30 @@ export default function Home() {
                     <label><span>Category <span className="muted">(optional)</span></span>
                       <input name="category" placeholder="Auto-detect from your idea" maxLength={500} /></label>
                     {session && <FounderEvidenceFields />}
-                    <button className="button primary run-button" type="submit" disabled={!canSubmit || signingOut}
+                    <button ref={productRunButton} className="button primary run-button" type="submit" disabled={!canSubmit || signingOut}
                       data-pending={simulationPending} aria-describedby="run-allowance">
                       <Play size={16} />{simulationLabel}<ArrowRight size={17} />
                     </button>
+                    {!canSubmit && (allowance.quota || allowance.unavailable) &&
+                      <button type="submit" className="button secondary" disabled={signingOut}>
+                        Check for saved report
+                      </button>}
                   </fieldset>
                 </form>
                 <form className="learner-form" hidden={workspaceMode !== "learners"} key={`learners-${session?.user.id ?? "demo"}`}
                   onSubmit={submitLesson} aria-busy={submitting}>
                   <fieldset disabled={loading}>
-                    <label>Tutorial or article <span className="muted">(up to 3,000 characters)</span>
+                    <label><span>Tutorial or article <span className="muted">(up to 3,000 characters)</span></span>
                       <textarea name="article" rows={7} maxLength={3000} required /></label>
                     <label>Topic level
-                      <select name="level" defaultValue="beginner">
-                        <option value="beginner">Beginner</option>
-                        <option value="intermediate">Intermediate</option>
-                        <option value="advanced">Advanced</option>
-                      </select>
+                      <span className="learner-level-field">
+                        <select name="level" defaultValue="beginner">
+                          <option value="beginner">Beginner</option>
+                          <option value="intermediate">Intermediate</option>
+                          <option value="advanced">Advanced</option>
+                        </select>
+                        <ChevronDown size={17} aria-hidden="true" />
+                      </span>
                     </label>
                     <button className="button primary run-button" type="submit" disabled={!canSubmit || signingOut}
                       data-pending={simulationPending} aria-describedby="run-allowance">
@@ -647,7 +681,11 @@ export default function Home() {
                   </fieldset>
                 </form>
                 <LastRunDialog open={pendingIdea !== null && canSubmit && allowance.quota?.remaining === 1}
-                  seconds={allowance.seconds} onClose={() => setPendingIdea(null)}
+                  seconds={allowance.seconds} onClose={() => {
+                    const restore = pendingIdea && "idea" in pendingIdea;
+                    setPendingIdea(null);
+                    if (restore) requestAnimationFrame(() => productRunButton.current?.focus());
+                  }}
                   onConfirm={() => {
                     if (pendingIdea) void startIdea(pendingIdea);
                     setPendingIdea(null);
@@ -749,7 +787,10 @@ export default function Home() {
                 : canRun ? "Run a simulation to see purchase intent, customer objections, and an offer you can test."
                 : "Sign in to run a simulation and review your customer panel’s findings here."}</p>
             </div>}
+            {result && selectedId && canRun && !signingOut &&
+              <ReportExports key={`exports-${selectedId}`} api={apiUrl} runId={selectedId} accessToken={accessToken} />}
             {result && <Report result={result} usage={result.ai_usage} comparison={result.offer_comparison}
+              fromResponseCache={fromResponseCache}
               onTestOffer={result.can_test_offer && canSubmit && selectedId && !loading && !signingOut ? testOffer : undefined} />}
             {result?.share_available && selectedId && <ReportShare key={selectedId} api={apiUrl}
               runId={selectedId} accessToken={accessToken} />}

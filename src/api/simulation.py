@@ -97,6 +97,7 @@ class ConfidenceRange(BaseModel):
 
 class EvidenceSummary(BaseModel):
     search_phrase: str
+    from_cache: Literal["exact", "semantic"] | None = Field(default=None, exclude_if=lambda value: value is None)
     city: str | None = None
     city_search_used: bool = False
     has_hacker_news: bool = False

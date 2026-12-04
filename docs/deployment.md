@@ -35,7 +35,7 @@ Render's `PYTHON_VERSION` variable takes a full released version. Pin a current 
 | `CLEANUP_ENABLED` | Defaults to enabled in live mode and off in mock mode. Set `true` to opt in from mock or `false` to disable. |
 | `CLEANUP_INTERVAL_SECONDS` | Positive integer in seconds between cleanup cycles, default `900`. The first cycle starts during application startup. |
 | `SUPABASE_URL`, `DATABASE_URL` | Supabase base URL and a server-only database connection usable for migrations and application transactions. Use direct or session-mode connectivity with `sslmode=verify-full` and the project CA. Configure this before deploying the startup guard. The internal cleanup uses the server database role, which must have access to the private retention tables under RLS. |
-| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | REST endpoint and secret for run admission, Groq model token budgets, the delete throttle, and category cache metadata. Hosted mock admission still uses the configured limiter. |
+| `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` | REST endpoint and secret for the five shared worker leases, run admission, model budgets, delete throttle, and category cache. Configure the same Redis database on all API replicas within one environment. Use a separate database for other environments. |
 | `GROQ_API_KEY` | Server-side Groq key for live inference. |
 | `GROQ_FAST_MODEL`, `GROQ_REASONING_MODEL` | Category and batched persona reactions default to `openai/gpt-oss-20b`. Debate rounds default to `openai/gpt-oss-120b`. Use the GPT-OSS 20B or 120B IDs for the Q1 tokenizer and published-limit presets. `GROQ_MODEL` is a legacy fast-model fallback. |
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | Optional server-side fallback when both Groq choices lack budget or return eligible 429 or 5xx errors. Defaults to `gemini-3.1-flash-lite`. Use a free-tier project and approve its data-use terms before enabling the key for live traffic. Leave the key unset for Groq-only live mode. |
@@ -48,9 +48,14 @@ Render's `PYTHON_VERSION` variable takes a full released version. Pin a current 
 | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | Live Workers AI embeddings configuration. |
 | `QDRANT_URL`, `QDRANT_API_KEY`, `QDRANT_COLLECTION` | Live vector search endpoint, secret, and optional collection override. |
 | `LOG_LEVEL`, `LOG_FILE` | Use `INFO` for hosted logs. Set `LOG_FILE` to empty to use stdout only. |
+| `SENTRY_DSN`, `SENTRY_RELEASE` | Optional free-tier API error tracking. Render supplies `RENDER_GIT_COMMIT` by default. Set `SENTRY_RELEASE` to the full Git SHA if that variable is unavailable. |
 | `LANGFUSE_PUBLIC_KEY`, `LANGFUSE_SECRET_KEY`, `LANGFUSE_BASE_URL` | Optional server-side tracing. Set both keys to export graph timing and token counts. Set the base URL for a different HTTPS region or instance. See [trace configuration and privacy](architecture.md#optional-langfuse-tracing). |
 
 Hacker News and App Store research use public endpoints and need no environment variables. Supply other provider values through their dashboards. Use the Supabase email OTP template and configure its SMTP sender separately. The authenticated hosted mock still requires database, auth, and rate-limit setup. The [keyless loopback launcher](../README.md#local-keyless-mock) is for local testing.
+
+For a local load check, start `python -m tests.load.mock_api` in one terminal and run `k6 run --no-usage-report tests/load/mock.js` from the repository root in another. Stop the mock process after the test. The harness uses port 38090, synthetic identities, and in-memory state. Load checks target this harness exclusively. [Measured results](../codex/05-testing.md#local-mock-load-and-provider-authentication-failure)
+
+The API dependency install includes ReportLab and its text-shaping extra for owner PDF downloads. Keep `src/api/assets/fonts` in the Render deployment. The bundled Noto Sans Devanagari font and its SIL Open Font License support Hindi text on hosts without system fonts. No export service or API key is required. [Font source](https://github.com/notofonts/noto-fonts/blob/main/hinted/ttf/NotoSansDevanagari/NotoSansDevanagari-Regular.ttf) · [Font license](../src/api/assets/fonts/Noto-OFL.txt)
 
 ## Vercel web
 
@@ -62,6 +67,7 @@ Use Vercel Hobby, the Next.js preset, Node.js 24 and `src/web` as the project ro
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase base URL and public browser key. Keep all database and provider secrets server-side. |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Optional public site key. Set it only when the allowed hostnames and Supabase challenge verification are configured. |
 | `NEXT_PUBLIC_LOG_LEVEL` | Optional browser log level. |
+| `NEXT_PUBLIC_SENTRY_DSN`, `NEXT_PUBLIC_SENTRY_RELEASE` | Optional public browser DSN and full Git SHA at build time. Vercel supplies `VERCEL_GIT_COMMIT_SHA` by default. Rebuild after switching the DSN. |
 
 Public values are built into the web bundle. Rebuild after changing them.
 
@@ -81,6 +87,8 @@ Recovery runs after the database migrations. Keep one Render API process and use
 ## Free-tier sleep and monitoring
 
 Render can spin a free service down after 15 minutes without inbound traffic. The next request may take about a minute. A restart clears in-memory work and the query-vector cache. A run interrupted during restart can remain active-looking until its deadline, then reconcile as failed. Check history before retrying a submission whose response timed out. [Render free services](https://render.com/docs/free)
+
+Check that `/status` reports shared `active_runs` and `max_active_runs` of five when validating a multi-instance release. Abruptly stopped workers age out of the shared pool within 120 seconds of their last renewal. Watch `simulation.capacity` for `local_fallback` and `shared_restored`. The fallback enforces five slots per instance and status shows the responding instance’s count. Hosted user admission and model budgets can still return retryable 503s during an Upstash outage.
 
 Check `/health` before judging and record warm live latency. UptimeRobot checks `/health` every five minutes to prevent idle spin-down in normal use. Check the workspace’s shared Render instance-hour usage before judging. [Monitor evidence](../codex/07-deployment.md#release-evidence) Monitor Render startup and `[CM]` logs, run failures and capacity errors, Vercel build errors, Supabase OTP and database usage, and the quotas for Groq, YouTube, Cloudflare, Qdrant, and Upstash. If the monitor stops and Render spins down, allow about 60 seconds for the first request to wake the service. Never log tokens, secrets, input text, or private report data.
 

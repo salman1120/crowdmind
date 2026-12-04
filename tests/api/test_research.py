@@ -77,6 +77,46 @@ class TestCategoryCache:
             del self.batches[category]
 
 
+def test_semantic_batch_ranks_original_vectors_and_runs_fresh_votes(monkeypatch: pytest.MonkeyPatch) -> None:
+    from datetime import UTC, datetime
+
+    from langchain_core.runnables import RunnableLambda
+
+    requested, indexed = "office lunch box delivery", "office lunch delivery"
+    batch_id = uuid4()
+    comment = Comment("c1", "Public office lunch evidence", "")
+    point_id = research_providers.comment_point_id(batch_id, indexed, comment.ref)
+    cache = TestCategoryCache()
+    cache.batches[requested] = CategoryBatch(batch_id, [comment], datetime.now(UTC), "semantic", indexed)
+    for key in ("CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "QDRANT_API_KEY"):
+        monkeypatch.setenv(key, "fixture")
+    monkeypatch.setenv("QDRANT_URL", "https://qdrant.example.test")
+    research = research_providers.LiveResearch(uuid4(), cache, sources=())
+    assert research.index(requested) == [comment]
+    monkeypatch.setattr(research, "embed", lambda queries: [[1.0] * 384 for _ in queries])
+
+    def qdrant(_path, _method, body):
+        filters = body["searches"][0]["filter"]
+        assert {"key": "category", "match": {"value": indexed}} in filters["must"]
+        assert {"key": "source", "match": {"value": "founder"}} in filters["must_not"]
+        return {"result": [{"points": [{"id": point_id, "score": 0.9}]}]}
+
+    monkeypatch.setattr(research, "qdrant", qdrant)
+    assert research.vector_rankings([requested]) == [[point_id]]
+
+    class ReusedEvidence(MockResearch):
+        evidence_cache = "semantic"
+
+    calls = []
+
+    def fresh_vote(messages):
+        calls.append(messages)
+        return mock_panel(Decimal(IDEA.price_inr))
+
+    result = run_simulation(IDEA, RunnableLambda(fresh_vote), research=ReusedEvidence())
+    assert len(calls) == 1 and result.evidence is not None and result.evidence.from_cache == "semantic"
+
+
 @pytest.fixture
 def research_provider_config(monkeypatch: pytest.MonkeyPatch) -> None:
     for key, value in {

@@ -33,6 +33,7 @@ export type Simulation = {
       city_tier: string; work_status: string; occupation: string; budget_inr?: number | null } | null;
   }[];
   evidence?: {
+    from_cache?: "exact" | "semantic" | null;
     search_phrase: string;
     city: string | null;
     city_search_used: boolean;
@@ -313,10 +314,11 @@ function BuyerSegments({ segments }: { segments: Segmentation }) {
   </section>;
 }
 
-export function Report({ result, usage, comparison, onTestOffer }: {
+export function Report({ result, usage, comparison, fromResponseCache, onTestOffer }: {
   result: Simulation | LearnerSimulation;
   usage?: AIUsage | null;
   comparison?: OfferComparison | null;
+  fromResponseCache?: boolean;
   onTestOffer?: () => void;
 }) {
   if ("mode" in result) return <LearnerReport result={result} usage={usage} />;
@@ -326,7 +328,9 @@ export function Report({ result, usage, comparison, onTestOffer }: {
   const demo = result.customers.some((customer) => customer.citation?.is_fixture);
   return <div className="report">
     <section className="card headline" aria-labelledby="purchase-heading">
-      <div className="headline-label"><ChartNoAxesCombined size={17} /><h3 id="purchase-heading">Purchase intent</h3></div>
+      <div className="headline-label"><ChartNoAxesCombined size={17} /><h3 id="purchase-heading">Purchase intent</h3>
+        {fromResponseCache ? <span className="chip">Report from cache</span>
+          : result.evidence?.from_cache ? <span className="chip">Research from cache</span> : null}</div>
       <div className="purchase-summary">
         <div><p className="big-percent">{result.buyPercent}<span>%</span></p><p className="metric-caption">Would buy {report?.bias_flags?.length ? "after bias recheck" : report ? "after debate" : ""}</p></div>
         {report && <div className="vote-comparison">

@@ -165,6 +165,36 @@ On 3 Dec 2026, all 164 API tests passed with disposable PostgreSQL. Coverage inc
 
 On 3 Dec 2026, all 169 API tests passed with disposable PostgreSQL. Coverage includes deterministic Learners runs, exact sentence references and validation retries, the shared allowance with product runs, owner history and streaming, and checkpoint restoration. A keyless Chromium smoke test at 375 px verified mode switching, draft preservation, comprehension and rewrite rendering, the exact source sentence, one consumed slot, and page width. Ruff, mypy, web typecheck, and production build passed. Vitest installation remained blocked on `ws@8.23.1`.
 
+## Local mock load and provider authentication failure
+
+On 2026-12-03, k6 v2.4.0 ramped from 1 to 20 virtual users over 30 seconds and held 20 for another 150 seconds. It sent 12,135 HTTP requests to the dedicated loopback mock harness on macOS arm64 with Python 3.13, an in-memory store, and one synthetic identity per iteration. Each virtual user paused one second after a flow. The hosted API and external providers were outside the load run.
+
+| Measurement | Samples | p95 | Errors |
+| --- | ---: | ---: | ---: |
+| `GET /health` | 3,035 | 58.46 ms | 0 of 3,035 (0%) |
+| `GET /status` | 3,035 | 5.78 ms | 0 of 3,035 (0%) |
+| `POST /simulate` | 3,035 | 85.44 ms | 60 of 3,035 (1.98%) |
+| `GET /runs/{id}` | 3,028 | 68.15 ms | 0 of 3,028 (0%) |
+| Complete simulation flow, including rejected admissions | 3,035 | 113.30 ms | 60 of 3,035 (1.98%) |
+
+All 60 failed admissions returned HTTP 503 with `CAPACITY_REACHED`. Every admitted flow completed. Across all HTTP requests, the error rate was 0.49%.
+
+The live-mode Learners integration regression used the real Groq SDK with an intentionally invalid key and a local HTTP transport double that returned 401. Five held provider calls filled capacity and a sixth submission received `CAPACITY_REACHED`. After the five failed cleanly, another submission was admitted. All six terminal reports had `PROVIDER_UNAVAILABLE` and a clear authentication message. The invalid key and upstream response text were absent from the reports. The focused API suite passed all 27 tests.
+
+### Shared worker capacity
+
+All 191 API tests passed using disposable PostgreSQL and Redis 7.4.7. The Redis tests ran the production Lua script through a local REST adapter and covered concurrent claims across two clients, actual lease expiry without renewal, heartbeat renewal, fallback recovery, cancellation ordering, and `/status` reflecting another instance’s reservations. Ruff and mypy passed. CI runs these checks against its disposable Redis service. Hosted Upstash remains unverified.
+
+## Response cache and semantic research
+
+On 2026-12-03, the configured Cloudflare embedding model `@cf/baai/bge-small-en-v1.5` scored 10 synthetic pairs labeled reusable and 12 labeled unsuitable, including related but distinct product categories. At cosine above 0.92, 7 reusable pairs and 0 unsuitable pairs matched. At 0.85, 10 reusable pairs and 3 unsuitable pairs matched. At 0.94, 5 reusable pairs and 0 unsuitable pairs matched. The highest unsuitable-pair score was 0.8723. These figures describe the calibration set. Reproduce it with `python -m scripts.evaluate_category_cache`.
+
+All 194 API tests passed with disposable PostgreSQL and Redis. The cache cases covered owner isolation, exact matches at an exhausted allowance, expiry, founder attachment differences, the source-batch scope, and fresh voting after semantic reuse. Chromium, Edge, Firefox, and WebKit verified the quota and report flows with the keyless mock. Edge also checked a cache hit while the allowance was exhausted.
+
+## Owner report exports
+
+All 198 API tests passed with disposable PostgreSQL and Redis. Export tests verified owner, other-owner, and anonymous access, share-token rejection at the download routes, and founder excerpt removal from the public projection. PDF checks extracted tallies, objections, offers, and citation annotations. CSV checks covered one row per persona, initial and final decisions, and formula-like cells. Local rendering checked all pages of Product, Learners, and two-page sample reports, including mixed English and Devanagari text. A Chromium keyless smoke downloaded both files and confirmed that the shared report omitted download buttons.
+
 ## Web tests
 
 The existing browser smoke tests cover the successful keyless simulation, report rendering, and the last-run confirmation and cooldown. Before this change, the web app had no Vitest suite or instrumented coverage baseline.

@@ -104,14 +104,16 @@ def test_simulate_is_deterministic(monkeypatch: pytest.MonkeyPatch, mode: str | 
         monkeypatch.setenv("AI_MODE", mode)
     with TestClient(app) as client:
         first = client.post("/simulate", json=IDEA)
-        second = client.post("/simulate", json=IDEA)
-        assert first.status_code == second.status_code == 202
+        assert first.status_code == 202
         assert set(first.json()) == {"runId"}
-        assert first.json()["runId"] != second.json()["runId"]
         run = wait_for_run(client, first.json()["runId"])
         assert (run["current_step"], run["progress"]) == ("done", 100)
         result = run["result"]
-        assert result == wait_for_run(client, second.json()["runId"])["result"]
+        second = client.post("/simulate", json=IDEA)
+        assert second.status_code == 200
+        assert second.json()["runId"] == first.json()["runId"]
+        assert second.json()["cachedRun"]["result"] == result
+        assert client.get("/runs/quota").json()["remaining"] == 2
     assert len(result["customers"]) == 5
     assert all(customer["reason"] for customer in result["customers"])
     assert {customer["decision"] for customer in result["customers"]} == {"BUY", "NO"}
@@ -142,18 +144,39 @@ def test_fourth_run_returns_retry_after(mock_identity: None, monkeypatch: pytest
         assert quota.headers["Cache-Control"] == "private, no-store"
         assert quota.json() == {"limit": 3, "remaining": 3, "next_slot_in_seconds": None}
         for remaining in (2, 1, 0):
-            accepted = client.post("/simulate", json=IDEA)
+            accepted = client.post("/simulate", json={**IDEA, "price_inr": f"1799.0{remaining}"})
             assert accepted.status_code == 202
+            wait_for_run(client, accepted.json()["runId"])
             quota = client.get("/runs/quota").json()
             assert quota["remaining"] == remaining
             assert 1 <= quota["next_slot_in_seconds"] <= 3600
-        denied = client.post("/simulate", json=IDEA)
+        cached = client.post("/simulate", json=IDEA)
+        assert cached.status_code == 200
+        assert client.get("/runs/quota").json()["remaining"] == 0
+        denied = client.post("/simulate", json={**IDEA, "price_inr": "1799.03"})
         assert denied.status_code == 429
         assert 1 <= int(denied.headers["Retry-After"]) <= 3600
         assert denied.json()["error"]["code"] == "USER_RATE_LIMIT"
         assert denied.json()["error"]["retry_after_seconds"] == int(denied.headers["Retry-After"])
         assert abs(quota["next_slot_in_seconds"] - int(denied.headers["Retry-After"])) <= 1
         assert len(client.get("/runs").json()["items"]) == 3
+
+
+def test_cache_keeps_founder_attachments_separate(mock_identity: None) -> None:
+    with TestClient(app) as client:
+        body = {"idea": IDEA, "evidence": {"filename": "customers.csv", "text_column": 0,
+                                          "content": "response\nLunch should arrive before noon\n"}}
+        submitted = client.post("/simulate/with-evidence", json=body)
+        assert submitted.status_code == 202
+        run_id = submitted.json()["runId"]
+        wait_for_run(client, run_id)
+        assert client.post("/simulate?cache_only=true", json=IDEA).status_code == 404
+        hit = client.post("/simulate/with-evidence?cache_only=true", json=body)
+        assert hit.status_code == 200 and hit.json()["runId"] == run_id
+        different = {**body, "evidence": {**body["evidence"],
+                                         "content": "response\nPicking up meals near the office would be easier\n"}}
+        assert client.post("/simulate/with-evidence?cache_only=true", json=different).status_code == 404
+        assert client.get("/runs/quota").json()["remaining"] == 2
 
 
 def test_five_runs_overlap_and_sixth_is_rejected(monkeypatch: pytest.MonkeyPatch, mock_identity: None) -> None:

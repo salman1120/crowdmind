@@ -24,11 +24,19 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 ## Stage 4 · Implementation
 
+- [x] Verify exact owner-scoped product cache hits and fresh voting after semantic evidence reuse. [Cache verification](../codex/05-testing.md#response-cache-and-semantic-research)
+- [x] Verify owner-only PDF and CSV downloads, per-persona CSV rows, PDF citation links, and founder evidence exclusion from shared reports. [Export verification](../codex/05-testing.md#owner-report-exports)
+- [x] Verify DSN-gated API and browser Sentry error tracking with synthetic envelope inspection and 1% performance sampling. Hosted free-tier alert delivery remains open.
+- [x] Verify both configured EU Sentry projects accept a synthetic event from a local build. Both ingestion responses returned HTTP 200 and confirmed the event IDs. The outgoing envelopes excluded the synthetic private fields.
+- [ ] Verify Sentry on a hosted release that contains the integration. The 2026-12-04 Vercel response lacked the Sentry CSP origin and the Render status SHA matched a main commit that predated the integration.
+- [x] Verify five shared worker leases across API instances, Redis-clock expiry, renewal, outage fallback and recovery, and fresh public status counts. All 191 API tests passed with disposable Redis 7.4.7 and PostgreSQL. Hosted Upstash verification remains open.
 - [x] Verify optional Langfuse tracing for product and Learners runs, including per-node token counts, the payload allowlist, and export failure isolation. All 182 API tests passed with disposable PostgreSQL. Ruff, mypy, web typecheck, and the production build passed. [Tracing configuration](architecture.md#optional-langfuse-tracing)
 - [x] Verify real Langfuse Cloud ingestion from the local mock API. Both synthetic traces had 12 child spans with zero token counts. Observations v2 confirmed exact span IDs and the privacy checks passed. A run with one key unset completed without export.
 - [ ] If tracing is enabled in deployment, verify receipt of a synthetic trace in the configured Langfuse project.
 
 - [x] Verify Learners mode, exact sentence binding, shared allowance, and owner-only reports.
+- [x] Verify the Product and Learners switch and Topic level dropdown at 320, 375, and 1280 px in Chromium 159, Edge 158, Firefox 159, and WebKit 27.2. Checked keyboard focus, draft preservation, and page width. Both keyless mock forms completed in Chromium. Web typecheck and production build passed.
+- [ ] Repeat the simulation control layout check in native Safari 27.2. WebDriver timed out while opening a session.
 
 - [x] Verify crash recovery after a committed debate, preserved quota, and terminal checkpoint cleanup.
 
@@ -76,6 +84,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 ## Stage 5 · Verification
 
+- [x] Run the three-minute loopback k6 test with 20 VUs and verify the live-mode Groq authentication failure and slot release. [Measured load and failure results](../codex/05-testing.md#local-mock-load-and-provider-authentication-failure)
 - [x] Backtest 30 blinded historical launches against a plain LLM prompt and the majority baseline. Verify accuracy and Brier scores from all saved predictions. [Live results](../data/launch_backtest/README.md#live-results)
 - [x] Verify sampled offer budgets, three-answer majority voting, and the final bias recheck. Compare baseline and calibrated live buy percentages on five fixed ideas. [Persona calibration benchmark](../codex/05-testing.md#persona-vote-calibration)
 - [x] Verify seeded Indian persona profiles, private CSV validation, run and owner filtering, and owner deletion. [Founder CSV test evidence](../codex/05-testing.md#persona-profiles-and-founder-csv)

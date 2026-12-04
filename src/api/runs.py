@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .founder_evidence import delete_founder_vectors
 from .learner_models import LearnerInput, LearnerResult
@@ -38,10 +38,6 @@ class RunInProgress(Exception):
 REFUNDABLE_FAILURES = frozenset({"MODEL_BUSY", "PROVIDER_UNAVAILABLE"})
 
 
-class AcceptedRun(BaseModel):
-    runId: UUID
-
-
 class RunSummary(BaseModel):
     id: UUID
     idea_name: str
@@ -64,6 +60,39 @@ class RunDetail(RunSummary):
     failure_code: str | None = None
     failure_message: str | None = None
     retry_after_seconds: int | None = None
+
+
+class AcceptedRun(BaseModel):
+    runId: UUID
+    cachedRun: RunDetail | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class CachedSimulation(Exception):
+    def __init__(self, run: RunDetail) -> None:
+        self.run = run
+
+
+RUN_DETAIL = """
+    SELECT r.id, r.idea_name, r.status, r.created_at, r.simulation_kind,
+           r.description, r.target_customer, r.price_inr, r.category_input,
+           r.current_step, r.progress, r.failure_code, r.failure_message, r.retry_after_seconds,
+           r.prompt_hashes, r.ai_usage, r.rerun_of, p.payload, original_report.payload AS original_payload,
+           EXISTS (SELECT 1 FROM private.offer_replays AS replay WHERE replay.run_id = r.id
+             AND replay.captured_at > clock_timestamp() - interval '24 hours') AS can_test_offer
+    FROM private.runs AS r LEFT JOIN private.reports AS p ON p.run_id = r.id
+    LEFT JOIN private.runs AS original ON original.id = r.rerun_of AND original.user_id = r.user_id
+    LEFT JOIN private.reports AS original_report ON original_report.run_id = original.id
+"""
+
+
+def find_cached_run(conn: psycopg.Connection[dict[str, Any]], user_id: UUID, key: str) -> RunDetail | None:
+    row = conn.execute(RUN_DETAIL + """
+        WHERE r.user_id = %s AND r.response_cache_key = %s AND r.simulation_kind = 'product'
+          AND r.status = 'succeeded' AND p.payload IS NOT NULL
+          AND r.finished_at > statement_timestamp() - interval '24 hours'
+        ORDER BY r.finished_at DESC, r.id DESC LIMIT 1
+        """, (user_id, key)).fetchone()
+    return detail_from_row(row) if row is not None else None
 
 
 def require_row(row: dict[str, Any] | None) -> dict[str, Any]:
@@ -100,7 +129,7 @@ class RunStore:
     def enqueue(
         self, user_id: UUID, idea: IdeaInput | LearnerInput, limiter: UpstashRateLimiter, *, live: bool = False,
         has_founder_vectors: bool = False, rerun_of: UUID | None = None,
-        inputs: RunInputs | None = None,
+        inputs: RunInputs | None = None, response_fingerprint: str | None = None,
     ) -> UUID:
         run_id = uuid4()
         product = idea if isinstance(idea, IdeaInput) else None
@@ -108,6 +137,8 @@ class RunStore:
             inputs = RunInputs(learner=idea)
         with self.connection(user_id) as conn:
             conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 37))", (str(user_id),))
+            if response_fingerprint and (cached := find_cached_run(conn, user_id, response_fingerprint)):
+                raise CachedSimulation(cached)
             if rerun_of is not None and conn.execute("""
                 SELECT 1 FROM private.runs AS original
                 JOIN private.offer_replays AS replay ON replay.run_id = original.id
@@ -131,12 +162,12 @@ class RunStore:
             conn.execute("""
                 INSERT INTO private.runs
                     (id, user_id, idea_name, description, target_customer, price_inr,
-                     category_input, deadline_at, has_founder_vectors, rerun_of, simulation_kind)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, clock_timestamp() + interval '85 seconds', %s, %s, %s)
+                     category_input, deadline_at, has_founder_vectors, rerun_of, simulation_kind, response_cache_key)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, clock_timestamp() + interval '85 seconds', %s, %s, %s, %s)
                 """, (run_id, user_id, idea.name, product.description if product else None,
                       product.target_customer if product else None, product.price_inr if product else None,
                       product.category or None if product else None, has_founder_vectors, rerun_of,
-                      "product" if product else "learners"))
+                      "product" if product else "learners", response_fingerprint))
             conn.execute(
                 "INSERT INTO private.admissions (run_id, user_id) VALUES (%s, %s)",
                 (run_id, user_id),
@@ -145,6 +176,10 @@ class RunStore:
                 INSERT INTO private.run_jobs (run_id, mode, input) VALUES (%s, %s, %s)
                 """, (run_id, "live" if live else "mock", Jsonb(inputs.model_dump(mode="json") if inputs else {})))
         return run_id
+
+    def cached_run(self, user_id: UUID, key: str) -> RunDetail | None:
+        with self.connection(user_id) as conn:
+            return find_cached_run(conn, user_id, key)
 
     def delete(self, user_id: UUID, run_id: UUID) -> bool:
         with self.connection(user_id) as conn:
@@ -454,46 +489,33 @@ class RunStore:
     def get(self, user_id: UUID, run_id: UUID) -> RunDetail | None:
         with self.connection(user_id) as conn:
             self.reconcile(conn, user_id)
-            row = conn.execute(
-                """
-                SELECT r.id, r.idea_name, r.status, r.created_at, r.simulation_kind,
-                       r.description, r.target_customer, r.price_inr, r.category_input,
-                       r.current_step, r.progress, r.failure_code, r.failure_message, r.retry_after_seconds,
-                       r.prompt_hashes, r.ai_usage, r.rerun_of, p.payload, original_report.payload AS original_payload,
-                       EXISTS (SELECT 1 FROM private.offer_replays AS replay WHERE replay.run_id = r.id
-                         AND replay.captured_at > clock_timestamp() - interval '24 hours') AS can_test_offer
-                FROM private.runs AS r LEFT JOIN private.reports AS p ON p.run_id = r.id
-                LEFT JOIN private.runs AS original ON original.id = r.rerun_of AND original.user_id = r.user_id
-                LEFT JOIN private.reports AS original_report ON original_report.run_id = original.id
-                WHERE r.id = %s AND r.user_id = %s
-                """,
-                (run_id, user_id),
-            ).fetchone()
-        if row is None:
-            return None
-        idea = None
-        result: SimulationResult | LearnerResult | None = None
-        comparison = None
-        if row["simulation_kind"] == "product":
-            # Historical rows were validated by the admission rules in force at the time.
-            idea = IdeaInput.model_construct(
-                name=row["idea_name"], description=row["description"], target_customer=row["target_customer"],
-                price_inr=str(row["price_inr"]), category=row["category_input"],
-            )
-            if row["payload"] is not None:
-                result = SimulationResult.model_validate(row["payload"])
-                if row["original_payload"] is not None:
-                    comparison = compare_offers(SimulationResult.model_validate(row["original_payload"]), result)
-        elif row["payload"] is not None:
-            result = LearnerResult.model_validate(row["payload"])
-        return RunDetail(**RunSummary.model_validate(row).model_dump(),
-                         idea=idea, prompt_hashes=row["prompt_hashes"], ai_usage=row["ai_usage"],
-                         current_step=row["current_step"], progress=row["progress"],
-                         failure_code=row["failure_code"], failure_message=row["failure_message"],
-                         retry_after_seconds=row["retry_after_seconds"],
-                         rerun_of=row["rerun_of"], can_test_offer=row["can_test_offer"],
-                         offer_comparison=comparison,
-                         result=result)
+            row = conn.execute(RUN_DETAIL + " WHERE r.id = %s AND r.user_id = %s", (run_id, user_id)).fetchone()
+        return detail_from_row(row) if row is not None else None
+
+
+def detail_from_row(row: dict[str, Any]) -> RunDetail:
+    idea = None
+    result: SimulationResult | LearnerResult | None = None
+    comparison = None
+    if row["simulation_kind"] == "product":
+        # Historical rows were validated by the admission rules in force at the time.
+        idea = IdeaInput.model_construct(
+            name=row["idea_name"], description=row["description"], target_customer=row["target_customer"],
+            price_inr=str(row["price_inr"]), category=row["category_input"],
+        )
+        if row["payload"] is not None:
+            result = SimulationResult.model_validate(row["payload"])
+            if row["original_payload"] is not None:
+                comparison = compare_offers(SimulationResult.model_validate(row["original_payload"]), result)
+    elif row["payload"] is not None:
+        result = LearnerResult.model_validate(row["payload"])
+    return RunDetail(**RunSummary.model_validate(row).model_dump(),
+                     idea=idea, prompt_hashes=row["prompt_hashes"], ai_usage=row["ai_usage"],
+                     current_step=row["current_step"], progress=row["progress"],
+                     failure_code=row["failure_code"], failure_message=row["failure_message"],
+                     retry_after_seconds=row["retry_after_seconds"],
+                     rerun_of=row["rerun_of"], can_test_offer=row["can_test_offer"],
+                     offer_comparison=comparison, result=result)
 
 
 def get_store() -> RunStore:

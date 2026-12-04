@@ -44,7 +44,6 @@ All three use the same workflow.
 - Payments
 - Mobile app
 - Fine-tuning
-- Exports
 - Sources beyond YouTube, Hacker News, the App Store, Stack Exchange, Bluesky, and Mastodon
 
 ## Functional requirements and acceptance criteria
@@ -109,6 +108,7 @@ As a founder, I want to know what failed and choose how to continue.
 As a returning founder, I want to revisit my ideas and reports and decide which runs to keep.
 
 - The owner can read their runs and reports until they delete them. A different user receives 404.
+- The owner can download completed reports as a PDF and as a CSV with one row per persona. Product PDFs show the tally, objections, better offer, and available public citation links. Shared reports expose no downloads or founder CSV quotes.
 - When the owner confirms deletion of a completed or failed run, Crowd Mind removes the run and report. The shared research cache and existing quota charge stay in place.
 - Shared comments and vectors stay fresh for 24 hours from creation. An empty category result is reused for five minutes. Admissions count for one hour. The background cleanup removes aged cache, vector, and quota records.
 - After 30 days from report creation, cleanup removes quote text from the report. The source link and the rest of the report stay available.
@@ -155,4 +155,4 @@ The original five-day scope deferred **owner-initiated run deletion**, the **sta
 
 ## Out of scope
 
-Payments, PDF or CSV export, side-by-side offer comparisons, regional-language support, a native mobile app, fine-tuning, and sources beyond YouTube, Hacker News, the App Store, Stack Exchange, Bluesky, and Mastodon.
+Payments, side-by-side offer comparisons, regional-language support, a native mobile app, fine-tuning, and sources beyond YouTube, Hacker News, the App Store, Stack Exchange, Bluesky, and Mastodon.
