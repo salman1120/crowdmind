@@ -499,6 +499,25 @@ Three five-person simulations completed on 2 Dec 2026 using live Groq and Upstas
 
 One additional attempt dispatched a 340-token category call on 20B, reached Gemini when both Groq models lacked room for the persona step, and timed out. The replacement run is sample 3 above. These runs verified routing and accounting with live providers. Hosted throughput and peak evidence size remain part of M19.
 
+#### 10-person panel budget check
+
+We decided to keep five people as the only panel size because a 10-person panel would halve the projected daily live-run capacity on Groq's free tier, from 20 to 10 full runs.
+
+On 2026-12-04, the 10-person panel did not pass the reservation check for the current free-tier configuration. The projection doubles the existing reservations for calls whose prompts or outputs include the panel. Category and the optional objection naming call keep their existing amounts. The first vote is included in persona sampling and initial reactions. The next two calls each vote for the entire panel. The full path includes three debate rounds where votes change, the bias recheck above 70% BUY, and the optional judge. These are one-attempt planning estimates. Actual 10-person token usage has not been measured. [Current reservations](../src/api/groq_routing.py) · [Groq organization limits](https://console.groq.com/docs/rate-limits)
+
+| Step | Preferred model | 5-person reservation | 10-person projection |
+| --- | --- | ---: | ---: |
+| Category | GPT-OSS 20B | 600 | 600 |
+| Persona sampling, reactions and first vote | GPT-OSS 20B | 2,200 | 4,400 |
+| Votes two and three | GPT-OSS 20B | 1,550 × 2 | 3,100 × 2 |
+| Optional objection naming | GPT-OSS 20B | 850 | 850 |
+| Debate rounds one, two and three | GPT-OSS 120B | 1,500 + 1,750 + 1,750 | 3,000 + 3,500 + 3,500 |
+| Bias recheck | GPT-OSS 120B | 1,500 | 3,000 |
+| Optional quality judge | GPT-OSS 120B | 1,900 | 3,800 |
+| **Total per run** | | **15,150** | **28,850** |
+
+For one run concentrated into one minute, preferred-model demand is 12,050 TPM on 20B and 16,800 TPM on 120B. The corresponding ceilings are 7,200 TPM in the application and 8,000 TPM at the provider for each model under the budget used here. At 20 fully featured runs per day, the projection is 241,000 on 20B and 336,000 on 120B, or 577,000 in total. The daily ceilings are 180,000 in the application and 200,000 at the provider per model. Successful calls settle to actual usage and release unused validation holds. Validation holds, retries and concurrent runs can increase minute pressure. For example, the projected 4,400-token sampling call would require an 8,800-token initial reservation if sent as one call with its retry hold. Even at ten runs per day, which projects to 120,500 and 168,000 tokens respectively, the single-run minute constraint remains. The feature and weighted quota were deferred.
+
 The shared Postgres, Upstash, and Qdrant corpus cache retains its existing freshness rules. The process-local query vector cache keeps up to 256 entries for one hour and coalesces simultaneous misses by exact query digest, category, and embedding namespace. A cold process rebuilds those query entries as needed. It still reads the authoritative corpus and queries Qdrant for current evidence.
 
 Five admitted keyless HTTP runs completed together locally and a sixth received `503 CAPACITY_REACHED`. Redis-backed capacity is five across API instances using the same Redis database. Each user has three admissions per hour, and live mode has a separate shared cap of 20 admissions per rolling 24 hours. Hosted five-run p95, actual Groq token use, and provider rate-limit headroom remain unmeasured. [Groq rate limits](https://console.groq.com/docs/rate-limits)
