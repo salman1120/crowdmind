@@ -88,6 +88,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 - [x] Run the three-minute loopback k6 test with 20 VUs and verify the live-mode Groq authentication failure and slot release. [Measured load and failure results](../codex/05-testing.md#local-mock-load-and-provider-authentication-failure)
 - [x] Backtest 30 blinded historical launches against a plain LLM prompt and the majority baseline. Verify accuracy and Brier scores from all saved predictions. [Live results](../data/launch_backtest/README.md#live-results)
+- [x] Diagnose the launch backtest's extreme forecasts and affordability cap, then verify leave-one-out calibration on saved forecasts. The plain prompt still leads. [Offline recalibration](../data/launch_backtest/README.md#offline-recalibration)
 - [x] Verify sampled offer budgets, three-answer majority voting, and the final bias recheck. Compare baseline and calibrated live buy percentages on five fixed ideas. [Persona calibration benchmark](../codex/05-testing.md#persona-vote-calibration)
 - [x] Verify seeded Indian persona profiles, private CSV validation, run and owner filtering, and owner deletion. [Founder CSV test evidence](../codex/05-testing.md#persona-profiles-and-founder-csv)
 - [x] Close Q2h as skipped. The Amazon and Olist review datasets were excluded after checking licensing and category fit. [Skipped sources](architecture.md#skipped-sources)

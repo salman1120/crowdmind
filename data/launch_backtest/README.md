@@ -26,3 +26,41 @@ On 3 Dec 2026, both methods completed all 30 cases. The live runner used Groq GP
 | Majority guess (tie) | 15/30 | 50.0% | 0.2500 |
 
 Crowd Mind lost to the plain prompt on both metrics. Its accuracy exceeded the majority guess, and its Brier score was worse. This is one run per method on a selected, balanced sample with varying follow-up. The panel uses current Indian budgets for both markets, and its BUY fraction is an uncalibrated proxy for commercial success.
+
+## Saved-forecast diagnosis
+
+Crowd Mind issued 20 forecasts at 0% and two at 100% (22/30, 73.3%). Nine of the 20 zero forecasts succeeded and one of the two 100% forecasts failed. Those ten errors contributed 10.00 of 12.68 total squared loss (78.9%). Five votes create coarse 20-point steps. Using the tally directly as a commercial success probability turned unanimous votes into certainty.
+
+| Launch market | Crowd Mind accuracy | Crowd Mind Brier | Plain accuracy | Plain Brier | Crowd Mind at 0% or 100% (wrong) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| India | 10/14 (71.4%) | 0.3029 | 8/14 (57.1%) | 0.2098 | 9 (3) |
+| United States | 7/16 (43.8%) | 0.5275 | 10/16 (62.5%) | 0.2291 | 13 (7) |
+
+The fixed profile seeds and original INR prices reproduce the hard budget cap. All five voters were forced to NO on 11/16 US launches (including six successes) and 9/14 Indian launches (including three successes). These were exactly the 20 zero forecasts. The same price-cap logic is applied before and during debate. The use of Indian budgets on US launches is confirmed and the cap explains the unanimity. The cap also rejects high-ticket offers in India, and the saved forecasts cannot measure how much market-specific budgets would improve the US result.
+
+The confidently wrong forecasts had at least 80% implied confidence in the wrong outcome.
+
+| Market | Crowd Mind forecast | Observed outcome | Launches |
+| --- | ---: | --- | --- |
+| India | 0% | Success | Maruti Suzuki Swift India, Tata Nexon EV, Xiaomi Redmi Note 4 India |
+| India | 20% | Success | Reliance Jio 4G |
+| United States | 0% | Success | Nintendo Switch, Apple AirPods, Apple iPhone, Apple Watch, Amazon Kindle, Sony PlayStation 4 |
+| United States | 80% | Failure | CNN+, Microsoft Kin |
+| United States | 100% | Failure | Quibi |
+
+## Offline recalibration
+
+On 4 Dec 2026, each launch was held out in turn. Using the original 35% BUY cutoff, we grouped the other 29 launches by whether their tally met that cutoff. The held-out launch received the success rate of its group with one prior success and one prior failure, calculated as `(successes + 1) / (group size + 2)`. Classification used a 50% success-probability threshold. The held-out outcome played no part in its forecast. The two groups and smoothing were fixed before scoring the calibration. The saved plain forecasts, prompts, and original metrics were preserved. No model or provider calls were made.
+
+| Method | Correct | Accuracy | Brier score ↓ |
+| --- | ---: | ---: | ---: |
+| Crowd Mind, 3 Dec raw BUY fraction | 17/30 | 56.7% | 0.4227 |
+| Crowd Mind, 4 Dec leave-one-out calibration | 17/30 | 56.7% | 0.2753 |
+| Plain LLM prompt, 3 Dec saved forecasts | 18/30 | 60.0% | 0.2201 |
+| Majority guess (tie), unchanged | 15/30 | 50.0% | 0.2500 |
+
+Calibration improved Brier by 0.1473 and kept all classifications unchanged. Calibrated Brier was 0.2480 in India and 0.2993 in the US. Crowd Mind still lost to the plain prompt on both metrics. The accuracy gap was one launch, with five cases correct only for Crowd Mind and six correct only for the plain prompt. Thirty selected, balanced launches and an exploratory calibration give limited confidence about which method would win on new launches. Market-specific budgets and larger panels remain untested.
+
+```sh
+python -m scripts.backtest_launches --output data/launch_backtest/observations.jsonl --score-only --calibrate
+```

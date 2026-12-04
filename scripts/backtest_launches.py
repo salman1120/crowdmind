@@ -24,6 +24,7 @@ from src.api.simulation import DebateRound, IdeaInput, PersonaPanel, SearchPhras
 from src.api.simulation_graph import InvalidPanelOutput, live_model, run_simulation
 
 DATA = Path(__file__).resolve().parents[1] / "data/launch_backtest"
+PANEL_BUY_CUTOFF = 35
 Model = TypeVar("Model", bound=BaseModel)
 
 
@@ -144,7 +145,7 @@ def score(results: dict[tuple[str, str], int], labels: dict[str, int]) -> dict:
         raise ValueError("Forecasts must be integer percentages from 0 through 100.")
     prevalence_percent = 100 * mean(labels.values())
     metrics = {}
-    for method, threshold in (("crowd_mind", 35), ("plain", 50), ("majority", 50)):
+    for method, threshold in (("crowd_mind", PANEL_BUY_CUTOFF), ("plain", 50), ("majority", 50)):
         predictions = [
             (prevalence_percent if method == "majority" else results[launch_id, method], outcome)
             for launch_id, outcome in labels.items()
@@ -155,13 +156,28 @@ def score(results: dict[tuple[str, str], int], labels: dict[str, int]) -> dict:
     return metrics
 
 
+def leave_one_out_probabilities(panel_votes: dict[str, int], labels: dict[str, int]) -> dict[str, float]:
+    """Estimate success within each original BUY group from other launches only."""
+    groups = {launch_id: votes >= PANEL_BUY_CUTOFF for launch_id, votes in panel_votes.items()}
+    probabilities = {}
+    for held_out, group in groups.items():
+        training = [
+            labels[other] for other, other_group in groups.items() if other != held_out and other_group == group
+        ]
+        probabilities[held_out] = (1 + sum(training)) / (2 + len(training))
+    return probabilities
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True, help="JSONL forecast file. Existing forecasts are reused.")
     parser.add_argument("--case", action="append", help="Run only this ID. May be repeated.")
     parser.add_argument("--score-only", action="store_true", help="Score saved forecasts without provider access.")
+    parser.add_argument("--calibrate", action="store_true", help="Also score leave-one-out calibration of saved panel votes.")
     parser.add_argument("--gemini-fallback", action="store_true", help="Allow the configured Gemini fallback.")
     args = parser.parse_args()
+    if args.calibrate and not args.score_only:
+        parser.error("--calibrate requires --score-only.")
     briefs = [Brief.model_validate(row) for row in json.loads((DATA / "briefs.json").read_text())]
     if len(briefs) != 30 or len({row.id for row in briefs}) != 30:
         parser.error("Expected 30 distinct launch briefs.")
@@ -213,7 +229,16 @@ def main() -> None:
     labels = {row["id"]: row["succeeded"] for row in key}
     if set(labels) != {row.id for row in briefs} or sorted(labels.values()) != [0] * 15 + [1] * 15:
         parser.error("Expected 15 successes and 15 failures with matching launch IDs.")
-    print(json.dumps(score(saved, labels), indent=2))
+    metrics = score(saved, labels)
+    if args.calibrate:
+        votes = {launch_id: saved[launch_id, "crowd_mind"] for launch_id in labels}
+        forecasts = leave_one_out_probabilities(votes, labels)
+        correct = sum((probability >= 0.5) == labels[launch_id] for launch_id, probability in forecasts.items())
+        metrics["crowd_mind_calibrated"] = {
+            "correct": correct, "total": len(labels), "accuracy": correct / len(labels),
+            "brier": mean((probability - labels[launch_id])**2 for launch_id, probability in forecasts.items()),
+        }
+    print(json.dumps(metrics, indent=2))
 
 
 if __name__ == "__main__":

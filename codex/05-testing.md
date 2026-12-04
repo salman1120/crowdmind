@@ -145,6 +145,10 @@ The mean final tally dropped from 76% to 60%. With one pair per idea and five si
 
 On 3 Dec 2026, Crowd Mind correctly classified 17 of 30 historical launches (56.7%, Brier 0.4227). A plain LLM prompt classified 18 (60.0%, Brier 0.2201) and won on both metrics. The tied majority baseline got 15 right (50.0%, Brier 0.2500). Both live methods received the same blinded launch-day facts. [Method, source links, and per-launch forecasts](../data/launch_backtest/README.md#live-results)
 
+On 4 Dec 2026, review of the saved forecasts found 22 at 0% or 100%, with ten wrong extremes accounting for 78.9% of Crowd Mind's squared loss. The deterministic affordability cap forced all five voters to NO on 11/16 US cases and 9/14 Indian cases, exactly the 20 cases that scored 0%. [Market split and confidently wrong cases](../data/launch_backtest/README.md#saved-forecast-diagnosis)
+
+The offline leave-one-out calibration reduced Crowd Mind's Brier score from 0.4227 to 0.2753 and left accuracy at 17/30. The unchanged plain prompt still won at 18/30 and 0.2201 Brier. The one-launch gap and 30 retrospectively selected cases give limited confidence about performance on future launches. The offline command reproduced the original metrics exactly without calibration, and regression tests confirmed that a case's own label cannot affect its calibrated forecast. No provider calls were made. [Method and before-and-after scores](../data/launch_backtest/README.md#offline-recalibration)
+
 ## Research agent
 
 On 3 Dec 2026, all 131 API tests passed with disposable PostgreSQL. The tests covered category selection, failed calls within the shared four-call budget, warm cache reuse, the fixed mock plan, and both optional adapters with local data or fake HTTP. Ruff, mypy, and the web typecheck and build passed. Component rendering verified Play Store and offline dataset labels. The browser smoke test remains pending after the automated permission review timed out on launching local servers. [Research configuration](../docs/deployment.md#render-api)
