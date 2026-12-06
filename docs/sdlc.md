@@ -133,6 +133,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [x] Verify one authenticated hosted live run after deployment. A five-person report with five citations and two debate rounds completed in 61.501 s and appeared in History. [Post-deploy result](../codex/07-deployment.md#hosted-capacity-probe)
 - [x] Verify the deployed failure classification and hourly refunds under five overlapping runs. Four returned `MODEL_BUSY` with saved Groq and Gemini codes, and one returned `MODEL_OUTPUT_INVALID`. [Probe results](../codex/07-deployment.md#hosted-capacity-probe)
 - [x] Verify bounded Groq reservation waits and safe provider-reason logs locally. Validate all nine Gemini schemas against the local key. The hosted HTTP 400 remains unreproduced. [Local follow-up](../codex/07-deployment.md#hosted-capacity-probe)
+- [x] Rebuild ten product requests with real redacted excerpts and verify short Gemini retry behavior locally. Report the combined quota estimate and leave hosted completion open. [Combined capacity](architecture.md#free-tier-concurrent-live-completion)
 - [ ] Confirm successful hosted throughput with five overlapping runs, per-minute Groq headroom, and ₹0 spend. The post-deploy probe produced no reports. [Probe results](../codex/07-deployment.md#hosted-capacity-probe)
 - [ ] Smoke-test the deployed mock flow and document the deployment URLs and known limits.
 - [ ] Record post-release feedback and follow-up work.
