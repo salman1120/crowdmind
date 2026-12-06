@@ -28,8 +28,8 @@ from .migrate import migrate
 from .learner_graph import run_learner_simulation
 from .learner_models import LearnerInput, LearnerPanel, LearnerResult, LearnerRoundDraft
 from .model_providers import (
-    DEFAULT_GEMINI_MODEL, PROVIDER_STATUS_CODES, GeminiProvider, GeminiRequestError, ProviderFailureCode,
-    RoutedCapacityError, busy_retry_seconds, retry_after_seconds,
+    DEFAULT_GEMINI_MODEL, GeminiProvider, GeminiRequestError, ProviderFailureCode, RoutedCapacityError,
+    busy_retry_seconds, provider_failure_code, retry_after_seconds,
 )
 from .model_usage import AIUsage, RunModelUsage
 from .offer_replay import OfferEvidence, OfferPersona, OfferReplay, SavedOfferEvidence, revised_idea
@@ -507,6 +507,8 @@ async def complete_run(
         return
     except (TimeoutError, APITimeoutError) as exc:
         failure_error = exc
+        if isinstance(exc, APITimeoutError):
+            provider_code = ProviderFailureCode.TIMEOUT
         failure = ("RUN_TIMEOUT", "The simulation took too long. Please try again.")
     except RunNoLongerActive:
         pass
@@ -538,9 +540,7 @@ async def complete_run(
         provider_status = exc.status if isinstance(exc, GeminiRequestError) else (
             exc.status_code if isinstance(exc, APIStatusError) else None
         )
-        provider_code = exc.code if isinstance(exc, GeminiRequestError) else PROVIDER_STATUS_CODES.get(
-            provider_status or 0, ProviderFailureCode.REQUEST_FAILED,
-        )
+        provider_code = provider_failure_code(exc)
         event(logging.ERROR, "model.request", "failed", code=provider_code,
               provider="gemini" if isinstance(exc, GeminiRequestError) else "groq")
         if provider_status == 429:
@@ -549,7 +549,7 @@ async def complete_run(
             )
             retry_after = busy_retry_seconds(delay)
             failure = ("MODEL_BUSY", "The AI model is busy right now. Please try again later.")
-        elif provider_status in (408, 504):
+        elif provider_code == ProviderFailureCode.TIMEOUT:
             failure = ("RUN_TIMEOUT", "The simulation took too long. Please try again.")
         elif provider_code in {ProviderFailureCode.AUTH_FAILED, ProviderFailureCode.KEY_EXPIRED,
                                ProviderFailureCode.FORBIDDEN}:

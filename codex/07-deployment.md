@@ -28,7 +28,7 @@ The workflow, bootstrap SQL, and Vercel configuration are in [431c2a2](https://g
 | Production release SHA and service URLs | Last recorded web deployment: `DifKSK4Bx`, Ready, built from `main` at `f9edfe5`. The recorded Render deployment at `79e03a4` (merge of PR #25) completed at 07:21 IST on 2026-11-30 in 2 m 27 s with `/health` returning 200. Verification of automatic Vercel promotion remains pending. [Web URL](https://crowdmind-ruby.vercel.app) · [Web deployment evidence](screenshots/vercel-production-deploy.png) · [API health](https://crowdmind-cxen.onrender.com/health) · [Render deployment evidence](screenshots/render-deploy.png) |
 | Hosted health, OTP, mock simulation, and rollback drill | Health passed: `GET /health` returned `{"status":"ok"}` on 2026-11-30 ([screenshot](screenshots/render-health.png)). OTP, the hosted mock run, and the rollback drill are pending. |
 | Uptime keep-alive | The free UptimeRobot keyword monitor `crowdmindhealth` has checked [Render /health](https://crowdmind-cxen.onrender.com/health) every five minutes since about 27 Nov 2026. It raises an incident if `ok` is missing. At 07:27 IST on 2 Dec 2026, it showed Up for 4 days 21 hours 21 minutes, 100% uptime over 24 hours, 99.902% over seven days (one incident, 6 min 56 s down), and a 281 ms average response over the last hour. [UptimeRobot screenshot](screenshots/uptimerobot-monitor.png) |
-| Hosted capacity and latency | On 6 Dec 2026, hosted health passed and the service rejected the sixth request while five slots were occupied. A slot freed after a run ended. All five admitted runs failed with `PROVIDER_UNAVAILABLE`. Successful live latency, cold wake, and account billing remain unverified. [Probe results](#hosted-capacity-probe) |
+| Hosted capacity and latency | One warm live run completed in 61.501 s. The post-deploy five-run probe confirmed admission, sixth-request rejection, slot recovery, and hourly refunds. Four runs returned `MODEL_BUSY` and one returned `MODEL_OUTPUT_INVALID`. Concurrent live completion, cold wake, and account billing remain unverified. [Probe results](#hosted-capacity-probe) |
 
 ### Hosted capacity probe
 
@@ -55,6 +55,28 @@ The router now retains a confirmed Groq quota or rate-limit signal when Gemini r
 
 **Local credential check.** On 6 Dec 2026, both Groq models accepted a synthetic request. Gemini Flash-Lite returned HTTP 200 and valid structured output for the category, persona, vote, and debate schemas. A local graph run with an injected Groq budget denial completed in 8.10 s with five personas and two real Gemini debate calls. It used mock research and did not call the hosted API or shared Redis. Both local keys were valid at check time. The historical HTTP 400 was not reproduced.
 
+**Post-deploy check.** On 6 Dec 2026 at 12:07 IST, Render reported live mode on build `c265c113d24e`, which contains the provider fix `13fc713`. The health check returned HTTP 200 in 0.216 s. The stored Supabase access token had expired, so no authenticated run was submitted. [Release comparison](https://github.com/salman1120/crowdmind/compare/13fc713...c265c113d24e)
+
+After the token was refreshed, one authenticated live run on the same build completed in **61.501 s** from submission to observed completion (53.823 s worker time). The report contained five personas, five citations, two debate rounds, and a better offer. The run appeared in private History and used one hourly slot (three remaining before, two after). All nine model calls reported usage (6,068 input and 2,472 output tokens), and Gemini fallback was not used.
+
+**Post-deploy five-run probe.** On 6 Dec 2026 at about 19:06 IST, build `c265c113d24e` returned HTTP 200 from `/health` in 0.103 s. The keyless loopback demo completed in 0.229 s. Five live requests were admitted, the sixth returned HTTP 503 `CAPACITY_REACHED`, and a slot freed after the first terminal failure. The final count was 0/5 active.
+
+| Live run | Time | Terminal result |
+| --- | ---: | --- |
+| 1 | 26.026 s | `MODEL_BUSY`, retry in 60 s |
+| 2 | 28.427 s | `MODEL_BUSY`, retry in 60 s |
+| 3 | 30.716 s | `MODEL_OUTPUT_INVALID` |
+| 4 | 52.040 s | `MODEL_BUSY`, retry in 60 s |
+| 5 | 35.331 s | `MODEL_BUSY`, retry in 60 s |
+
+All runs ended within 90 s and none produced a report. Every busy run recorded `MODEL_BUDGET_EXHAUSTED` for the app’s Groq reservation and `MODEL_BAD_REQUEST` for Gemini (HTTP 400). The exact Gemini rejection reason and key expiry remain unconfirmed. Both accounts started with three hourly slots. They ended with two and three respectively, confirming four refunds and one charge for the invalid-output run. The UTC-day count rose from 6 to 11. Twelve of 16 model calls reported usage, totaling 7,624 input and 2,849 output tokens. Post-run daily model usage was 7.0% for GPT-OSS 20B and 7.4% for 120B, which does not measure per-minute headroom. No submission was retried. [Issue #19 follow-up](https://github.com/salman1120/crowdmind/issues/19#issuecomment-7458321017)
+
+**Local follow-up.** Run `python -m scripts.diagnose_gemini` with the local Gemini environment configured. It sends synthetic inputs through the production adapter and prints only the provider’s error message and field violations when present, with the configured key redacted. All nine model schemas eventually returned valid structured responses locally. The local checks observed 503 high demand, timeouts, and an invalid Learners response, but no HTTP 400 or rejected request field. The model, thinking level, and schema representation were retained. Runtime logs now record safe reason codes with the step, model, and HTTP status, and distinguish provider errors, validation failures, and Groq budget denials. The hosted cause of the 400 remains unconfirmed.
+
+Required Groq steps now recheck denied reservations every two seconds, with up to 20 seconds of total sleep per run and time reserved for fallback. The reservation estimate supports **one warm live run at a time as the planning target** on Groq Free. Two lighter overlapping runs may fit and remain unverified. The five-slot admission limit stays in place. The full local API suite passed 225 tests with PostgreSQL and Redis. The hosted probe was not repeated. [Capacity calculation](../docs/architecture.md#free-tier-concurrent-live-completion)
+
+**Combined-provider follow-up.** The 6 Dec load test showed Groq budget denials, Gemini HTTP 400 on Render, and no reports across five overlapping runs. The local graph then built all ten product requests using real redacted evidence from 69 public YouTube excerpts, the app’s prompts and schemas, and the configured output caps. All ten responses validated, including both repeat votes, three debate rounds, the bias recheck, objection naming, and the judge. The 400 remained specific to the recorded hosted requests. Singapore is supported, and no rejected request field or key error was reproduced. Runtime logs now retain safe field and reason labels, and Gemini can wait and retry once for a short 429 or 503. All 230 API tests passed with local PostgreSQL and Redis. One warm live completion at 61.501 s is the only hosted completion measured. Successful five-run throughput remains unverified until the owner reruns the probe. [Combined capacity estimate](../docs/architecture.md#free-tier-concurrent-live-completion)
+
 **Free-tier settings.** The deployment runbook calls for one Render Free web service and one worker. Render includes 750 free instance-hours per workspace each month. Avoid paid compute and verify monthly bandwidth and build usage and spending controls. The repo’s Groq limits are 7,200 tokens per minute and 180,000 per day per model, capped below the 8,000 and 200,000 limits used for free-tier budgeting. Keep Groq on Free without a Developer-tier upgrade. These settings document the ₹0 target. Account plan selections and actual ₹0 charges require billing dashboard evidence. [Deployment runbook](../docs/deployment.md#render-api) · [Render Free](https://render.com/docs/free#monthly-usage-limits) · [Groq limits](https://console.groq.com/docs/rate-limits) · [Groq billing](https://console.groq.com/docs/billing-faqs)
 
 ## Hosted release checklist
@@ -63,7 +85,8 @@ The router now retains a confirmed Groq quota or rate-limit signal when Gemini r
 - [x] Verify branch protection with redacted evidence.
 - [x] Verify the Render CI gate with redacted evidence.
 - [ ] Verify hosted health and external email OTP, then save and reopen an authenticated mock run.
-- [ ] Verify an approved live run, including citations, a complete report, and recent history.
+- [x] Verify an approved live run, including citations, a complete report, and recent history. [Post-deploy result](#hosted-capacity-probe)
 - [x] Record five-run capacity, sixth-request rejection, slot recovery, and reported provider usage.
-- [ ] Verify successful warm live latency and confirm ₹0 spend in the provider dashboards.
+- [x] Verify a single successful warm live run under 90 seconds. [Post-deploy result](#hosted-capacity-probe)
+- [ ] Verify successful live latency with five overlapping runs and confirm ₹0 spend in the provider dashboards.
 - [ ] Run the rollback drill and record the restored SHA and smoke results.

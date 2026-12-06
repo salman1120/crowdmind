@@ -423,6 +423,8 @@ Published reference limits checked 27 November 2026. Account dashboards are the 
 
 Dispatch reservations are 600 tokens for category, 2,200 for personas and initial reactions, 1,500 for the first debate round, and 1,750 for each subsequent round. The local GPT-OSS tokenizer estimates the serialized prompt and schema with a provider-framing allowance. `max_completion_tokens` hard-caps output and reasoning within the remaining estimate. The requested caps before prompt adjustment are 160 for category, 750 for personas, and 640 per debate round. The provider reports actual prompt tokens separately. [GPT-OSS tokenizer](https://github.com/openai/gpt-oss/blob/main/gpt_oss/tokenizer.py)
 
+After trying both Groq models, required steps recheck denied reservations every two seconds for up to 20 seconds of aggregate sleep per run. The router stops waiting while there is still time for one provider request. Optional steps can skip immediately. Provider call logs distinguish an app reservation denial from a dispatched HTTP or transport failure and record the graph step, model, status, and allowlisted reason. Gemini error messages and response bodies stay out of operational logs and run storage.
+
 ## 7. Performance
 
 | Metric | Before (`6e44f5c`) | After |
@@ -498,6 +500,21 @@ Three five-person simulations completed on 2 Dec 2026 using live Groq and Upstas
 | 3 | 2 | 1,148 / 2,800 | 2,718 / 3,250 | Preferred models after the minute window cleared |
 
 One additional attempt dispatched a 340-token category call on 20B, reached Gemini when both Groq models lacked room for the persona step, and timed out. The replacement run is sample 3 above. These runs verified routing and accounting with live providers. Hosted throughput and peak evidence size remain part of M19.
+
+#### Free-tier concurrent live completion
+
+| Product path, one attempt per step | Preferred 20B | Preferred 120B | Combined per run |
+| --- | ---: | ---: | ---: |
+| Category, personas, two repeat votes, two debate rounds | 5,900 | 3,250 | 9,150 |
+| Full path with third debate, bias recheck, objection naming, and judge | 6,750 | 8,400 | 15,150 |
+
+Five full paths reserve up to 75,750 tokens before retries. At 7,200 TPM per Groq model, even an ideal 90-second schedule can charge at most two bursts per model, or 28,800 tokens across both. That fits one full-path reservation envelope or up to three lean envelopes under ideal scheduling. Per-model placement, validation holds, other traffic, and provider latency reduce practical throughput. For example, one persona step holds 4,400 tokens on a model including its retry, so two simultaneous persona steps on the same model exceed its 7,200-token minute allowance before any other work.
+
+On 6 Dec, a single hosted run completed in 61.501 s, but four of five overlapping runs reached Gemini after Groq budget denial and received HTTP 400. The fifth had invalid structured output. Rebuilding ten product requests from real retrieved excerpts and using the same model and per-step output caps produced ten valid responses locally. Google lists Singapore as supported. The historical Render response lacked the information needed to identify the rejection, so there is no confirmed request-field fix. The adapter now records safe field and reason labels and can wait once per run for up to 10 seconds on a Gemini 429 or 503, including a Google `RetryInfo` wait when available. It does not retry 400. Groq keeps its separate 20-second reservation wait. [Deployment measurements](../codex/07-deployment.md#hosted-capacity-probe) · [Gemini regions](https://ai.google.dev/gemini-api/docs/available-regions)
+
+For five runs, the lean path/fuller required path uses 30/40 model requests before retries and reserves 45,750/62,000 tokens on Groq if there is no fallback. Objection naming and the judge are optional and Groq-only. At the optimistic 28,800-token Groq ceiling, replacing the deficit with Gemini would take at least 8/16 Gemini calls respectively under these reservation assumptions, since the largest required Groq call reserves 2,200 tokens. At an illustrative 15 Gemini RPM and 250,000 input TPM, two well-spaced bursts could serve up to 30 Gemini calls in 90 seconds. That puts five runs within the quota arithmetic if enough calls fit on Groq and the Gemini requests are spread out. It leaves no guarantee about sequential latency, bursts, validation retries, or project quotas. Google publishes the active RPM and input TPM in the project's AI Studio dashboard. The illustrative limits were not verified for this project. [Gemini quota rules](https://ai.google.dev/gemini-api/docs/rate-limits) · [Groq limits](https://console.groq.com/docs/rate-limits)
+
+**Plan for one concurrent warm live completion until a hosted rerun measures more.** Two or more are possible. Five remains the admission ceiling. Neither provider wait increases the underlying quota, and neither extends the 85-second worker deadline.
 
 #### 10-person panel budget check
 

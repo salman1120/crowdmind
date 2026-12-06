@@ -91,6 +91,7 @@ def test_budget_pressure_routes_before_dispatch_to_other_groq_then_gemini(blocke
     monkeypatch.setattr(model_providers, "urlopen", lambda *_args, **_kwargs: BytesIO(payload))
     provider = GroqRouting(make_model(FAST_MODEL, dispatched), make_model(REASONING_MODEL, dispatched),
                            GeminiProvider("fake-key"), monotonic() + 85, Ledger())
+    provider.provider.budget_wait_remaining = 0
     usage = RunModelUsage()
     token = current_usage.set(usage)
     try:
@@ -110,6 +111,43 @@ def test_budget_pressure_routes_before_dispatch_to_other_groq_then_gemini(blocke
         assert result.phrase == "tiffin lunches" and dispatched == [(REASONING_MODEL, 120)]
         assert not stats.gemini_used and stats.steps[0].model == REASONING_MODEL
         assert (stats.input_tokens, stats.output_tokens) == (91, 20)
+
+
+@pytest.mark.parametrize(("available_after", "seconds_left", "wait", "gemini_used"), [
+    (4, 85, 4, False),
+    (100, 85, 20, True),
+    (100, 16, 0, True),
+])
+def test_budget_waits_for_groq_within_run_and_fallback_deadlines(
+    available_after, seconds_left, wait, gemini_used, monkeypatch, use_fake_tokenizer,
+):
+    sleeps = []
+    dispatched = []
+    start = monotonic()
+    monkeypatch.setattr(model_providers, "monotonic", lambda: start + sum(sleeps))
+    monkeypatch.setattr(model_providers, "sleep", sleeps.append)
+
+    class Ledger(GroqBudget):
+        def command(self, model, action, *_args, **_kwargs):
+            return 60 if action == "reserve" and sum(sleeps) < available_after else 0
+
+    payload = json.dumps({"candidates": [{"content": {"parts": [
+        {"text": '{"phrase":"gemini result","city":null}'},
+    ]}}]}).encode()
+    monkeypatch.setattr(model_providers, "urlopen", lambda *_args, **_kw: BytesIO(payload))
+    routing = GroqRouting(make_model(FAST_MODEL, dispatched), make_model(REASONING_MODEL, dispatched),
+                          GeminiProvider("fake-key"), start + seconds_left, Ledger())
+    call = routing.structured(SearchPhrase)
+    with routing.step("category"):
+        result = call.invoke([HumanMessage(content="Synthetic")])
+    assert sum(sleeps) == wait
+    assert routing.provider.budget_wait_remaining == 20 - wait
+    assert (result.phrase == "gemini result") is gemini_used
+    assert bool(dispatched) is not gemini_used
+    if wait == 20:
+        with routing.step("category"):
+            call.invoke([HumanMessage(content="Another step")])
+        assert sum(sleeps) == 20
 
 
 @pytest.mark.parametrize(("header", "milliseconds"), [("1m2.5s", 60_000), ("2s50ms", 2050), ("bad", 60_000)])
