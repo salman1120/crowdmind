@@ -47,7 +47,7 @@ def configure_logging() -> None:
 
 def event(
     level: int, step: str, status: str | int, *, started: float | None = None,
-    code: str | None = None, run_id: UUID | None = None, reason: str | None = None,
+    code: str | None = None, run_id: UUID | None = None, reason: str | None = None, field: str | None = None,
     customer_name: str | None = None, evidence_ref: str | None = None,
     metrics: dict[str, int] | None = None,
     provider: Literal["groq", "gemini"] | None = None,
@@ -63,6 +63,8 @@ def event(
         fields.append(f"error_code={code}")
     if reason is not None:
         fields.append(f"reason={reason}")
+    if field is not None:
+        fields.append(f"field={field}")
     if provider is not None:
         fields.append(f"provider={provider}")
     if model is not None:

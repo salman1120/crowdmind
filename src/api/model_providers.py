@@ -32,6 +32,8 @@ DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite"
 DEFAULT_BUSY_RETRY_SECONDS = 60
 GROQ_BUDGET_WAIT_SECONDS = 20.0
 GROQ_BUDGET_POLL_SECONDS = 2.0
+GEMINI_MAX_RETRY_WAIT_SECONDS = 10.0
+GEMINI_DEFAULT_RETRY_WAIT_SECONDS = 2.0
 
 
 class ProviderFailureCode(StrEnum):
@@ -127,22 +129,45 @@ class GeminiRequestError(Exception):
         self.code = code or PROVIDER_STATUS_CODES.get(status or 0, ProviderFailureCode.REQUEST_FAILED)
 
 
-def gemini_error_reason(error: HTTPError) -> str:
+GEMINI_REQUEST_FIELDS = (
+    "thinkingLevel", "thinkingConfig", "responseJsonSchema", "responseMimeType",
+    "maxOutputTokens", "temperature", "systemInstruction", "contents", "model",
+)
+
+
+def gemini_error_details(error: HTTPError) -> tuple[str, float | None, str | None]:
     try:
         payload = json.loads(error.read(16_384))
     except (OSError, HTTPException, TypeError, ValueError):
-        return "ERROR_DETAILS_UNAVAILABLE"
+        return "ERROR_DETAILS_UNAVAILABLE", None, None
     data = payload.get("error") if isinstance(payload, dict) else None
     if not isinstance(data, dict):
-        return "ERROR_DETAILS_UNAVAILABLE"
+        return "ERROR_DETAILS_UNAVAILABLE", None, None
+    status = data.get("status")
+    reason = status if isinstance(status, str) and status in GEMINI_REASONS else "ERROR_REASON_UNAVAILABLE"
+    retry = None
+    field = None
     details = data.get("details")
     if isinstance(details, list):
         for detail in details:
-            if (isinstance(detail, dict) and detail.get("@type") == "type.googleapis.com/google.rpc.ErrorInfo"
+            if not isinstance(detail, dict):
+                continue
+            if (detail.get("@type") == "type.googleapis.com/google.rpc.ErrorInfo"
                     and detail.get("domain") == "googleapis.com" and isinstance(detail.get("reason"), str)):
-                return detail["reason"] if detail["reason"] in GEMINI_REASONS else "UNRECOGNIZED_ERROR_REASON"
-    status = data.get("status")
-    return status if isinstance(status, str) and status in GEMINI_REASONS else "ERROR_REASON_UNAVAILABLE"
+                reason = detail["reason"] if detail["reason"] in GEMINI_REASONS else "UNRECOGNIZED_ERROR_REASON"
+            if detail.get("@type") == "type.googleapis.com/google.rpc.RetryInfo":
+                delay = detail.get("retryDelay")
+                if isinstance(delay, str) and delay.endswith("s"):
+                    retry = retry_after_seconds(delay[:-1])
+            violations = detail.get("fieldViolations")
+            if field is None and detail.get("@type") == "type.googleapis.com/google.rpc.BadRequest" and isinstance(violations, list):
+                paths = [
+                    item["field"].replace("_", "").lower().split(".")
+                    for item in violations if isinstance(item, dict) and isinstance(item.get("field"), str)
+                ]
+                field = next((name for name in GEMINI_REQUEST_FIELDS
+                              if any(name.lower() in path for path in paths)), None)
+    return reason, retry, field
 
 
 class RoutedCapacityError(ModelCapacityError):
@@ -201,11 +226,13 @@ class GeminiProvider:
                     payload = json.load(response)
             except HTTPError as exc:
                 try:
-                    reason = gemini_error_reason(exc)
-                    failure = GeminiRequestError(exc.code, retry_after_seconds(exc.headers.get("Retry-After")),
+                    reason, body_retry, field = gemini_error_details(exc)
+                    header_retry = retry_after_seconds(exc.headers.get("Retry-After"))
+                    failure = GeminiRequestError(exc.code, header_retry if header_retry is not None else body_retry,
                                                  GEMINI_KEY_CODES.get(reason))
                     event(logging.WARNING, step, "model_http_failed", started=started, provider="gemini",
-                          model=self.model, code=failure.code, reason=reason, metrics={"http_status": exc.code})
+                          model=self.model, code=failure.code, reason=reason, field=field,
+                          metrics={"http_status": exc.code})
                     raise failure from None
                 finally:
                     exc.close()
@@ -284,6 +311,7 @@ class LiveProvider:
         self.fallback = fallback
         self.deadline = deadline
         self.retry_available = True
+        self.gemini_retry_available = True
         self.using_fallback = False
         self.budget_wait_remaining = GROQ_BUDGET_WAIT_SECONDS
 
@@ -295,7 +323,7 @@ class LiveProvider:
             if monotonic() >= self.deadline:
                 raise TimeoutError
             if self.using_fallback and fallback is not None:
-                return fallback.invoke(messages, config)
+                return self.invoke_gemini(fallback, messages, config)
             try:
                 return primary.invoke(messages, config)
             except APIStatusError as exc:
@@ -312,7 +340,7 @@ class LiveProvider:
                 raise exc
             self.using_fallback = True
             event(logging.WARNING, "model.failover", "switching", provider="gemini")
-            return fallback.invoke(messages, config)
+            return self.invoke_gemini(fallback, messages, config)
 
         return RunnableLambda(invoke)
 
@@ -364,7 +392,7 @@ class LiveProvider:
                 event(logging.WARNING, step, "model_failover", provider="gemini",
                       code=capacity.code if capacity else provider_failure_code(failure))
                 try:
-                    return gemini.invoke(messages, config)
+                    return self.invoke_gemini(gemini, messages, config)
                 except GeminiRequestError as exc:
                     if capacity is None:
                         raise
@@ -378,6 +406,25 @@ class LiveProvider:
             raise failure
 
         return RunnableLambda(invoke)
+
+    def invoke_gemini(self, model: Runnable[Messages, Model], messages: Messages, config: RunnableConfig) -> Model:
+        try:
+            return model.invoke(messages, config)
+        except GeminiRequestError as exc:
+            delay = (exc.retry_after if exc.retry_after is not None else GEMINI_DEFAULT_RETRY_WAIT_SECONDS)
+            delay = max(1.0, delay)
+            if (not self.gemini_retry_available or exc.status not in (429, 503)
+                    or delay > GEMINI_MAX_RETRY_WAIT_SECONDS
+                    or monotonic() + delay + MODEL_TIMEOUT_SECONDS >= self.deadline):
+                raise
+            self.gemini_retry_available = False
+            step, _ = model_call_context.get() or ("model.request", 0)
+            event(logging.WARNING, step, "model_retry_wait", provider="gemini", code=exc.code,
+                  metrics={"wait_ms": ceil(delay * 1000)})
+            sleep(delay)
+            if monotonic() + MODEL_TIMEOUT_SECONDS >= self.deadline:
+                raise
+            return retry_request(model, messages, config)
 
     def wait_for_budget(self) -> bool:
         delay = min(GROQ_BUDGET_POLL_SECONDS, self.budget_wait_remaining)

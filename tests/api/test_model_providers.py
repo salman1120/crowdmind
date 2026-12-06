@@ -94,6 +94,10 @@ def test_gemini_request_shape_matches_app_schema(step, schema, example, monkeypa
 def test_gemini_400_logs_only_safe_reason_and_http_status(reason, logged, monkeypatch, caplog) -> None:
     raw = {"error": {"message": "private founder idea", "details": [{
         "@type": "type.googleapis.com/google.rpc.ErrorInfo", "domain": "googleapis.com", "reason": reason,
+    }, {
+        "@type": "type.googleapis.com/google.rpc.BadRequest",
+        "fieldViolations": [{"field": "generation_config.thinking_config.thinking_level.private",
+                             "description": "private field violation"}],
     }]}}
 
     def reject(*_args, **_kwargs):
@@ -106,6 +110,8 @@ def test_gemini_400_logs_only_safe_reason_and_http_status(reason, logged, monkey
     assert failure.value.status == 400
     assert f"reason={logged}" in caplog.text
     assert "http_status=400" in caplog.text
+    assert "field=thinkingLevel" in caplog.text
+    assert "private field violation" not in caplog.text and "thinking_level.private" not in caplog.text
     assert "private founder idea" not in caplog.text and "UNEXPECTED_PRIVATE_VALUE" not in caplog.text
 
 
@@ -120,3 +126,45 @@ def test_gemini_transport_timeout_has_a_code_without_inventing_an_http_status(mo
     assert failure.value.code is model_providers.ProviderFailureCode.TIMEOUT
     assert "reason=TRANSPORT_TIMEOUT" in caplog.text
     assert "http_status=" not in caplog.text and "private transport details" not in caplog.text
+
+
+@pytest.mark.parametrize(("status", "delay", "remaining", "waits"), [
+    (429, "3.5s", 85, [3.5]),
+    (503, None, 85, [2]),
+    (429, "30s", 85, []),
+    (429, "3.5s", 17, []),
+    (400, None, 85, []),
+])
+def test_ordered_fallback_retries_gemini_once_within_deadline(status, delay, remaining, waits, monkeypatch) -> None:
+    sleeps = []
+    attempts = []
+    monkeypatch.setattr(model_providers, "sleep", sleeps.append)
+    upstream = Mock(spec=StructuredProvider)
+    groq_response = httpx.Response(502, request=httpx.Request("POST", "https://test.example"))
+
+    def unavailable(_messages):
+        raise APIStatusError("private Groq response", response=groq_response, body=None)
+
+    upstream.structured.return_value = RunnableLambda(unavailable)
+    details = [{"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": delay}] if delay else []
+
+    def gemini(*_args, **_kwargs):
+        attempts.append(1)
+        if len(attempts) == 2 and waits:
+            return BytesIO(json.dumps({"candidates": [{"content": {"parts": [
+                {"text": '{"phrase":"weekday lunch","city":null}'},
+            ]}}]}).encode())
+        raise HTTPError("https://test.example", status, "private Gemini response", Message(),
+                        BytesIO(json.dumps({"error": {"details": details}}).encode()))
+
+    monkeypatch.setattr(model_providers, "urlopen", gemini)
+    route = LiveProvider(upstream, GeminiProvider("fake-key"), monotonic() + remaining)
+    invoke = route.ordered(SearchPhrase, upstream, None)
+    messages = [HumanMessage(content="Synthetic")]
+    if waits:
+        assert invoke.invoke(messages).phrase == "weekday lunch"
+    with pytest.raises(GeminiRequestError) as failure:
+        invoke.invoke(messages)
+    assert failure.value.status == status
+    assert sleeps == waits
+    assert len(attempts) == (3 if waits else 1)
