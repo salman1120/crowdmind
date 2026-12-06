@@ -62,7 +62,7 @@ def test_startup_resumes_after_debate_without_repeating_it(postgres_user, monkey
 
     monkeypatch.setattr("src.api.simulation_graph.mock_debate_round", never_repeat)
     resume_app = FastAPI()
-    resume_app.state = SimpleNamespace(run_capacity=RunCapacity(5), simulations=set())
+    resume_app.state = SimpleNamespace(run_capacity=RunCapacity(5), simulations=set(), gemini_provider=None)
     asyncio.run(main.recover_at_startup(resume_app))
     result = store.get(user, original)
     assert result is not None and result.status == "succeeded" and result.result is not None
