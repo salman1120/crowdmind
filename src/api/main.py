@@ -22,6 +22,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from .auth import AuthFailure, require_user
 from .cleanup import cleanup_enabled, cleanup_loop
 from .error_tracking import ErrorRoute, configure_error_tracking, matched_route, performance_span, report_failure
+from .gemini_startup import check_gemini_startup
 from .groq_budget import GroqBudget, ModelCapacityError, ModelRequestTooLarge
 from .groq_routing import FAST_MODEL, REASONING_MODEL, GroqRouting
 from .migrate import migrate
@@ -84,6 +85,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if os.environ.get("APP_ENV") == "production" or os.environ.get("RENDER"):
             require_https_origin(os.environ.get("FRONTEND_ORIGIN", ""))
         await run_in_threadpool(migrate)
+        await run_in_threadpool(check_gemini_startup)
     except Exception as exc:
         event(logging.ERROR, "api.startup", "failed", started=started, code="STARTUP_FAILED")
         report_failure("STARTUP_FAILED", error=exc)

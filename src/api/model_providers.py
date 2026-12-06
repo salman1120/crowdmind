@@ -177,6 +177,16 @@ class RoutedCapacityError(ModelCapacityError):
         self.fallback = fallback
 
 
+def gemini_generate_request(api_key: str, model: str, body: dict[str, object]) -> Request:
+    request = Request(
+        f"https://generativelanguage.googleapis.com/v1beta/models/{quote(model, safe='')}:generateContent",
+        data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    request.add_unredirected_header("X-goog-api-key", api_key)
+    return request
+
+
 class GeminiProvider:
     def __init__(self, api_key: str, model: str = DEFAULT_GEMINI_MODEL) -> None:
         self.api_key = api_key
@@ -210,12 +220,7 @@ class GeminiProvider:
             }
             if system:
                 body["systemInstruction"] = {"parts": system}
-            request = Request(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{quote(self.model, safe='')}:generateContent",
-                data=json.dumps(body).encode(),
-                headers={"Content-Type": "application/json"},
-            )
-            request.add_unredirected_header("X-goog-api-key", self.api_key)
+            request = gemini_generate_request(self.api_key, self.model, body)
             started = monotonic()
             event(logging.INFO, step, "started", provider="gemini", model=self.model)
             collector = current_usage.get()

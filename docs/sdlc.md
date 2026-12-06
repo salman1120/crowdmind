@@ -135,6 +135,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [x] Verify bounded Groq reservation waits and safe provider-reason logs locally. Validate all nine Gemini schemas against the local key. The hosted HTTP 400 remains unreproduced. [Local follow-up](../codex/07-deployment.md#hosted-capacity-probe)
 - [x] Rebuild ten product requests with real redacted excerpts and verify short Gemini retry behavior locally. Report the combined quota estimate and leave hosted completion open. [Combined capacity](architecture.md#free-tier-concurrent-live-completion)
 - [ ] Confirm successful hosted throughput with five overlapping runs, per-minute Groq headroom, and ₹0 spend. The post-deploy probe produced no reports. [Probe results](../codex/07-deployment.md#hosted-capacity-probe)
+- [ ] Verify the Gemini startup probe in Render logs. Record the HTTP status, provider message, and egress country before changing provider routing.
 - [ ] Smoke-test the deployed mock flow and document the deployment URLs and known limits.
 - [ ] Record post-release feedback and follow-up work.
 

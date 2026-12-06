@@ -90,6 +90,8 @@ Render can spin a free service down after 15 minutes without inbound traffic. Th
 
 Check that `/status` reports shared `active_runs` and `max_active_runs` of five when validating a multi-instance release. Abruptly stopped workers age out of the shared pool within 120 seconds of their last renewal. Watch `simulation.capacity` for `local_fallback` and `shared_restored`. The fallback enforces five slots per instance and status shows the responding instance’s count. Hosted user admission and model budgets can still return retryable 503s during an Upstash outage.
 
+With `GEMINI_API_KEY` set, each API process sends one synthetic `Reply with OK` request to the configured Gemini model on startup. Search Render Logs for `step=gemini.startup_probe`. The line includes Gemini's HTTP status, a key-redacted error message capped at 200 characters, and a country code from IPinfo's view of the server's public egress. The lookup sends no credentials and the log excludes the IP address. A failed probe leaves API startup and provider routing available. With the key unset, both outbound checks are skipped.
+
 Check `/health` before judging and record warm live latency. UptimeRobot checks `/health` every five minutes to prevent idle spin-down in normal use. Check the workspace’s shared Render instance-hour usage before judging. [Monitor evidence](../codex/07-deployment.md#release-evidence) Monitor Render startup and `[CM]` logs, run failures and capacity errors, Vercel build errors, Supabase OTP and database usage, and the quotas for Groq, YouTube, Cloudflare, Qdrant, and Upstash. If the monitor stops and Render spins down, allow about 60 seconds for the first request to wake the service. Never log tokens, secrets, input text, or private report data.
 
 ## Rollback
