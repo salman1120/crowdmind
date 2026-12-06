@@ -28,7 +28,34 @@ The workflow, bootstrap SQL, and Vercel configuration are in [431c2a2](https://g
 | Production release SHA and service URLs | Last recorded web deployment: `DifKSK4Bx`, Ready, built from `main` at `f9edfe5`. The recorded Render deployment at `79e03a4` (merge of PR #25) completed at 07:21 IST on 2026-11-30 in 2 m 27 s with `/health` returning 200. Verification of automatic Vercel promotion remains pending. [Web URL](https://crowdmind-ruby.vercel.app) · [Web deployment evidence](screenshots/vercel-production-deploy.png) · [API health](https://crowdmind-cxen.onrender.com/health) · [Render deployment evidence](screenshots/render-deploy.png) |
 | Hosted health, OTP, mock simulation, and rollback drill | Health passed: `GET /health` returned `{"status":"ok"}` on 2026-11-30 ([screenshot](screenshots/render-health.png)). OTP, the hosted mock run, and the rollback drill are pending. |
 | Uptime keep-alive | The free UptimeRobot keyword monitor `crowdmindhealth` has checked [Render /health](https://crowdmind-cxen.onrender.com/health) every five minutes since about 27 Nov 2026. It raises an incident if `ok` is missing. At 07:27 IST on 2 Dec 2026, it showed Up for 4 days 21 hours 21 minutes, 100% uptime over 24 hours, 99.902% over seven days (one incident, 6 min 56 s down), and a 281 ms average response over the last hour. [UptimeRobot screenshot](screenshots/uptimerobot-monitor.png) |
-| Cold start, hosted latency, live quota headroom, and ₹0 settings | Idle cold start is inapplicable during normal use because the keep-alive prevents spin-down. Warm live latency, live quota headroom, and ₹0 settings remain pending hosted verification. [Performance review](../docs/architecture.md#7-performance) |
+| Hosted capacity and latency | On 6 Dec 2026, hosted health passed and the service rejected the sixth request while five slots were occupied. A slot freed after a run ended. All five admitted runs failed with `PROVIDER_UNAVAILABLE`. Successful live latency, cold wake, and account billing remain unverified. [Probe results](#hosted-capacity-probe) |
+
+### Hosted capacity probe
+
+On 6 Dec 2026 (IST), the [one-shot script](../scripts/check_hosted_capacity.py) used two authorized accounts and submitted five synthetic ideas in parallel, three on the first account and two on the second. Times run from submission to observed terminal status. The local keyless demo used the loopback launcher because the standalone hosted keyless demo is deferred. No hosted submission was retried.
+
+| Check | Observed result |
+| --- | --- |
+| Hosted `GET /health` | HTTP 200, 1.849 s |
+| Keyless demo | Completed in 0.243 s on loopback |
+| Five live admissions | 5 of 5 admitted, using five of the 20 shared rolling daily admissions |
+| Sixth request | HTTP 503 `CAPACITY_REACHED` while `/status` showed five occupied slots |
+| Slot recovery | A slot freed after the first terminal failure. The final status showed 0 of 5 active. |
+| Live run 1 | 43.827 s · `PROVIDER_UNAVAILABLE` |
+| Live run 2 | 46.214 s · `PROVIDER_UNAVAILABLE` |
+| Live run 3 | 48.541 s · `PROVIDER_UNAVAILABLE` |
+| Live run 4 | 37.447 s · `PROVIDER_UNAVAILABLE` |
+| Live run 5 | 65.095 s · `PROVIDER_UNAVAILABLE` |
+
+Every run reached a terminal state within 90 s, and none produced a report. The saved run summaries reported 7,090 input and 2,807 output tokens from the 11 model calls with usage data, out of 16 calls total. Post-run `/status` showed five runs on the UTC day and reported 2.4% and 2.6% daily token usage for GPT-OSS 20B and 120B respectively. These aggregate readings do not identify the cause of the provider failures or measure rolling-minute headroom. [Issue #19 results and closure](https://github.com/salman1120/crowdmind/issues/19#issuecomment-7452392238)
+
+**Provider failure follow-up.** For release `2936b6f`, Render recorded Gemini `MODEL_BAD_REQUEST` (HTTP 400) after Groq failover during persona sampling or voting. Sentry issue `PYTHON-FASTAPI-3` shows the same fallback HTTP-error path during debate. The original router discarded the preceding Groq failures, so the evidence cannot distinguish a local ledger denial, a Groq 429, or another eligible fallback trigger for each run. It also cannot distinguish a malformed Gemini request from a key error. An expired key was not confirmed.
+
+The router now retains a confirmed Groq quota or rate-limit signal when Gemini rejects the fallback request. The run returns `MODEL_BUSY` with a retry time and refunds the per-user hourly admission. The owner-only run detail records the allowlisted provider code and any separate capacity code. Gemini key errors are recognized from known structured reasons, and raw provider messages stay out of storage. The regression reproduced the debate fallback with synthetic provider responses. All 210 API tests passed with disposable PostgreSQL and Redis. Verify with one owner-run simulation after deploy.
+
+**Local credential check.** On 6 Dec 2026, both Groq models accepted a synthetic request. Gemini Flash-Lite returned HTTP 200 and valid structured output for the category, persona, vote, and debate schemas. A local graph run with an injected Groq budget denial completed in 8.10 s with five personas and two real Gemini debate calls. It used mock research and did not call the hosted API or shared Redis. Both local keys were valid at check time. The historical HTTP 400 was not reproduced.
+
+**Free-tier settings.** The deployment runbook calls for one Render Free web service and one worker. Render includes 750 free instance-hours per workspace each month. Avoid paid compute and verify monthly bandwidth and build usage and spending controls. The repo’s Groq limits are 7,200 tokens per minute and 180,000 per day per model, capped below the 8,000 and 200,000 limits used for free-tier budgeting. Keep Groq on Free without a Developer-tier upgrade. These settings document the ₹0 target. Account plan selections and actual ₹0 charges require billing dashboard evidence. [Deployment runbook](../docs/deployment.md#render-api) · [Render Free](https://render.com/docs/free#monthly-usage-limits) · [Groq limits](https://console.groq.com/docs/rate-limits) · [Groq billing](https://console.groq.com/docs/billing-faqs)
 
 ## Hosted release checklist
 
@@ -37,5 +64,6 @@ The workflow, bootstrap SQL, and Vercel configuration are in [431c2a2](https://g
 - [x] Verify the Render CI gate with redacted evidence.
 - [ ] Verify hosted health and external email OTP, then save and reopen an authenticated mock run.
 - [ ] Verify an approved live run, including citations, a complete report, and recent history.
-- [ ] Record warm live latency, five-run capacity, provider usage, and ₹0 settings.
+- [x] Record five-run capacity, sixth-request rejection, slot recovery, and reported provider usage.
+- [ ] Verify successful warm live latency and confirm ₹0 spend in the provider dashboards.
 - [ ] Run the rollback drill and record the restored SHA and smoke results.

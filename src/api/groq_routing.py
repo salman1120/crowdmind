@@ -14,7 +14,7 @@ from groq import APIStatusError
 from langchain_core.runnables import Runnable, RunnableLambda
 from langchain_groq import ChatGroq
 
-from .groq_budget import GroqBudget, ModelCapacityError, Reservation
+from .groq_budget import GroqBudget, ModelRequestTooLarge, Reservation
 from .model_providers import GroqProvider, LiveProvider, Messages, Model, StructuredProvider, sampling_temperature
 from .model_usage import current_usage
 from .rate_limit import RateLimitUnavailable
@@ -63,7 +63,7 @@ class MeteredGroqClient:
         prompt = len(encoding.encode_ordinary(payload)) + PROVIDER_FRAMING_ALLOWANCE
         completion = min(completion, total - prompt)
         if completion <= 0:
-            raise ModelCapacityError()
+            raise ModelRequestTooLarge()
 
         held = step.held.get(self.model)
         if step.validation and held is not None:

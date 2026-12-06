@@ -127,7 +127,10 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [x] Resolve the keyboard retry focus finding and verify it in Chrome, Edge, Firefox, and WebKit at desktop and mobile widths. Mobile keyless run captured at 390 px with no horizontal scroll: [workspace](../codex/screenshots/mobile-workspace.png) · [report](../codex/screenshots/mobile-report.png). The [code review](../codex/06-code-review.md) records blockers for the locked web test dependencies and the native Safari rerun.
 - [ ] Complete the remaining code, security, and performance reviews and capture release evidence.
 - [x] Measure and instrument local graph performance, verify parallel reactions and category cache reuse, and exercise five overlapping mock runs. See the [performance evidence](../codex/06-code-review.md#performance).
-- [ ] Confirm hosted warm throughput, Groq token usage, and quota headroom on the configured free tiers. The active keep-alive prevents idle cold starts in normal use. See [release evidence](../codex/07-deployment.md#release-evidence).
+- [x] Verify hosted five-run admission, sixth-request rejection, and slot recovery on 6 Dec 2026. [Probe results](../codex/07-deployment.md#hosted-capacity-probe)
+- [x] Reproduce and fix Groq capacity masking after Gemini fallback fails. Verify retry time, hourly refund, and owner-only diagnostic codes locally. [Probe follow-up](../codex/07-deployment.md#hosted-capacity-probe)
+- [x] Verify both local provider keys and complete a local graph run with a forced Groq budget denial and live Gemini debate. [Credential check](../codex/07-deployment.md#hosted-capacity-probe)
+- [ ] Confirm successful hosted warm throughput, per-minute Groq headroom, and ₹0 spend. All five admitted probe runs ended with `PROVIDER_UNAVAILABLE`. [Probe results](../codex/07-deployment.md#hosted-capacity-probe)
 - [ ] Smoke-test the deployed mock flow and document the deployment URLs and known limits.
 - [ ] Record post-release feedback and follow-up work.
 
