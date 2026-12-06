@@ -9,6 +9,7 @@ import uvicorn
 
 from src.api.auth import require_user
 from src.api.main import app
+from src.api.model_providers import ProviderFailureCode
 from src.api.learner_models import LearnerInput, LearnerResult
 from src.api.model_usage import AIUsage
 from src.api.offer_replay import SavedOfferEvidence, compare_offers
@@ -127,9 +128,11 @@ class MemoryRunStore(RunStore):
     def fail(
         self, user_id: UUID, run_id: UUID, code: str, message: str, retry_after_seconds: int | None = None,
         *, prompt_hashes: dict[str, str] | None = None, ai_usage: AIUsage | None = None,
+        provider_failure_code: ProviderFailureCode | None = None, provider_capacity_code: ProviderFailureCode | None = None,
     ) -> None:
         self.update(user_id, run_id, status="failed", failure_code=code, failure_message=message,
-                    retry_after_seconds=retry_after_seconds, prompt_hashes=prompt_hashes, ai_usage=ai_usage)
+                    retry_after_seconds=retry_after_seconds, prompt_hashes=prompt_hashes, ai_usage=ai_usage,
+                    provider_failure_code=provider_failure_code, provider_capacity_code=provider_capacity_code)
 
     def update(self, user_id: UUID, run_id: UUID, **updates: object) -> bool:
         with self.lock:

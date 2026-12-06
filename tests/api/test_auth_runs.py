@@ -279,7 +279,7 @@ def test_delete_rejects_running_run_and_bad_uuid(
     ([(429, "1"), (429, "8")], [1], "MODEL_BUSY", 8, 85),
     ([(429, "11")], [], "MODEL_BUSY", 11, 85),
     ([(429, "2")], [], "MODEL_BUSY", 2, 16),
-    ([(429, None)], [], "MODEL_BUSY", None, 85),
+    ([(429, None)], [], "MODEL_BUSY", 60, 85),
     ([(503, None)], [], "PROVIDER_UNAVAILABLE", None, 85),
     ([(504, None)], [], "RUN_TIMEOUT", None, 85),
     ([], [], "MODEL_OUTPUT_INVALID", None, 85),
@@ -347,9 +347,14 @@ def test_live_provider_failure_quota(
     assert run["status"] == ("succeeded" if failure is None else "failed")
     assert run["failure_code"] == failure
     assert run["retry_after_seconds"] == retry_after
+    assert run["provider_failure_code"] == {
+        "MODEL_BUSY": "MODEL_RATE_LIMIT", "PROVIDER_UNAVAILABLE": "MODEL_SERVICE_UNAVAILABLE",
+        "RUN_TIMEOUT": "MODEL_TIMEOUT",
+    }.get(failure or "")
+    assert run["provider_capacity_code"] is None
     assert "Synthetic provider detail" not in str(run)
     if failure == "MODEL_BUSY":
-        assert run["failure_message"] == "The AI model is busy right now. Please try again in about a minute."
+        assert run["failure_message"] == "The AI model is busy right now. Please try again later."
     assert delays == waits
     assert calls == (2 if not errors else len(errors) + (6 if failure is None else 0))
     usage = run["ai_usage"]
@@ -364,6 +369,26 @@ def test_live_provider_failure_quota(
     assert sum(row["input_tokens"] for row in usage["steps"]) == usage["input_tokens"]
     refund = failure in {"MODEL_BUSY", "PROVIDER_UNAVAILABLE"}
     assert client.get("/runs/quota", headers=headers).json()["remaining"] == before - int(not refund)
+
+
+def test_saved_fallback_codes_are_owner_only_and_refund_admission(
+    auth_client: tuple[TestClient, LocalJWKS], postgres_user: UUID,
+) -> None:
+    client, keys = auth_client
+    headers = keys.bearer_headers(postgres_user)
+    store = RunStore()
+    run_id = store.enqueue(postgres_user, IdeaInput.model_validate(IDEA), LocalRateLimiter())
+    assert client.get("/runs/quota", headers=headers).json()["remaining"] == 2
+    store.fail(postgres_user, run_id, "MODEL_BUSY", "The AI model is busy.", 47,
+               provider_failure_code=model_providers.ProviderFailureCode.BAD_REQUEST,
+               provider_capacity_code=model_providers.ProviderFailureCode.BUDGET_EXHAUSTED)
+
+    run = client.get(f"/runs/{run_id}", headers=headers).json()
+    assert (run["failure_code"], run["retry_after_seconds"]) == ("MODEL_BUSY", 47)
+    assert run["provider_failure_code"] == "MODEL_BAD_REQUEST"
+    assert run["provider_capacity_code"] == "MODEL_BUDGET_EXHAUSTED"
+    assert client.get("/runs/quota", headers=headers).json()["remaining"] == 3
+    assert client.get(f"/runs/{run_id}", headers=keys.bearer_headers(uuid4())).status_code == 404
 
 
 def test_concurrent_submissions_share_last_quota_slot(

@@ -1,19 +1,28 @@
+import json
+from decimal import Decimal
+from email.message import Message
+from io import BytesIO
 from threading import Event
 from types import SimpleNamespace
+from urllib.error import HTTPError
 from uuid import UUID
 
 import httpx
 import pytest
 from fastapi import Request
 from fastapi.testclient import TestClient
+from groq import APIStatusError
 from langchain_groq import ChatGroq
 
-from src.api import groq_routing, main
+from src.api import groq_routing, main, model_providers
 from src.api.auth import require_user
 from src.api.groq_budget import GroqBudget
 from src.api.rate_limit import get_rate_limiter
+from src.api.research import MockResearch
 from src.api.runs import get_store
+from src.api.simulation import PersonaAnswer, PersonaAnswers, mock_panel
 from tests.api.local_mock import LocalRateLimiter, MemoryRunStore
+from tests.api.test_auth_runs import IDEA
 from tests.api.test_simulate import wait_for_run
 
 
@@ -85,3 +94,82 @@ def test_invalid_groq_key_fails_cleanly_and_releases_live_slot(monkeypatch: pyte
             "failed", "PROVIDER_UNAVAILABLE", "The simulation model could not authenticate. Please try again later.",
         )
         assert invalid_key not in str(run) and "Synthetic provider body" not in str(run)
+        assert run["provider_failure_code"] == "MODEL_AUTH_FAILED"
+
+
+@pytest.mark.parametrize(("groq_status", "gemini_reason", "provider_code", "capacity_code", "retry_after"), [
+    (None, None, "MODEL_BAD_REQUEST", "MODEL_BUDGET_EXHAUSTED", 47),
+    (None, "API_KEY_EXPIRED", "MODEL_KEY_EXPIRED", "MODEL_BUDGET_EXHAUSTED", 47),
+    (429, None, "MODEL_BAD_REQUEST", "MODEL_RATE_LIMIT", 24),
+    (503, "API_KEY_INVALID", "MODEL_AUTH_FAILED", None, None),
+])
+def test_gemini_400_at_debate_preserves_verified_groq_capacity(
+    monkeypatch: pytest.MonkeyPatch, mock_identity: None, groq_status: int | None, gemini_reason: str | None,
+    provider_code: str, capacity_code: str | None, retry_after: int | None,
+) -> None:
+    panel = mock_panel(Decimal(IDEA["price_inr"]))
+    for i, customer in enumerate(panel.customers, 1):
+        customer.evidence_ref = f"c{i}"
+    repeated = PersonaAnswers(answers=[
+        PersonaAnswer(persona_id=i, decision=customer.decision, reason=customer.reason[:120])
+        for i, customer in enumerate(panel.customers, 1)
+    ])
+    outputs = iter(['{"phrase":"tiffin lunches","city":null}', panel.model_dump_json(),
+                    repeated.model_dump_json(), repeated.model_dump_json()])
+    reserves: list[str] = []
+    gemini_calls = 0
+    private_detail = "Raw upstream error with founder@example.test and api-key-example"
+
+    class Budget(GroqBudget):
+        def command(self, model: str, action: str, *args: object, **kwargs: object) -> int:
+            if action == "reserve" and args[2] == 1500:  # First debate step, on either Groq model.
+                reserves.append(model)
+                return 47 if groq_status is None else 0
+            return 0
+
+    def create(**_kwargs: object) -> dict:
+        if reserves and groq_status is not None:
+            raise APIStatusError(private_detail, response=httpx.Response(
+                groq_status, headers={"Retry-After": "24"}, request=httpx.Request("POST", "https://example.test"),
+            ), body=None)
+        return {"choices": [{"message": {"role": "assistant", "content": next(outputs)}, "finish_reason": "stop"}]}
+
+    def bad_request(*_args: object, **_kwargs: object) -> None:
+        nonlocal gemini_calls
+        gemini_calls += 1
+        body = {"error": {"message": private_detail, "details": [{
+            "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+            "domain": "googleapis.com", "reason": gemini_reason,
+        }]}}
+        raise HTTPError("https://example.test", 400, private_detail, Message(),
+                        BytesIO(json.dumps(body).encode()))
+
+    monkeypatch.setenv("AI_MODE", "live")
+    monkeypatch.setenv("GROQ_API_KEY", "fake-groq")
+    monkeypatch.setenv("GROQ_FAST_MODEL", groq_routing.FAST_MODEL)
+    monkeypatch.setenv("GROQ_REASONING_MODEL", groq_routing.REASONING_MODEL)
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-gemini")
+    monkeypatch.setattr(main, "GroqBudget", Budget)
+    monkeypatch.setattr(main, "LiveResearch", lambda _run_id, **_kwargs: MockResearch())
+    monkeypatch.setattr(main, "live_model", lambda model: ChatGroq(
+        model=model, api_key="fake", client=SimpleNamespace(create=create), max_retries=0,
+    ))
+    monkeypatch.setattr(LocalRateLimiter, "reserve_live_run", lambda *_: None)
+    monkeypatch.setattr(groq_routing.tiktoken, "get_encoding",
+                        lambda _name: SimpleNamespace(encode_ordinary=lambda _text: []))
+    monkeypatch.setattr(model_providers, "urlopen", bad_request)
+
+    with TestClient(main.app) as client:
+        before = client.get("/runs/quota").json()["remaining"]
+        response = client.post("/simulate", json=IDEA)
+        assert response.status_code == 202
+        run = wait_for_run(client, response.json()["runId"])
+        assert client.get("/runs/quota").json()["remaining"] == before
+
+    assert reserves == [groq_routing.REASONING_MODEL, groq_routing.FAST_MODEL] and gemini_calls == 1
+    assert run["status"] == "failed"
+    assert run["failure_code"] == ("PROVIDER_UNAVAILABLE" if capacity_code is None else "MODEL_BUSY")
+    assert run["retry_after_seconds"] == retry_after
+    assert run["provider_failure_code"] == provider_code
+    assert run["provider_capacity_code"] == capacity_code
+    assert all(marker not in str(run) for marker in (private_detail, "founder@example.test", "api-key-example"))

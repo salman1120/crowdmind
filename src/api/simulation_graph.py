@@ -21,7 +21,7 @@ from langsmith import tracing_context
 from pydantic import ValidationError
 
 from .demographics import PersonaProfile, sample_profiles
-from .groq_budget import ModelCapacityError
+from .groq_budget import ModelCapacityError, ModelRequestTooLarge
 from .langfuse_tracing import graph_trace
 from .model_providers import MODEL_TIMEOUT_SECONDS, FakeProvider, GeminiRequestError, Messages, Model
 from .model_usage import RunModelUsage, current_usage
@@ -293,7 +293,7 @@ def run_simulation(
                 if used_prompt_hashes is not None:
                     used_prompt_hashes[name] = available_hashes[name]
                 return call_model(model, [SystemMessage(content=prompt_text(name)), HumanMessage(content=payload)])
-        except (GroqError, GeminiRequestError, ModelCapacityError, RateLimitUnavailable,
+        except (GroqError, GeminiRequestError, ModelCapacityError, ModelRequestTooLarge, RateLimitUnavailable,
                 TimeoutError, OutputParserException, ValidationError):
             event(logging.WARNING, step, "skipped")
             return None

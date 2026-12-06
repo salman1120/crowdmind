@@ -107,6 +107,10 @@ class ModelCapacityError(Exception):
         self.retry_after = retry_after
 
 
+class ModelRequestTooLarge(Exception):
+    """The serialized request leaves no room for completion in this step."""
+
+
 @dataclass(frozen=True)
 class Reservation:
     model: str
