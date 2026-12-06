@@ -1,5 +1,6 @@
 """Run document comprehension through the shared panel graph."""
 
+import logging
 import re
 from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
@@ -28,6 +29,7 @@ from .research import clean_text
 from .run_checkpoint import CheckpointSaver
 from .run_events import EventDraft
 from .simulation_graph import InvalidPanelOutput, prompt_json
+from .telemetry import event
 
 LEARNERS: tuple[tuple[str, Level], ...] = (
     ("Mira", "beginner"), ("Kabir", "beginner"), ("Isha", "intermediate"),
@@ -130,19 +132,24 @@ def run_learner_simulation(
                     draft = schema.model_validate(model.invoke(messages, config={"callbacks": [run_usage]}))
                     validate_draft(draft, sentences)
                     return draft
-                except (InvalidPanelOutput, OutputParserException, ValidationError):
-                    pass
+                except (InvalidPanelOutput, OutputParserException, ValidationError) as exc:
+                    reason = type(exc).__name__
                 except BadRequestError as exc:
                     body = exc.body
                     error = body.get("error", body) if isinstance(body, dict) else None
-                    if not isinstance(error, dict) or error.get("code") not in {"tool_use_failed", "json_validate_failed"}:
+                    code = error.get("code") if isinstance(error, dict) else None
+                    if not isinstance(code, str) or code not in {"tool_use_failed", "json_validate_failed"}:
                         raise
+                    reason = code
                 finally:
                     current_usage.reset(token)
                 if attempt == 0:
+                    event(logging.WARNING, step, "model_output_retry", code="INVALID_MODEL_OUTPUT", reason=reason)
                     run_usage.validation_retry()
                     used_prompt_hashes["LEARNER_RETRY_V1"] = hashes["LEARNER_RETRY_V1"]
                     messages.append(HumanMessage(content=prompt_text("LEARNER_RETRY_V1")))
+                else:
+                    event(logging.WARNING, step, "model_output_failed", code="INVALID_MODEL_OUTPUT", reason=reason)
         raise InvalidPanelOutput()
 
     def read_article(state: LearnerState) -> dict[str, object]:

@@ -23,7 +23,9 @@ from pydantic import ValidationError
 from .demographics import PersonaProfile, sample_profiles
 from .groq_budget import ModelCapacityError, ModelRequestTooLarge
 from .langfuse_tracing import graph_trace
-from .model_providers import MODEL_TIMEOUT_SECONDS, FakeProvider, GeminiRequestError, Messages, Model
+from .model_providers import (
+    MODEL_TIMEOUT_SECONDS, FakeProvider, GeminiRequestError, Messages, Model, provider_failure_code,
+)
 from .model_usage import RunModelUsage, current_usage
 from .hybrid_search import EVIDENCE_LIMIT, MIN_RELEVANT_SOURCES, source_ref
 from .objections import group_objections, summarize_groups
@@ -264,18 +266,20 @@ def run_simulation(
                     used_prompt_hashes.update({name: available_hashes[name] for name in used_names})
                 try:
                     return operation(messages)
-                except (OutputParserException, ValidationError, InvalidPanelOutput):
-                    pass
+                except (OutputParserException, ValidationError, InvalidPanelOutput) as exc:
+                    reason = type(exc).__name__
                 except BadRequestError as exc:
                     body = exc.body
                     details = body.get("error", body) if isinstance(body, dict) else None
                     code = details.get("code") if isinstance(details, dict) else None
-                    if code not in ("tool_use_failed", "json_validate_failed"):
+                    if not isinstance(code, str) or code not in ("tool_use_failed", "json_validate_failed"):
                         raise
+                    reason = code
                 if not can_retry:
+                    event(logging.WARNING, step, "model_output_failed", code="INVALID_MODEL_OUTPUT", reason=reason)
                     raise error() from None
                 usage.validation_retry()
-                event(logging.WARNING, "model.structured_output", "retrying", code="INVALID_MODEL_OUTPUT")
+                event(logging.WARNING, step, "model_output_retry", code="INVALID_MODEL_OUTPUT", reason=reason)
                 if step_scope is None:
                     retry_available = False
                 can_retry = False
@@ -287,6 +291,7 @@ def run_simulation(
 
     def invoke_optional(step: str, model: Runnable[Messages, Model], name: str, payload: str) -> Model | None:
         if not time_for(MODEL_TIMEOUT_SECONDS + 8):
+            event(logging.INFO, step, "skipped", reason="INSUFFICIENT_TIME")
             return None
         try:
             with step_scope(step) if step_scope is not None else nullcontext():
@@ -294,8 +299,10 @@ def run_simulation(
                     used_prompt_hashes[name] = available_hashes[name]
                 return call_model(model, [SystemMessage(content=prompt_text(name)), HumanMessage(content=payload)])
         except (GroqError, GeminiRequestError, ModelCapacityError, ModelRequestTooLarge, RateLimitUnavailable,
-                TimeoutError, OutputParserException, ValidationError):
-            event(logging.WARNING, step, "skipped")
+                TimeoutError, OutputParserException, ValidationError) as exc:
+            code = ("INVALID_MODEL_OUTPUT" if isinstance(exc, (OutputParserException, ValidationError))
+                    else provider_failure_code(exc))
+            event(logging.WARNING, step, "skipped", code=code, reason=type(exc).__name__)
             return None
 
     def progress(step: str, value: int) -> None:

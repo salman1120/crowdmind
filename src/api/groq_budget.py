@@ -1,11 +1,13 @@
 """Atomic per-model reservations and usage reconciliation in Upstash."""
 
+import logging
 import re
 from dataclasses import dataclass
 from math import ceil
 from uuid import uuid4
 
 from .rate_limit import RateLimitUnavailable, UpstashRateLimiter
+from .telemetry import event
 
 MINUTE_LIMIT = 7_200
 PUBLISHED_DAY_LIMIT = 200_000
@@ -164,4 +166,5 @@ class GroqBudget:
                 self.command(reservation.model, "release", hold=reservation.validation)
             except RateLimitUnavailable:
                 # An uncertain release stays charged until the rolling window ages it out.
-                pass
+                event(logging.WARNING, "model.budget", "hold_release_unconfirmed", provider="groq",
+                      model=reservation.model, code="MODEL_BUDGET_UNAVAILABLE")

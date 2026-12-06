@@ -10,12 +10,14 @@ from time import monotonic
 from typing import Any
 
 import tiktoken
-from groq import APIStatusError
+from groq import APIStatusError, GroqError
 from langchain_core.runnables import Runnable, RunnableLambda
 from langchain_groq import ChatGroq
 
-from .groq_budget import GroqBudget, ModelRequestTooLarge, Reservation
-from .model_providers import GroqProvider, LiveProvider, Messages, Model, StructuredProvider, sampling_temperature
+from .groq_budget import GroqBudget, ModelCapacityError, ModelRequestTooLarge, Reservation
+from .model_providers import (
+    GroqProvider, LiveProvider, Messages, Model, StructuredProvider, provider_failure_code, sampling_temperature,
+)
 from .model_usage import current_usage
 from .rate_limit import RateLimitUnavailable
 from .telemetry import event, model_call_context
@@ -59,22 +61,22 @@ class MeteredGroqClient:
         try:
             encoding = tiktoken.get_encoding("o200k_harmony")
         except (OSError, ValueError):
+            event(logging.ERROR, step.name, "model_tokenizer_unavailable", provider="groq", model=self.model)
             raise RateLimitUnavailable() from None
         prompt = len(encoding.encode_ordinary(payload)) + PROVIDER_FRAMING_ALLOWANCE
         completion = min(completion, total - prompt)
         if completion <= 0:
+            event(logging.WARNING, step.name, "model_request_too_large", provider="groq", model=self.model,
+                  metrics={"prompt_tokens": prompt, "reserved_tokens": total})
             raise ModelRequestTooLarge()
 
-        held = step.held.get(self.model)
-        if step.validation and held is not None:
-            reservation = step.budget.claim_validation(held, total)
-            del step.held[self.model]
-        else:
-            reservation = step.budget.reserve(
-                self.model, total, validation=step.name not in SINGLE_RESERVATION_STEPS and not step.validation and held is None,
-            )
-            if reservation.validation is not None:
-                step.held[self.model] = reservation
+        try:
+            reservation = self.reserve(step, total)
+        except (ModelCapacityError, RateLimitUnavailable) as exc:
+            event(logging.INFO if isinstance(exc, ModelCapacityError) else logging.WARNING, step.name,
+                  "model_reservation_denied", provider="groq", model=self.model, code=provider_failure_code(exc),
+                  metrics={"retry_after_seconds": exc.retry_after} if isinstance(exc, ModelCapacityError) else None)
+            raise
         if monotonic() >= step.deadline:
             step.budget.release_validation(reservation)
             raise TimeoutError
@@ -84,6 +86,7 @@ class MeteredGroqClient:
         response_headers = None
         usage = None
         started = monotonic()
+        event(logging.INFO, step.name, "model_dispatched", provider="groq", model=self.model)
         collector = current_usage.get()
         if collector is not None:
             collector.dispatch(step.name, "groq", self.model)
@@ -100,6 +103,18 @@ class MeteredGroqClient:
             return result
         except APIStatusError as exc:
             response_headers = exc.response.headers
+            body = exc.body
+            detail = body.get("error", body) if isinstance(body, dict) else None
+            code = detail.get("code") if isinstance(detail, dict) else None
+            reason = code if isinstance(code, str) and code in (
+                "tool_use_failed", "json_validate_failed", "model_not_found", "invalid_api_key", "rate_limit_exceeded",
+            ) else None
+            event(logging.WARNING, step.name, "model_http_failed", started=started, provider="groq", model=self.model,
+                  code=provider_failure_code(exc), reason=reason, metrics={"http_status": exc.status_code})
+            raise
+        except GroqError as exc:
+            event(logging.WARNING, step.name, "model_transport_failed", started=started, provider="groq",
+                  model=self.model, code=provider_failure_code(exc))
             raise
         finally:
             numeric = {}
@@ -122,6 +137,19 @@ class MeteredGroqClient:
                                    headers.get("x-ratelimit-reset-tokens"), headers.get("x-ratelimit-limit-tokens"))
             except RateLimitUnavailable:
                 event(logging.WARNING, step.name, "budget_reconcile_unavailable", provider="groq", model=self.model)
+
+    def reserve(self, step: StepReservation, total: int) -> Reservation:
+        held = step.held.get(self.model)
+        if step.validation and held is not None:
+            reservation = step.budget.claim_validation(held, total)
+            del step.held[self.model]
+        else:
+            reservation = step.budget.reserve(
+                self.model, total, validation=step.name not in SINGLE_RESERVATION_STEPS and not step.validation and held is None,
+            )
+            if reservation.validation is not None:
+                step.held[self.model] = reservation
+        return reservation
 
 
 def metered_groq(model: ChatGroq) -> GroqProvider:

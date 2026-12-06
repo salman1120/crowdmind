@@ -158,6 +158,7 @@ def test_gemini_400_at_debate_preserves_verified_groq_capacity(
     monkeypatch.setattr(groq_routing.tiktoken, "get_encoding",
                         lambda _name: SimpleNamespace(encode_ordinary=lambda _text: []))
     monkeypatch.setattr(model_providers, "urlopen", bad_request)
+    monkeypatch.setattr(model_providers, "GROQ_BUDGET_WAIT_SECONDS", 0)
 
     with TestClient(main.app) as client:
         before = client.get("/runs/quota").json()["remaining"]

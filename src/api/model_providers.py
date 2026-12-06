@@ -11,7 +11,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
-from groq import APIStatusError
+from groq import APIStatusError, APITimeoutError
 from langchain_core.exceptions import OutputParserException
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import BaseMessage, SystemMessage
@@ -30,6 +30,8 @@ Messages = list[BaseMessage]
 MODEL_TIMEOUT_SECONDS = 15
 DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite"
 DEFAULT_BUSY_RETRY_SECONDS = 60
+GROQ_BUDGET_WAIT_SECONDS = 20.0
+GROQ_BUDGET_POLL_SECONDS = 2.0
 
 
 class ProviderFailureCode(StrEnum):
@@ -57,6 +59,30 @@ GEMINI_KEY_CODES = {
     "API_KEY_INVALID": ProviderFailureCode.AUTH_FAILED,
     "API_KEY_EXPIRED": ProviderFailureCode.KEY_EXPIRED,
 }
+GEMINI_REASONS = frozenset({
+    *GEMINI_KEY_CODES, "API_KEY_SERVICE_BLOCKED", "API_KEY_HTTP_REFERRER_BLOCKED",
+    "API_KEY_IP_ADDRESS_BLOCKED", "API_KEY_ANDROID_APP_BLOCKED", "API_KEY_IOS_APP_BLOCKED",
+    "SERVICE_DISABLED", "BILLING_DISABLED", "CONSUMER_INVALID", "USER_PROJECT_DENIED",
+    "RESOURCE_EXHAUSTED", "RATE_LIMIT_EXCEEDED", "QUOTA_EXCEEDED",
+    "INVALID_ARGUMENT", "FAILED_PRECONDITION", "UNAUTHENTICATED", "PERMISSION_DENIED",
+    "NOT_FOUND", "UNAVAILABLE", "INTERNAL", "DEADLINE_EXCEEDED",
+})
+
+
+def provider_failure_code(error: BaseException | None) -> ProviderFailureCode:
+    if isinstance(error, GeminiRequestError):
+        return error.code
+    if isinstance(error, APIStatusError):
+        return PROVIDER_STATUS_CODES.get(error.status_code, ProviderFailureCode.REQUEST_FAILED)
+    if isinstance(error, (TimeoutError, APITimeoutError)):
+        return ProviderFailureCode.TIMEOUT
+    if isinstance(error, ModelCapacityError):
+        return ProviderFailureCode.BUDGET_EXHAUSTED
+    if isinstance(error, RateLimitUnavailable):
+        return ProviderFailureCode.BUDGET_UNAVAILABLE
+    if isinstance(error, ModelRequestTooLarge):
+        return ProviderFailureCode.REQUEST_TOO_LARGE
+    return ProviderFailureCode.REQUEST_FAILED
 
 
 def sampling_temperature(step: str) -> float:
@@ -90,13 +116,7 @@ class GroqProvider:
             structured = self.model.with_structured_output(schema, method="json_schema")
         else:
             structured = self.model.with_structured_output(schema)
-        model = cast(Runnable[Messages, Model], structured)
-
-        def invoke(messages: Messages, config: RunnableConfig) -> Model:
-            event(logging.INFO, "model.request", "started", provider="groq")
-            return model.invoke(messages, config)
-
-        return RunnableLambda(invoke)
+        return cast(Runnable[Messages, Model], structured)
 
 
 class GeminiRequestError(Exception):
@@ -107,22 +127,22 @@ class GeminiRequestError(Exception):
         self.code = code or PROVIDER_STATUS_CODES.get(status or 0, ProviderFailureCode.REQUEST_FAILED)
 
 
-def gemini_key_failure(error: HTTPError) -> ProviderFailureCode | None:
-    if error.code not in (400, 401, 403):
-        return None
+def gemini_error_reason(error: HTTPError) -> str:
     try:
         payload = json.loads(error.read(16_384))
     except (OSError, HTTPException, TypeError, ValueError):
-        return None
+        return "ERROR_DETAILS_UNAVAILABLE"
     data = payload.get("error") if isinstance(payload, dict) else None
-    details = data.get("details") if isinstance(data, dict) else None
+    if not isinstance(data, dict):
+        return "ERROR_DETAILS_UNAVAILABLE"
+    details = data.get("details")
     if isinstance(details, list):
         for detail in details:
             if (isinstance(detail, dict) and detail.get("@type") == "type.googleapis.com/google.rpc.ErrorInfo"
                     and detail.get("domain") == "googleapis.com" and isinstance(detail.get("reason"), str)):
-                if code := GEMINI_KEY_CODES.get(detail["reason"]):
-                    return code
-    return None
+                return detail["reason"] if detail["reason"] in GEMINI_REASONS else "UNRECOGNIZED_ERROR_REASON"
+    status = data.get("status")
+    return status if isinstance(status, str) and status in GEMINI_REASONS else "ERROR_REASON_UNAVAILABLE"
 
 
 class RoutedCapacityError(ModelCapacityError):
@@ -181,18 +201,27 @@ class GeminiProvider:
                     payload = json.load(response)
             except HTTPError as exc:
                 try:
-                    raise GeminiRequestError(exc.code, retry_after_seconds(exc.headers.get("Retry-After")),
-                                             gemini_key_failure(exc)) from None
+                    reason = gemini_error_reason(exc)
+                    failure = GeminiRequestError(exc.code, retry_after_seconds(exc.headers.get("Retry-After")),
+                                                 GEMINI_KEY_CODES.get(reason))
+                    event(logging.WARNING, step, "model_http_failed", started=started, provider="gemini",
+                          model=self.model, code=failure.code, reason=reason, metrics={"http_status": exc.code})
+                    raise failure from None
                 finally:
                     exc.close()
-            except URLError as exc:
-                if isinstance(exc.reason, TimeoutError):
-                    raise TimeoutError from None
-                raise GeminiRequestError() from None
-            except (OSError, ValueError) as exc:
-                if isinstance(exc, TimeoutError):
-                    raise
-                raise GeminiRequestError() from None
+            except (OSError, HTTPException) as exc:
+                timed_out = isinstance(exc, TimeoutError) or (
+                    isinstance(exc, URLError) and isinstance(exc.reason, TimeoutError)
+                )
+                failure = GeminiRequestError(code=ProviderFailureCode.TIMEOUT if timed_out else None)
+                event(logging.WARNING, step, "model_transport_failed", started=started, provider="gemini",
+                      model=self.model, code=failure.code,
+                      reason="TRANSPORT_TIMEOUT" if timed_out else "TRANSPORT_ERROR")
+                raise failure from None
+            except ValueError:
+                event(logging.WARNING, step, "model_output_invalid", provider="gemini", model=self.model,
+                      reason="INVALID_RESPONSE_JSON")
+                raise OutputParserException("Gemini returned invalid response JSON") from None
             metadata = payload.get("usageMetadata") if isinstance(payload, dict) else None
             if isinstance(metadata, dict):
                 counts = {key: value for key, value in metadata.items() if type(value) is int and value >= 0}
@@ -214,8 +243,15 @@ class GeminiProvider:
                 parts = payload["candidates"][0]["content"]["parts"]
                 text = "".join(part["text"] for part in parts if not part.get("thought"))
             except (AttributeError, KeyError, IndexError, TypeError):
+                event(logging.WARNING, step, "model_output_invalid", provider="gemini", model=self.model,
+                      reason="MISSING_STRUCTURED_TEXT")
                 raise OutputParserException("Gemini did not return structured text") from None
-            return schema.model_validate_json(text)
+            try:
+                return schema.model_validate_json(text)
+            except ValueError:
+                event(logging.WARNING, step, "model_output_invalid", provider="gemini", model=self.model,
+                      reason="RESPONSE_VALIDATION_FAILED")
+                raise
 
         return RunnableLambda(invoke)
 
@@ -249,6 +285,7 @@ class LiveProvider:
         self.deadline = deadline
         self.retry_available = True
         self.using_fallback = False
+        self.budget_wait_remaining = GROQ_BUDGET_WAIT_SECONDS
 
     def structured(self, schema: type[Model]) -> Runnable[Messages, Model]:
         primary = self.primary.structured(schema)
@@ -288,33 +325,44 @@ class LiveProvider:
 
         def invoke(messages: Messages, config: RunnableConfig) -> Model:
             failure: Exception | None = None
-            capacity: RoutedCapacityError | None = None
-            for model in groq_models:
-                if monotonic() >= self.deadline:
-                    raise TimeoutError
-                try:
+            rate_limit: RoutedCapacityError | None = None
+            candidates = groq_models
+            while True:
+                denied = []
+                budget_waits = []
+                for model in candidates:
+                    if monotonic() >= self.deadline:
+                        raise TimeoutError
                     try:
-                        return model.invoke(messages, config)
+                        try:
+                            return model.invoke(messages, config)
+                        except APIStatusError as exc:
+                            if not self.wait_for_retry(exc):
+                                raise
+                            return retry_request(model, messages, config)
                     except APIStatusError as exc:
-                        if not self.wait_for_retry(exc):
+                        if exc.status_code != 429 and not 500 <= exc.status_code < 600:
                             raise
-                        return retry_request(model, messages, config)
-                except APIStatusError as exc:
-                    if exc.status_code != 429 and not 500 <= exc.status_code < 600:
-                        raise
-                    failure = exc
-                    if exc.status_code == 429:
-                        delay = busy_retry_seconds(retry_after_seconds(exc.response.headers.get("Retry-After")))
-                        if capacity is None or delay < capacity.retry_after:
-                            capacity = RoutedCapacityError(delay, ProviderFailureCode.RATE_LIMIT)
-                except ModelCapacityError as exc:
-                    if capacity is None or exc.retry_after < capacity.retry_after:
-                        capacity = RoutedCapacityError(exc.retry_after, ProviderFailureCode.BUDGET_EXHAUSTED)
-                except (ModelRequestTooLarge, RateLimitUnavailable) as exc:
-                    failure = exc
+                        failure = exc
+                        if exc.status_code == 429:
+                            delay = busy_retry_seconds(retry_after_seconds(exc.response.headers.get("Retry-After")))
+                            if rate_limit is None or delay < rate_limit.retry_after:
+                                rate_limit = RoutedCapacityError(delay, ProviderFailureCode.RATE_LIMIT)
+                    except ModelCapacityError as exc:
+                        denied.append(model)
+                        budget_waits.append(exc.retry_after)
+                    except (ModelRequestTooLarge, RateLimitUnavailable) as exc:
+                        failure = exc
+                if not budget_waits or not self.wait_for_budget():
+                    break
+                candidates = denied
+            capacity = rate_limit
+            if budget_waits and (capacity is None or min(budget_waits) < capacity.retry_after):
+                capacity = RoutedCapacityError(min(budget_waits), ProviderFailureCode.BUDGET_EXHAUSTED)
             if gemini is not None and monotonic() + MODEL_TIMEOUT_SECONDS < self.deadline:
-                event(logging.WARNING, "model.failover", "switching", provider="gemini",
-                      code=capacity.code if capacity else None)
+                step, _ = model_call_context.get() or ("model.request", 0)
+                event(logging.WARNING, step, "model_failover", provider="gemini",
+                      code=capacity.code if capacity else provider_failure_code(failure))
                 try:
                     return gemini.invoke(messages, config)
                 except GeminiRequestError as exc:
@@ -330,6 +378,16 @@ class LiveProvider:
             raise failure
 
         return RunnableLambda(invoke)
+
+    def wait_for_budget(self) -> bool:
+        delay = min(GROQ_BUDGET_POLL_SECONDS, self.budget_wait_remaining)
+        if delay <= 0 or monotonic() + delay + MODEL_TIMEOUT_SECONDS >= self.deadline:
+            return False
+        self.budget_wait_remaining -= delay
+        step, _ = model_call_context.get() or ("model.request", 0)
+        event(logging.INFO, step, "model_budget_wait", provider="groq", metrics={"wait_ms": ceil(delay * 1000)})
+        sleep(delay)
+        return monotonic() + MODEL_TIMEOUT_SECONDS < self.deadline
 
     def wait_for_retry(self, exc: APIStatusError) -> bool:
         if not self.retry_available or exc.status_code not in (429, 503):
