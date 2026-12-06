@@ -158,7 +158,7 @@ export type AIUsage = UsageCounts & {
   validation_retries: number;
   transport_retries: number;
   gemini_used: boolean;
-  steps: (UsageCounts & { step: string; provider: "groq" | "gemini"; model: string })[];
+  steps: (UsageCounts & { step: string; provider: "groq" | "workers_ai" | "gemini"; model: string })[];
 };
 
 export const steps = [
@@ -275,7 +275,7 @@ function UsageCard({ usage }: { usage: AIUsage }) {
       <div><dt>Run time</dt><dd>{usage.mode === "mock" ? "0 s" : `${(usage.duration_ms / 1000).toFixed(2)} s`}</dd></div>
     </dl>
     {usage.mode === "live" && <p className="muted">
-      Gemini backup {usage.gemini_used ? "used" : "idle"}. {usage.validation_retries} validation and {usage.transport_retries} transport retries.
+      Workers AI {usage.steps.some((row) => row.provider === "workers_ai") ? "used" : "idle"}. Gemini backup {usage.gemini_used ? "used" : "idle"}. {usage.validation_retries} validation and {usage.transport_retries} transport retries.
     </p>}
     {usage.calls_with_usage < usage.model_calls && <p className="muted">
       Token counts reported for {usage.calls_with_usage} of {usage.model_calls} calls.
@@ -285,7 +285,7 @@ function UsageCard({ usage }: { usage: AIUsage }) {
         <thead><tr><th scope="col">Step</th><th scope="col">Model</th><th scope="col">Input</th><th scope="col">Output</th><th scope="col">Calls</th></tr></thead>
         <tbody>{usage.steps.map((row) => <tr key={`${row.step}/${row.provider}/${row.model}`}>
           <th scope="row">{row.step.replaceAll("_", " ")}</th>
-          <td>{row.model}<small className="muted">{row.provider === "groq" ? "Groq" : "Gemini"}</small></td>
+          <td>{row.model}<small className="muted">{({ groq: "Groq", workers_ai: "Workers AI", gemini: "Gemini" })[row.provider]}</small></td>
           <td>{count(row.input_tokens, row)}</td><td>{count(row.output_tokens, row)}</td><td>{row.model_calls}</td>
         </tr>)}</tbody>
       </table>

@@ -158,12 +158,12 @@ def metered_groq(model: ChatGroq) -> GroqProvider:
 
 class GroqRouting:
     def __init__(self, fast: ChatGroq, reasoning: ChatGroq, fallback: StructuredProvider | None,
-                 deadline: float, budget: GroqBudget) -> None:
+                 deadline: float, budget: GroqBudget, *, workers_ai: StructuredProvider | None = None) -> None:
         self.budget = budget
         self.deadline = deadline
         self.fast = metered_groq(fast)
         self.reasoning = metered_groq(reasoning)
-        self.provider = LiveProvider(self.fast, fallback, deadline)
+        self.provider = LiveProvider(self.fast, fallback, deadline, workers_ai=workers_ai)
 
     @contextmanager
     def step(self, name: str) -> Iterator[None]:

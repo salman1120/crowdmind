@@ -35,7 +35,7 @@ class RunModelUsage(BaseCallbackHandler):
             self._validation_retries = prior.validation_retries
             self._transport_retries = prior.transport_retries
 
-    def dispatch(self, step: str, provider: Literal["groq", "gemini"], model: str) -> None:
+    def dispatch(self, step: str, provider: Literal["groq", "workers_ai", "gemini"], model: str) -> None:
         key = (step, provider, model)
         with self._lock:
             row = self._steps.get(key)
@@ -46,7 +46,7 @@ class RunModelUsage(BaseCallbackHandler):
             self._transport_retries += int(transport_retry.get())
 
     def tokens(
-        self, step: str, provider: Literal["groq", "gemini"], model: str,
+        self, step: str, provider: Literal["groq", "workers_ai", "gemini"], model: str,
         input_tokens: int | None, output_tokens: int | None,
     ) -> None:
         with self._lock:
@@ -117,7 +117,7 @@ class RunModelUsage(BaseCallbackHandler):
 
 class ModelStepUsage(BaseModel):
     step: str
-    provider: Literal["groq", "gemini"]
+    provider: Literal["groq", "workers_ai", "gemini"]
     model: str
     input_tokens: int = 0
     output_tokens: int = 0

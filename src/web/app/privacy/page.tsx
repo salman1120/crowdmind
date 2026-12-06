@@ -15,7 +15,7 @@ export default function PrivacyPage() {
           The background job keeps the full text while it is running or recoverable.</p>
         <h2>What we share</h2>
         <p>If you create a product report share link, anyone with it can read the public version until it expires or you revoke it. Founder CSV quotes and account details stay private.</p>
-        <p>For live runs, Groq or the configured Gemini fallback receives the idea details and redacted
+        <p>For live runs, Groq, Cloudflare Workers AI, or Gemini when available receives the idea details and redacted
           excerpts from public research sources needed for the simulation. Model requests exclude your account email, user ID,
           and credentials. We keep Stack Exchange display names to credit the quoted authors. We keep the Bluesky handle as part of the cited post link. We discard other account metadata,
           author IDs, and channel IDs and mask email addresses and phone numbers in source text.</p>

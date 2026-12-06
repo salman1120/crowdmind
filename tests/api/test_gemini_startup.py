@@ -45,6 +45,7 @@ def test_lifespan_probes_once_and_logs_google_error_and_country(
 
     monkeypatch.setattr(gemini_startup, "urlopen", open_url)
     with TestClient(app) as client:
+        assert app.state.gemini_provider is None
         assert client.get("/health").status_code == 200
         assert client.get("/health").status_code == 200
 
@@ -65,7 +66,7 @@ def test_skip_without_key(monkeypatch: MonkeyPatch) -> None:
         raise AssertionError("Expected keyless startup to avoid network calls")
 
     monkeypatch.setattr(gemini_startup, "urlopen", unexpected_request)
-    gemini_startup.check_gemini_startup()
+    assert gemini_startup.check_gemini_startup() is None
 
 
 def test_success_and_failed_country_lookup(monkeypatch: MonkeyPatch, caplog: LogCaptureFixture) -> None:
@@ -80,7 +81,9 @@ def test_success_and_failed_country_lookup(monkeypatch: MonkeyPatch, caplog: Log
         return Response(b'{"candidates":[] }')
 
     monkeypatch.setattr(gemini_startup, "urlopen", open_url)
-    gemini_startup.check_gemini_startup()
+    with TestClient(app) as client:
+        assert app.state.gemini_provider.model == "configured-model"
+        assert client.get("/status").json()["gemini_healthy"] is True
 
     assert 'status=succeeded http_status=200 egress_country=unavailable google_message=""' in caplog.text
 

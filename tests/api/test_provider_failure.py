@@ -149,6 +149,7 @@ def test_gemini_400_at_debate_preserves_verified_groq_capacity(
     monkeypatch.setenv("GROQ_FAST_MODEL", groq_routing.FAST_MODEL)
     monkeypatch.setenv("GROQ_REASONING_MODEL", groq_routing.REASONING_MODEL)
     monkeypatch.setenv("GEMINI_API_KEY", "fake-gemini")
+    monkeypatch.setattr(main, "check_gemini_startup", lambda: main.GeminiProvider("fake-gemini"))
     monkeypatch.setattr(main, "GroqBudget", Budget)
     monkeypatch.setattr(main, "LiveResearch", lambda _run_id, **_kwargs: MockResearch())
     monkeypatch.setattr(main, "live_model", lambda model: ChatGroq(
