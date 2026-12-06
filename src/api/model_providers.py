@@ -6,7 +6,7 @@ from enum import StrEnum
 from http.client import HTTPException
 from math import ceil, isfinite
 from time import monotonic, sleep
-from typing import Protocol, TypeVar, cast
+from typing import Literal, Protocol, TypeVar, cast
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
@@ -28,6 +28,7 @@ from .telemetry import event, model_call_context
 Model = TypeVar("Model", bound=BaseModel)
 Messages = list[BaseMessage]
 MODEL_TIMEOUT_SECONDS = 15
+WORKERS_AI_TIMEOUT_SECONDS = 25
 DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite"
 DEFAULT_BUSY_RETRY_SECONDS = 60
 GROQ_BUDGET_WAIT_SECONDS = 20.0
@@ -72,7 +73,7 @@ GEMINI_REASONS = frozenset({
 
 
 def provider_failure_code(error: BaseException | None) -> ProviderFailureCode:
-    if isinstance(error, GeminiRequestError):
+    if isinstance(error, FallbackRequestError):
         return error.code
     if isinstance(error, APIStatusError):
         return PROVIDER_STATUS_CODES.get(error.status_code, ProviderFailureCode.REQUEST_FAILED)
@@ -121,12 +122,22 @@ class GroqProvider:
         return cast(Runnable[Messages, Model], structured)
 
 
-class GeminiRequestError(Exception):
+class FallbackRequestError(Exception):
+    provider: Literal["gemini", "workers_ai"]
+
     def __init__(self, status: int | None = None, retry_after: float | None = None,
                  code: ProviderFailureCode | None = None) -> None:
         self.status = status
         self.retry_after = retry_after
         self.code = code or PROVIDER_STATUS_CODES.get(status or 0, ProviderFailureCode.REQUEST_FAILED)
+
+
+class GeminiRequestError(FallbackRequestError):
+    provider = "gemini"
+
+
+class WorkersAIRequestError(FallbackRequestError):
+    provider = "workers_ai"
 
 
 GEMINI_REQUEST_FIELDS = (
@@ -171,7 +182,7 @@ def gemini_error_details(error: HTTPError) -> tuple[str, float | None, str | Non
 
 
 class RoutedCapacityError(ModelCapacityError):
-    def __init__(self, retry_after: int, code: ProviderFailureCode, fallback: GeminiRequestError | None = None) -> None:
+    def __init__(self, retry_after: int, code: ProviderFailureCode, fallback: FallbackRequestError | None = None) -> None:
         super().__init__(retry_after)
         self.code = code
         self.fallback = fallback
@@ -311,9 +322,11 @@ class LiveProvider:
 
     def __init__(
         self, primary: StructuredProvider, fallback: StructuredProvider | None, deadline: float,
+        *, workers_ai: StructuredProvider | None = None,
     ) -> None:
         self.primary = primary
         self.fallback = fallback
+        self.workers_ai = workers_ai
         self.deadline = deadline
         self.retry_available = True
         self.gemini_retry_available = True
@@ -354,6 +367,7 @@ class LiveProvider:
         groq_models = [primary.structured(schema)]
         if other is not None:
             groq_models.append(other.structured(schema))
+        workers_ai = self.workers_ai.structured(schema) if self.workers_ai is not None else None
         gemini = self.fallback.structured(schema) if self.fallback is not None else None
 
         def invoke(messages: Messages, config: RunnableConfig) -> Model:
@@ -386,27 +400,41 @@ class LiveProvider:
                         budget_waits.append(exc.retry_after)
                     except (ModelRequestTooLarge, RateLimitUnavailable) as exc:
                         failure = exc
-                if not budget_waits or not self.wait_for_budget():
+                min_remaining = WORKERS_AI_TIMEOUT_SECONDS if workers_ai is not None else MODEL_TIMEOUT_SECONDS
+                if not budget_waits or not self.wait_for_budget(min_remaining):
                     break
                 candidates = denied
             capacity = rate_limit
             if budget_waits and (capacity is None or min(budget_waits) < capacity.retry_after):
                 capacity = RoutedCapacityError(min(budget_waits), ProviderFailureCode.BUDGET_EXHAUSTED)
-            if gemini is not None and monotonic() + MODEL_TIMEOUT_SECONDS < self.deadline:
-                step, _ = model_call_context.get() or ("model.request", 0)
-                event(logging.WARNING, step, "model_failover", provider="gemini",
+            step, _ = model_call_context.get() or ("model.request", 0)
+            fallback_failure: FallbackRequestError | None = None
+            fallbacks: tuple[tuple[Literal["workers_ai", "gemini"], Runnable[Messages, Model] | None], ...] = (
+                ("workers_ai", workers_ai), ("gemini", gemini),
+            )
+            for provider, fallback in fallbacks:
+                timeout = WORKERS_AI_TIMEOUT_SECONDS if provider == "workers_ai" else MODEL_TIMEOUT_SECONDS
+                if fallback is None or monotonic() + timeout >= self.deadline:
+                    continue
+                event(logging.WARNING, step, "model_failover", provider=provider,
                       code=capacity.code if capacity else provider_failure_code(failure))
                 try:
-                    return self.invoke_gemini(gemini, messages, config)
-                except GeminiRequestError as exc:
-                    if capacity is None:
+                    if provider == "gemini":
+                        return self.invoke_gemini(fallback, messages, config)
+                    return fallback.invoke(messages, config)
+                except FallbackRequestError as exc:
+                    fallback_failure = exc
+                    if exc.status == 429 and (provider == "workers_ai" or capacity is not None):
+                        delay = busy_retry_seconds(exc.retry_after)
+                        if capacity is None or delay < capacity.retry_after:
+                            capacity = RoutedCapacityError(delay, ProviderFailureCode.RATE_LIMIT)
+                except OutputParserException:
+                    if provider == "gemini" or gemini is None or monotonic() + MODEL_TIMEOUT_SECONDS >= self.deadline:
                         raise
-                    delay = capacity.retry_after
-                    if exc.status == 429:
-                        delay = min(delay, busy_retry_seconds(exc.retry_after))
-                    raise RoutedCapacityError(delay, capacity.code, exc) from None
             if capacity is not None:
-                raise capacity
+                raise RoutedCapacityError(capacity.retry_after, capacity.code, fallback_failure) from None
+            if fallback_failure is not None:
+                raise fallback_failure from None
             assert failure is not None
             raise failure
 
@@ -431,15 +459,15 @@ class LiveProvider:
                 raise
             return retry_request(model, messages, config)
 
-    def wait_for_budget(self) -> bool:
+    def wait_for_budget(self, min_remaining: int = MODEL_TIMEOUT_SECONDS) -> bool:
         delay = min(GROQ_BUDGET_POLL_SECONDS, self.budget_wait_remaining)
-        if delay <= 0 or monotonic() + delay + MODEL_TIMEOUT_SECONDS >= self.deadline:
+        if delay <= 0 or monotonic() + delay + min_remaining >= self.deadline:
             return False
         self.budget_wait_remaining -= delay
         step, _ = model_call_context.get() or ("model.request", 0)
         event(logging.INFO, step, "model_budget_wait", provider="groq", metrics={"wait_ms": ceil(delay * 1000)})
         sleep(delay)
-        return monotonic() + MODEL_TIMEOUT_SECONDS < self.deadline
+        return monotonic() + min_remaining < self.deadline
 
     def wait_for_retry(self, exc: APIStatusError) -> bool:
         if not self.retry_available or exc.status_code not in (429, 503):

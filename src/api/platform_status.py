@@ -30,6 +30,8 @@ class PublicStatus(BaseModel):
     runs_today_utc: int | None
     models: list[ModelStatus]
     gemini_configured: bool
+    gemini_healthy: bool
+    workers_ai_configured: bool
 
 
 def runs_today() -> int | None:
@@ -48,7 +50,8 @@ def runs_today() -> int | None:
 
 
 class StatusCache:
-    def __init__(self) -> None:
+    def __init__(self, *, gemini_healthy: bool = False) -> None:
+        self.gemini_healthy = gemini_healthy
         self.lock = Lock()
         self.expires_at = 0.0
         self.value: PublicStatus | None = None
@@ -70,6 +73,8 @@ class StatusCache:
                 version=version[:12] if re.fullmatch(r"[0-9a-f]{7,64}", version) else "local",
                 live_mode=os.getenv("AI_MODE") == "live", active_runs=active, max_active_runs=limit,
                 runs_today_utc=runs_today(), models=models, gemini_configured=bool(os.getenv("GEMINI_API_KEY")),
+                gemini_healthy=self.gemini_healthy,
+                workers_ai_configured=bool(os.getenv("CLOUDFLARE_ACCOUNT_ID") and os.getenv("CLOUDFLARE_API_TOKEN")),
             )
             self.expires_at = now + CACHE_SECONDS
             return self.value

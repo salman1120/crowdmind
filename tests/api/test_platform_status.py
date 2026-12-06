@@ -7,6 +7,9 @@ from tests.api.test_auth_runs import auth_client, postgres_user  # noqa: F401
 
 def test_public_status_is_a_cached_allowlisted_snapshot(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "secret-gemini-token")
+    monkeypatch.setattr("src.api.main.check_gemini_startup", lambda: None)
+    monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "secret-account")
+    monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "secret-cloudflare-token")
     monkeypatch.setenv("GROQ_API_KEY", "secret-groq-token")
     monkeypatch.setenv("RENDER_GIT_COMMIT", "0123456789abcdef")
     monkeypatch.setenv("AI_MODE", "live")
@@ -19,6 +22,7 @@ def test_public_status_is_a_cached_allowlisted_snapshot(monkeypatch):
         assert first.json() == {
             "api_health": "ok", "version": "0123456789ab", "live_mode": True,
             "active_runs": 0, "max_active_runs": 5, "runs_today_utc": 4, "gemini_configured": True,
+            "gemini_healthy": False, "workers_ai_configured": True,
             "models": [{"model": model, "daily_token_percent": 10.0}
                        for model in ("openai/gpt-oss-20b", "openai/gpt-oss-120b")],
         }

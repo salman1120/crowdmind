@@ -29,7 +29,7 @@ from .migrate import migrate
 from .learner_graph import run_learner_simulation
 from .learner_models import LearnerInput, LearnerPanel, LearnerResult, LearnerRoundDraft
 from .model_providers import (
-    DEFAULT_GEMINI_MODEL, GeminiProvider, GeminiRequestError, ProviderFailureCode, RoutedCapacityError,
+    FallbackRequestError, GeminiProvider, ProviderFailureCode, RoutedCapacityError,
     busy_retry_seconds, provider_failure_code, retry_after_seconds,
 )
 from .model_usage import AIUsage, RunModelUsage
@@ -63,6 +63,7 @@ from .simulation_graph import (
 )
 
 from .telemetry import configure_logging, event, run_context
+from .workers_ai import WorkersAIProvider
 
 is_local_dev = os.environ.get("APP_ENV", "development") == "development" and not os.environ.get("RENDER")
 if is_local_dev:
@@ -85,7 +86,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if os.environ.get("APP_ENV") == "production" or os.environ.get("RENDER"):
             require_https_origin(os.environ.get("FRONTEND_ORIGIN", ""))
         await run_in_threadpool(migrate)
-        await run_in_threadpool(check_gemini_startup)
+        app.state.gemini_provider = await run_in_threadpool(check_gemini_startup)
     except Exception as exc:
         event(logging.ERROR, "api.startup", "failed", started=started, code="STARTUP_FAILED")
         report_failure("STARTUP_FAILED", error=exc)
@@ -96,7 +97,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     capacity = RunCapacity.from_env(MAX_ACTIVE_SIMULATIONS)
     app.state.run_capacity = capacity
     renewal = asyncio.create_task(capacity.maintain()) if capacity.redis is not None else None
-    app.state.public_status = StatusCache()
+    app.state.public_status = StatusCache(gemini_healthy=app.state.gemini_provider is not None)
     cleanup_task = asyncio.create_task(cleanup_loop()) if cleanup_enabled() else None
     recovery_task = asyncio.create_task(recover_at_startup(app)) if os.getenv("DATABASE_URL") else None
     try:
@@ -339,7 +340,8 @@ async def resume_candidate(app: FastAPI, store: RunStore, candidate: RecoveryCan
                                           "The saved run input is unavailable. Start a new run.")
                     return
                 await complete_run(store, candidate.owner_id, candidate.run_id, idea, candidate.mode,
-                                   candidate.inputs.founder_rows, candidate.inputs.offer_replay, recovering=True)
+                                   candidate.inputs.founder_rows, candidate.inputs.offer_replay, recovering=True,
+                                   gemini=app.state.gemini_provider)
                 return
             except RunLeaseBusy:
                 await asyncio.sleep(1)
@@ -354,7 +356,7 @@ async def resume_candidate(app: FastAPI, store: RunStore, candidate: RecoveryCan
 async def complete_run(
     store: RunStore, user_id: UUID, run_id: UUID, idea: IdeaInput | LearnerInput, mode: str,
     founder_rows: list[Comment] | None = None, offer_replay: OfferReplay | None = None,
-    *, recovering: bool = False, route: ErrorRoute | None = None,
+    *, recovering: bool = False, route: ErrorRoute | None = None, gemini: GeminiProvider | None = None,
 ) -> None:
     started = monotonic()
     deadline = started + SIMULATION_TIMEOUT_SECONDS
@@ -394,15 +396,13 @@ async def complete_run(
             execute_with_lease()
 
     def configure_provider(checkpointer: CheckpointSaver | None) -> GroqRouting:
-        gemini_key = os.environ.get("GEMINI_API_KEY")
-        gemini_model = os.environ.get("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL
         fast = os.environ.get("GROQ_FAST_MODEL") or os.environ.get("GROQ_MODEL") or FAST_MODEL
         reasoning = os.environ.get("GROQ_REASONING_MODEL") or REASONING_MODEL
         if {fast, reasoning} - {FAST_MODEL, REASONING_MODEL}:
             raise RateLimitUnavailable()
         provider = GroqRouting(
             live_model(fast), live_model(reasoning),
-            GeminiProvider(gemini_key, gemini_model) if gemini_key else None, deadline, GroqBudget(),
+            gemini, deadline, GroqBudget(), workers_ai=WorkersAIProvider.from_env(),
         )
         if checkpointer is not None and checkpointer.previous_usage is not None:
             provider.provider.retry_available = checkpointer.previous_usage.transport_retries == 0
@@ -530,23 +530,23 @@ async def complete_run(
         if isinstance(exc, RoutedCapacityError) and exc.fallback is not None:
             failure_error = exc.fallback
             capacity_code, provider_code = provider_code, exc.fallback.code
-            event(logging.ERROR, "model.request", "failed", code=provider_code, provider="gemini")
+            event(logging.ERROR, "model.request", "failed", code=provider_code, provider=exc.fallback.provider)
         failure = ("MODEL_BUSY", "The AI model is busy right now. Please try again later.")
     except (RateLimitUnavailable, ModelRequestTooLarge) as exc:
         failure_error = exc
         provider_code = (ProviderFailureCode.BUDGET_UNAVAILABLE if isinstance(exc, RateLimitUnavailable)
                          else ProviderFailureCode.REQUEST_TOO_LARGE)
         failure = ("PROVIDER_UNAVAILABLE", "Could not reach the simulation model.")
-    except (GroqError, GeminiRequestError) as exc:
+    except (GroqError, FallbackRequestError) as exc:
         failure_error = exc
-        provider_status = exc.status if isinstance(exc, GeminiRequestError) else (
+        provider_status = exc.status if isinstance(exc, FallbackRequestError) else (
             exc.status_code if isinstance(exc, APIStatusError) else None
         )
         provider_code = provider_failure_code(exc)
         event(logging.ERROR, "model.request", "failed", code=provider_code,
-              provider="gemini" if isinstance(exc, GeminiRequestError) else "groq")
+              provider=exc.provider if isinstance(exc, FallbackRequestError) else "groq")
         if provider_status == 429:
-            delay = exc.retry_after if isinstance(exc, GeminiRequestError) else (
+            delay = exc.retry_after if isinstance(exc, FallbackRequestError) else (
                 retry_after_seconds(exc.response.headers.get("Retry-After")) if isinstance(exc, APIStatusError) else None
             )
             retry_after = busy_retry_seconds(delay)
@@ -731,7 +731,8 @@ async def admit_simulation(
 
     async def run_with_capacity() -> None:
         try:
-            await complete_run(store, user_id, run_id, idea, mode, founder_rows, offer_replay, route=route)
+            await complete_run(store, user_id, run_id, idea, mode, founder_rows, offer_replay,
+                               route=route, gemini=request.app.state.gemini_provider)
         finally:
             await capacity.release(lease)
 

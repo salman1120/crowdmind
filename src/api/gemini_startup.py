@@ -9,17 +9,17 @@ from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import urlopen
 
-from .model_providers import DEFAULT_GEMINI_MODEL, gemini_generate_request
+from .model_providers import DEFAULT_GEMINI_MODEL, GeminiProvider, gemini_generate_request
 from .telemetry import logger
 
 PROBE_TIMEOUT_SECONDS = 5
 IP_INFO_URL = "https://ipinfo.io/json"
 
 
-def check_gemini_startup() -> None:
+def check_gemini_startup() -> GeminiProvider | None:
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
-        return
+        return None
 
     model = os.getenv("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL
     request = gemini_generate_request(api_key, model, {
@@ -32,7 +32,7 @@ def check_gemini_startup() -> None:
     try:
         with urlopen(request, timeout=PROBE_TIMEOUT_SECONDS) as response:
             http_status = response.status
-        outcome = "succeeded"
+        outcome = "succeeded" if 200 <= http_status < 300 else "http_error"
     except HTTPError as error:
         http_status = error.code
         outcome = "http_error"
@@ -47,6 +47,7 @@ def check_gemini_startup() -> None:
         outcome, http_status if http_status is not None else "unavailable",
         _egress_country(), json.dumps(message),
     )
+    return GeminiProvider(api_key, model) if outcome == "succeeded" else None
 
 
 def _google_error_message(error: HTTPError, api_key: str) -> str:

@@ -50,7 +50,7 @@ def event(
     code: str | None = None, run_id: UUID | None = None, reason: str | None = None, field: str | None = None,
     customer_name: str | None = None, evidence_ref: str | None = None,
     metrics: dict[str, int] | None = None,
-    provider: Literal["groq", "gemini"] | None = None,
+    provider: Literal["groq", "workers_ai", "gemini"] | None = None,
     model: str | None = None,
 ) -> None:
     fields = ["[CM]", f"step={step}", f"status={status}"]
