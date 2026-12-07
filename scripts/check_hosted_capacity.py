@@ -3,6 +3,7 @@
 import base64
 import json
 import re
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from pathlib import Path
@@ -14,7 +15,9 @@ from dotenv import dotenv_values
 
 HOST = "crowdmind-cxen.onrender.com"
 ENV_PATH = Path(__file__).resolve().parents[1] / "src/api/.env"
-TIME_LIMIT = 90
+TIME_LIMIT = 600
+REQUEST_TIMEOUT = 15
+FIRST_REPORT_TARGET = 90
 KNOWN_ERRORS = {
     "CAPACITY_REACHED", "INTERNAL_ERROR", "INSUFFICIENT_EVIDENCE", "LIVE_DISABLED",
     "MODEL_BUSY", "MODEL_OUTPUT_INVALID", "PROVIDER_QUOTA", "PROVIDER_UNAVAILABLE",
@@ -51,14 +54,14 @@ def request(
         raise AuthExpired("HTTP 401. Refresh the Supabase token before running again.")
     remaining = deadline - monotonic()
     if remaining <= 0:
-        raise CheckFailed("Exceeded the 90-second measurement window.")
+        raise CheckFailed("Exceeded the 10-minute measurement window.")
     headers = {"Accept": "application/json"}
     if token and not local:
         headers["Authorization"] = f"Bearer {token}"
     if data is not None:
         headers["Content-Type"] = "application/json"
-    connection = (HTTPConnection("127.0.0.1", 8000, timeout=remaining) if local
-                  else HTTPSConnection(HOST, timeout=remaining))
+    connection = (HTTPConnection("127.0.0.1", 8000, timeout=min(remaining, REQUEST_TIMEOUT)) if local
+                  else HTTPSConnection(HOST, timeout=min(remaining, REQUEST_TIMEOUT)))
     try:
         connection.request("POST" if data is not None else "GET", path,
                            body=json.dumps(data) if data is not None else None, headers=headers)
@@ -68,13 +71,13 @@ def request(
             raise AuthExpired("HTTP 401. Refresh the Supabase token before running again.")
         payload = response.read(2_000_001)
         if monotonic() >= deadline:
-            raise CheckFailed("Exceeded the 90-second measurement window.")
+            raise CheckFailed("Exceeded the 10-minute measurement window.")
         parsed = json.loads(payload) if len(payload) <= 2_000_000 else None
         if not isinstance(parsed, dict):
             raise CheckFailed(f"Unexpected response for {path.split('/')[1]} (HTTP {response.status}).")
         return response.status, parsed
     except TimeoutError:
-        raise CheckFailed("Exceeded the 90-second measurement window.") from None
+        raise CheckFailed(f"Request timed out for {path.split('/')[1]}. No retry attempted.") from None
     except (OSError, HTTPException, ValueError):
         raise CheckFailed(f"Request failed for {path.split('/')[1]}. No retry attempted.") from None
     finally:
@@ -108,11 +111,17 @@ def idea(number: int) -> dict:
 
 def terminal_report(
     run: UUID, started: float, stop: Event, *, token: str | None = None, local: bool = False,
+    on_queue: Callable[[tuple[int, int, int]], None] | None = None,
 ) -> tuple[float, str, str] | None:
     status, response = request(f"/runs/{run}", started + TIME_LIMIT, stop, token=token, local=local)
     if status != 200:
         raise CheckFailed(f"Could not read run status (HTTP {status}).")
     elapsed = monotonic() - started
+    queue = response.get("queue")
+    if isinstance(queue, dict) and on_queue is not None:
+        position, total, estimate = (queue.get(key) for key in ("position", "total", "estimated_wait_seconds"))
+        if type(position) is int and type(total) is int and type(estimate) is int:
+            on_queue((position, total, estimate))
     usage = response.get("ai_usage")
     totals = []
     if isinstance(usage, dict):
@@ -120,6 +129,12 @@ def terminal_report(
             count = usage.get(field)
             if type(count) is int and count >= 0:
                 totals.append(f"{field}={count}")
+        for provider in ("groq", "workers_ai"):
+            calls = sum(step["model_calls"] for step in usage.get("steps", [])
+                        if isinstance(step, dict) and step.get("provider") == provider
+                        and type(step.get("model_calls")) is int)
+            if calls:
+                totals.append(f"{provider}_calls={calls}")
     if response.get("status") == "succeeded" and isinstance(response.get("result"), dict):
         return elapsed, "completed", ", ".join(totals)
     if response.get("status") == "failed":
@@ -165,12 +180,21 @@ def run() -> int:
         return 1
 
     cutoff = monotonic() + TIME_LIMIT
+    balances = []
     for token, label in ((primary, "primary"), (secondary, "secondary")):
         status, quota = request("/runs/quota", cutoff, stop, token=token)
-        if status != 200 or quota.get("remaining") != 3:
-            raise CheckFailed(f"The {label} account needs three available hourly slots.")
+        if status != 200 or type(quota.get("remaining")) is not int:
+            raise CheckFailed(f"Could not verify the {label} hourly allowance.")
+        balances.append(quota["remaining"])
+    if sum(balances) < 5 or not all(2 <= balance <= 3 for balance in balances):
+        raise CheckFailed("Need five hourly admissions across the two accounts.")
     if active_runs(cutoff, stop) != 0:
         raise CheckFailed("Hosted capacity is already in use. No live test runs submitted.")
+    status, limits = request("/status", cutoff, stop)
+    headroom = limits.get("live_admissions_remaining")
+    if status != 200 or type(headroom) is not int or headroom < 5:
+        raise CheckFailed("Could not confirm five rolling live admissions. No live test runs submitted.")
+    tokens = (primary,) * balances[0] + (secondary,) * (5 - balances[0])
 
     start_gate = Barrier(5)
 
@@ -182,7 +206,6 @@ def run() -> int:
     pending: dict[int, tuple[float, UUID, str]] = {}
     passed = True
     with ThreadPoolExecutor(max_workers=5) as executor:
-        tokens = (primary, primary, primary, secondary, secondary)
         tasks = [executor.submit(admit, idea(number), token) for number, token in enumerate(tokens, 1)]
         for number, (task, token) in enumerate(zip(tasks, tokens, strict=True), 1):
             try:
@@ -215,10 +238,22 @@ def run() -> int:
         print("Fewer than five admissions. Sixth request skipped.", flush=True)
 
     released = False
+    first_report = None
+    seen_queue: dict[int, tuple[int, int, int]] = {}
+
+    def report_queue(number: int, started: float, snapshot: tuple[int, int, int]) -> None:
+        if seen_queue.get(number) == snapshot:
+            return
+        seen_queue[number] = snapshot
+        position, total, estimate = snapshot
+        print(f"Live run {number} at {monotonic()-started:.1f}s: queued {position} of {total}, "
+              f"estimated wait {estimate}s", flush=True)
+
     while pending:
         for number, (started, run_id, token) in list(pending.items()):
             try:
-                result = terminal_report(run_id, started, stop, token=token)
+                result = terminal_report(run_id, started, stop, token=token,
+                                         on_queue=lambda snapshot: report_queue(number, started, snapshot))
             except AuthExpired:
                 raise
             except CheckFailed as exc:
@@ -231,6 +266,8 @@ def run() -> int:
             usage = f" [{result[2]}]" if result[2] else ""
             print(f"Live run {number}: {result[0]:.3f}s ({result[1]}){usage}", flush=True)
             passed &= result[1] == "completed"
+            if first_report is None and result[1] == "completed":
+                first_report = result[0]
             del pending[number]
             if full and not released and active_runs(started + TIME_LIMIT, stop) < 5:
                 print("Slot release confirmed via hosted /status.", flush=True)
@@ -239,7 +276,10 @@ def run() -> int:
             sleep(0.5)
     if not released:
         print("Slot release was not confirmed.", flush=True)
-    return 0 if passed and released else 1
+    if first_report is None or first_report >= FIRST_REPORT_TARGET:
+        print("First report did not complete within 90 seconds.", flush=True)
+        passed = False
+    return 0 if passed and released and seen_queue else 1
 
 
 def main() -> None:

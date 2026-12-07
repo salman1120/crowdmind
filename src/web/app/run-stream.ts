@@ -2,17 +2,27 @@ export type LiveEvent =
   | { kind: "progress"; seq: number; step: string; progress: number }
   | { kind: "reaction" | "debate_turn"; seq: number; name: string; text: string; decision: string; round?: number };
 
-export function parseEventFrame(frame: string): LiveEvent | "done" | null {
+export type QueuePosition = { position: number; total: number; estimated_wait_seconds: number };
+type RunStreamEvent = LiveEvent | { kind: "queue"; queue: QueuePosition };
+
+export function parseEventFrame(frame: string): RunStreamEvent | "done" | null {
   const lines = frame.split(/\r?\n/);
   const event = lines.find((line) => line.startsWith("event:"))?.slice(6).trim();
   if (event === "done") return "done";
   const seq = Number(lines.find((line) => line.startsWith("id:"))?.slice(3).trim());
-  if (!Number.isSafeInteger(seq) || seq < 1) return null;
   try {
     const value: unknown = JSON.parse(lines.filter((line) => line.startsWith("data:"))
       .map((line) => line.slice(5).trimStart()).join("\n"));
     if (!value || typeof value !== "object") return null;
     const data = value as Record<string, unknown>;
+    if (event === "queue" && typeof data.position === "number" && typeof data.total === "number"
+        && typeof data.estimated_wait_seconds === "number" && Number.isSafeInteger(data.position)
+        && Number.isSafeInteger(data.total) && data.position >= 1 && data.position <= data.total
+        && Number.isSafeInteger(data.estimated_wait_seconds) && data.estimated_wait_seconds >= 0) {
+      return { kind: event, queue: { position: data.position, total: data.total,
+        estimated_wait_seconds: data.estimated_wait_seconds } };
+    }
+    if (!Number.isSafeInteger(seq) || seq < 1) return null;
     if (event === "progress" && typeof data.step === "string" && typeof data.progress === "number") {
       return { kind: event, seq, step: data.step, progress: data.progress };
     }
@@ -28,7 +38,7 @@ export function parseEventFrame(frame: string): LiveEvent | "done" | null {
 }
 
 export async function readRunStream(url: string, token: string | undefined, signal: AbortSignal,
-                                    receive: (event: LiveEvent) => void): Promise<void> {
+                                    receive: (event: RunStreamEvent) => void): Promise<void> {
   if (signal.aborted || typeof ReadableStream === "undefined" || typeof TextDecoder === "undefined") return;
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -61,7 +71,8 @@ export async function readRunStream(url: string, token: string | undefined, sign
         for (const frame of frames) {
           const event = parseEventFrame(frame);
           if (event === "done") return;
-          if (event && event.seq > last) {
+          if (event?.kind === "queue") receive(event);
+          else if (event && event.seq > last) {
             last = event.seq;
             receive(event);
           }

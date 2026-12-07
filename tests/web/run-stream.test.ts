@@ -41,3 +41,22 @@ it("accepts resumed events starting after the original checkpoint and completes 
     mocked.mockRestore();
   }
 });
+
+it("delivers repeated queue updates without breaking journal sequencing", async () => {
+  const headers = { "Content-Type": "text/event-stream" };
+  const mocked = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response([
+    'event: queue\ndata: {"position":2,"total":5,"estimated_wait_seconds":90}',
+    ': heartbeat',
+    'event: queue\ndata: {"position":1,"total":4,"estimated_wait_seconds":60}',
+    'id: 1\nevent: progress\ndata: {"step":"research","progress":0}',
+    'event: done\ndata: {}',
+  ].join("\n\n") + "\n\n", { headers }));
+  try {
+    const receive = vi.fn();
+    await readRunStream("https://api.example/runs/1/events", "owner", new AbortController().signal, receive);
+    expect(receive.mock.calls.map(([item]) => item.kind)).toEqual(["queue", "queue", "progress"]);
+    expect(receive.mock.calls[0][0].queue).toEqual({ position: 2, total: 5, estimated_wait_seconds: 90 });
+  } finally {
+    mocked.mockRestore();
+  }
+});

@@ -316,3 +316,21 @@ describe("submission failures", () => {
     expect(submit).toHaveBeenCalledOnce();
   });
 });
+
+it("shows the queue position and estimated wait in the current run", async () => {
+  const stream = new Response(
+    'event: queue\ndata: {"position":2,"total":5,"estimated_wait_seconds":90}\n\n',
+    { headers: { "Content-Type": "text/event-stream" } },
+  );
+  stubFetch((path) => {
+    if (path === "/simulate") return Response.json({ runId }, { status: 202 });
+    if (path.endsWith("/events")) return stream;
+    if (path === `/runs/${runId}`) return Response.json({
+      status: "queued", current_step: null, progress: 0,
+      queue: { position: 2, total: 5, estimated_wait_seconds: 90 },
+    });
+  });
+  await renderWorkspace();
+  await submitIdea();
+  expect(screen.getByText("Queued, 2 of 5, about 2 min")).toBeTruthy();
+});

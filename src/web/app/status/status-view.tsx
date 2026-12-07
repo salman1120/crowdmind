@@ -5,6 +5,7 @@ export type StatusSnapshot = {
   active_runs: number;
   max_active_runs: number;
   runs_today_utc: number | null;
+  live_admissions_remaining?: number | null;
   models: { model: string; daily_token_percent: number | null }[];
   gemini_configured: boolean;
   gemini_healthy?: boolean;
@@ -23,7 +24,8 @@ export function StatusView({ snapshot, failed = false }: { snapshot: StatusSnaps
           <div><dt>Runs in progress</dt><dd>{snapshot.active_runs} of {snapshot.max_active_runs}</dd></div>
           <div><dt>Runs today (UTC)</dt><dd>{snapshot.runs_today_utc ?? "Unavailable"}</dd></div>
           {snapshot.workers_ai_configured !== undefined && <div><dt>Workers AI backup</dt><dd>{snapshot.workers_ai_configured ? "Configured" : "Off"}</dd></div>}
-          <div><dt>Gemini backup</dt><dd>{snapshot.gemini_healthy ? "Ready" : snapshot.gemini_configured && snapshot.gemini_healthy === undefined ? "Configured" : "Off"}</dd></div>
+          {snapshot.live_admissions_remaining !== undefined && <div><dt>Live admissions left (24 h)</dt><dd>{snapshot.live_admissions_remaining ?? "Unavailable"}</dd></div>}
+          <div><dt>Gemini startup check</dt><dd>{snapshot.gemini_healthy ? "Passed" : snapshot.gemini_configured ? snapshot.gemini_healthy === false ? "Failed" : "Configured" : "Off"}</dd></div>
         </dl>
         <h2>Groq token usage over the last 24 hours</h2>
         <dl className="usage-totals">{snapshot.models.map(({ model, daily_token_percent }) =>
