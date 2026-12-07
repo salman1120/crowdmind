@@ -1,0 +1,232 @@
+import os
+from collections import defaultdict, deque
+from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
+from threading import Barrier, Lock
+from time import monotonic, sleep
+from types import SimpleNamespace
+from uuid import uuid4
+
+import psycopg
+import pytest
+from langchain_groq import ChatGroq
+
+from src.api import groq_routing, live_queue, main, rate_limit
+from src.api.groq_budget import GroqBudget
+from src.api.research import MockResearch
+from src.api.simulation import BiasFlags, IdeaInput, PersonaAnswer, PersonaAnswers, mock_panel
+from src.api.simulation_graph import mock_chat, run_simulation
+from src.api.telemetry import model_call_context, run_context
+from tests.api.test_auth_runs import IDEA, auth_client, postgres_user  # noqa: F401
+from tests.api.test_run_capacity import redis_wire  # noqa: F401
+
+SPEED = 20
+
+
+@pytest.fixture
+def queue_config(monkeypatch, redis_wire):  # noqa: F811
+    namespace = f"queue-test:{uuid4().hex}"
+    monkeypatch.setattr(rate_limit, "LIVE_RUN_KEY", namespace + ":daily")
+    monkeypatch.setattr(rate_limit, "LIVE_QUEUE_KEY", namespace + ":waiting")
+    monkeypatch.setattr(live_queue, "LIVE_QUEUE_KEY", namespace + ":waiting")
+    monkeypatch.setattr(live_queue, "LEASE_KEY", namespace + ":worker")
+    monkeypatch.setenv("UPSTASH_REDIS_REST_URL", "https://redis.example.test")
+    monkeypatch.setenv("UPSTASH_REDIS_REST_TOKEN", "synthetic-token")
+    monkeypatch.setenv("AI_MODE", "live")
+    monkeypatch.setenv("GROQ_API_KEY", "fake")
+    monkeypatch.setenv("GROQ_FAST_MODEL", groq_routing.FAST_MODEL)
+    monkeypatch.setenv("GROQ_REASONING_MODEL", groq_routing.REASONING_MODEL)
+    monkeypatch.setitem(main.app.dependency_overrides, rate_limit.get_rate_limiter, rate_limit.UpstashRateLimiter)
+    monkeypatch.setattr(main, "QUEUE_POLL_SECONDS", 1 / SPEED)
+    monkeypatch.setattr(main, "SIMULATION_TIMEOUT_SECONDS", 85 / SPEED)
+    monkeypatch.setattr(GroqBudget, "minute_ms", 60_000 // SPEED)
+    monkeypatch.setattr(main.app.state, "run_capacity", main.RunCapacity.from_env(5))
+    return redis_wire
+
+
+def test_five_live_runs_complete_in_redis_order_and_sixth_is_rejected(
+    auth_client, postgres_user, monkeypatch, queue_config,  # noqa: F811
+):
+    client, keys = auth_client
+    users = [postgres_user, *(uuid4() for _ in range(5))]
+    dsn = os.environ["CROWDMIND_TEST_DATABASE_URL"]
+    with psycopg.connect(dsn) as conn:
+        for user in users[1:]:
+            conn.execute("INSERT INTO auth.users (id) VALUES (%s)", (user,))
+    headers = [keys.bearer_headers(user) for user in users]
+    gate = Barrier(5)
+    idea = IdeaInput.model_validate(IDEA)
+    panel = mock_panel(Decimal(idea.price_inr))
+    for number, customer in enumerate(panel.customers, 1):
+        customer.evidence_ref = f"c{number}"
+    votes = PersonaAnswers(answers=[
+        PersonaAnswer(persona_id=i, decision=customer.decision, reason=customer.reason[:120])
+        for i, customer in enumerate(panel.customers, 1)
+    ]).model_dump_json()
+    report = run_simulation(idea, mock_chat(idea)).report
+    assert report is not None
+    outputs = {
+        "category": '{"phrase":"tiffin lunches","city":null}',
+        "personas_sample": panel.model_dump_json(),
+        "persona_vote_2": votes, "persona_vote_3": votes,
+        "bias_recheck": BiasFlags(flags=[]).model_dump_json(),
+    } | {f"debate_round_{i}": round_.model_dump_json() for i, round_ in enumerate(report.debate, 1)}
+    provider_history = defaultdict(deque)
+    provider_lock = Lock()
+    first_call = {}
+
+    def tokenized(_text):
+        context = model_call_context.get()
+        assert context is not None
+        maximum, completion = groq_routing.STEP_LIMITS[context[0]]
+        return [0] * (maximum - completion - groq_routing.PROVIDER_FRAMING_ALLOWANCE)
+
+    def create(**kwargs):
+        model = kwargs["model"]
+        context = model_call_context.get()
+        run_id = run_context.get()
+        assert context is not None and run_id is not None
+        step = context[0]
+        cost, completion = groq_routing.STEP_LIMITS[step]
+        with provider_lock:
+            now = monotonic()
+            history = provider_history[model]
+            while history and history[0][0] <= now - 60 / SPEED:
+                history.popleft()
+            assert sum(tokens for _, tokens in history) + cost <= 7200
+            history.append((now, cost))
+            first_call.setdefault(str(run_id), now)
+        sleep(7 / SPEED)
+        return {"choices": [{"message": {"role": "assistant", "content": outputs[step]}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": cost - completion, "completion_tokens": completion, "total_tokens": cost}}
+
+    monkeypatch.setattr(groq_routing.tiktoken, "get_encoding", lambda _: SimpleNamespace(encode_ordinary=tokenized))
+    monkeypatch.setattr(main, "live_model", lambda model: ChatGroq(
+        model=model, api_key="fake", client=SimpleNamespace(create=create), max_retries=0,
+    ))
+    monkeypatch.setattr(main, "LiveResearch", lambda _run, **_kwargs: MockResearch())
+
+    def submit(index):
+        gate.wait(timeout=5)
+        response = client.post("/simulate", headers=headers[index], json=IDEA)
+        assert response.status_code == 202, response.text
+        return response.json()["runId"], headers[index]
+
+    began = monotonic()
+    with ThreadPoolExecutor(max_workers=5) as callers:
+        pending = dict(callers.map(submit, range(5)))
+    sixth = client.post("/simulate", headers=headers[5], json=IDEA)
+    assert (sixth.status_code, sixth.json()["error"]["code"]) == (503, "CAPACITY_REACHED")
+    waiting_key = rate_limit.LIVE_QUEUE_KEY
+    ordered = sorted(pending, key=lambda run: queue_config(["ZRANK", waiting_key, run]))
+    assert client.get(f"/runs/{ordered[-1]}", headers=pending[ordered[-1]]).json()["status"] == "queued"
+    with ThreadPoolExecutor(max_workers=1) as streams:
+        stream = streams.submit(client.get, f"/runs/{ordered[-1]}/events", headers=pending[ordered[-1]])
+        position_seen = None
+        completed = []
+        while pending and monotonic() < began + 10 * 60 / SPEED:
+            for run_id, identity in list(pending.items()):
+                response = client.get(f"/runs/{run_id}", headers=identity)
+                assert response.status_code == 200
+                run = response.json()
+                if run.get("queue") and run_id == ordered[-1]:
+                    position_seen = run["queue"]
+                if run["status"] in ("succeeded", "failed"):
+                    assert run["status"] == "succeeded", run["failure_code"]
+                    assert len(run["result"]["customers"]) == 5
+                    assert run["ai_usage"]["duration_ms"] * SPEED < 85_000
+                    elapsed = (monotonic() - began) * SPEED
+                    if not completed:
+                        assert elapsed < 90
+                    completed.append(run_id)
+                    print(f"FIFO {len(completed)}: started={(first_call[run_id]-began)*SPEED:.1f}s"
+                          f" completed={elapsed:.1f}s"
+                          f" worker={run['ai_usage']['duration_ms']*SPEED/1000:.1f}s")
+                    del pending[run_id]
+            sleep(.04)
+        events = stream.result(timeout=3)
+        assert events.status_code == 200
+        assert "event: queue" in events.text and "event: progress" in events.text and "event: done" in events.text
+    assert completed == ordered
+    assert position_seen is not None and position_seen["total"] >= position_seen["position"] >= 1
+    assert list(first_call) == ordered
+    assert queue_config(["ZCARD", rate_limit.LIVE_RUN_KEY]) == 5
+
+
+def test_queue_expiry_refunds_hourly_but_preserves_daily(
+    auth_client, postgres_user, monkeypatch, queue_config,  # noqa: F811
+):
+    client, keys = auth_client
+    identity = keys.bearer_headers(postgres_user)
+    monkeypatch.setattr(main, "LIVE_QUEUE_SECONDS", .12)
+    monkeypatch.setattr(GroqBudget, "has_headroom", lambda *_: False)
+    response = client.post("/simulate", headers=identity, json=IDEA)
+    assert response.status_code == 202
+    run_id = response.json()["runId"]
+    deadline = monotonic() + 4
+    while monotonic() < deadline:
+        run = client.get(f"/runs/{run_id}", headers=identity).json()
+        if run["status"] == "failed":
+            break
+        sleep(.05)
+    assert (run["status"], run["failure_code"], run["retry_after_seconds"]) == ("failed", "MODEL_BUSY", 60)
+    assert run["queue"] is None
+    assert response.json()["runId"] == run["id"]
+    assert client.get("/runs/quota", headers=identity).json()["remaining"] == 3
+    assert queue_config(["ZCARD", rate_limit.LIVE_RUN_KEY]) == 1
+
+
+def test_redis_handoff_preserves_fifo_and_the_one_call_fallback(queue_config):
+    from datetime import UTC, datetime
+
+    first, second = uuid4(), uuid4()
+    limiter = rate_limit.UpstashRateLimiter()
+    for run in (first, second):
+        limiter.reserve_live_run(run, int(datetime.now(UTC).timestamp() * 1000))
+    claimant = live_queue.LiveQueue()
+    first_owner = f"{first}:one"
+    second_owner = f"{second}:two"
+    assert claimant.position(claimant.command(second, second_owner, "claim")).position == 2
+    assert claimant.command(first, first_owner, "claim") == 1
+    assert claimant.command(first, first_owner, "fallback") == 1
+    assert claimant.command(first, first_owner, "fallback") == 0
+    assert claimant.command(first, first_owner, "renew") == 1
+    assert claimant.command(first, first_owner, "park") == 0
+    assert claimant.position(claimant.command(second, second_owner, "claim")).position == 2
+    restarted = f"{first}:new"
+    assert claimant.command(first, restarted, "claim") == 1
+    assert claimant.command(first, restarted, "fallback") == 0
+    assert claimant.command(first, restarted, "release") == 0
+    assert claimant.command(second, second_owner, "claim") == 1
+    assert claimant.command(second, second_owner, "release") == 0
+    assert queue_config(["ZCARD", rate_limit.LIVE_QUEUE_KEY]) == 0
+
+
+def test_startup_and_cleanup_respect_durable_queue_deadline(
+    auth_client, postgres_user, queue_config,  # noqa: F811
+):
+    from src.api.cleanup import JOBS_EXPIRE
+    from src.api.runs import RunStore
+
+    client, keys = auth_client
+    store = RunStore()
+    run_id = store.enqueue(postgres_user, IdeaInput.model_validate(IDEA), rate_limit.UpstashRateLimiter(), live=True)
+    dsn = os.environ["CROWDMIND_TEST_DATABASE_URL"]
+    with psycopg.connect(dsn) as conn:
+        conn.execute("UPDATE private.runs SET created_at = clock_timestamp() - interval '7 minutes' WHERE id = %s",
+                     (run_id,))
+        conn.execute(JOBS_EXPIRE, (conn.execute(
+            "SELECT clock_timestamp() - interval '10 minutes'"
+        ).fetchone()[0], 100))
+    assert any(item.run_id == run_id for item in store.startup_recovery())
+    window = store.live_queue_window(postgres_user, run_id)
+    assert window is not None and window[1] > 85 and window[2] == "queued"
+    with psycopg.connect(dsn) as conn:
+        conn.execute("UPDATE private.runs SET queue_until = clock_timestamp() - interval '1 second' WHERE id = %s",
+                     (run_id,))
+    assert all(item.run_id != run_id for item in store.startup_recovery())
+    headers = keys.bearer_headers(postgres_user)
+    run = client.get(f"/runs/{run_id}", headers=headers).json()
+    assert run["failure_code"] == "MODEL_BUSY"
+    assert client.get("/runs/quota", headers=headers).json()["remaining"] == 3
+    assert queue_config(["ZCARD", rate_limit.LIVE_RUN_KEY]) == 1

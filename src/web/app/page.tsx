@@ -2,7 +2,7 @@
 
 import { Activity, ArrowRight, ChevronDown, CircleAlert, ClipboardList, Clock3, FlaskConical, History, LogOut, PanelsTopLeft, Play, Sparkles, Trash2 } from "lucide-react";
 import { Report, Stepper, type AIUsage, type LearnerLevel, type LearnerSimulation, type OfferComparison, type Simulation, steps } from "./run-view";
-import { readRunStream, type LiveEvent } from "./run-stream";
+import { readRunStream, type LiveEvent, type QueuePosition } from "./run-stream";
 import { LastRunDialog, QuotaCard, shortWait, useRunQuota } from "./run-quota";
 import type { Session } from "@supabase/supabase-js";
 import { type FormEvent, useEffect, useRef, useState } from "react";
@@ -31,6 +31,7 @@ type SimulationError = {
 type Run = {
   status: "queued" | "running" | "succeeded" | "failed";
   current_step: string | null;
+  queue?: QueuePosition | null;
   progress: number;
   result: Simulation | LearnerSimulation | null;
   simulation_kind?: WorkspaceMode;
@@ -109,7 +110,7 @@ export default function Home() {
   const [submitting, setSubmitting] = useState(false);
   const [runId, setRunId] = useState<string | null>(null);
   const [liveEvents, setLiveEvents] = useState<{ run: string; items: LiveEvent[] } | null>(null);
-  const [progress, setProgress] = useState<Pick<Run, "current_step" | "progress"> | null>(null);
+  const [progress, setProgress] = useState<Pick<Run, "current_step" | "progress" | "queue"> | null>(null);
   const [reconnecting, setReconnecting] = useState(false);
   const loading = submitting || runId !== null;
   const [session, setSession] = useState<Session | null>(null);
@@ -265,7 +266,7 @@ export default function Home() {
             runId: runId ?? undefined,
           });
         }
-        setProgress({ current_step: run.current_step, progress: run.progress });
+        setProgress({ current_step: run.current_step, progress: run.progress, queue: run.queue });
         setReconnecting(false);
         retryDelay = 2000;
         if (run.status === "succeeded" || run.status === "failed") {
@@ -300,7 +301,10 @@ export default function Home() {
         try {
           await readRunStream(`${apiUrl}/runs/${currentRun}/events`, accessToken, controller.signal, (event) => {
             if (controller.signal.aborted) return;
-            if (event.kind === "progress") {
+            if (event.kind === "queue") {
+              setProgress((current) => current?.current_step
+                ? current : { current_step: null, progress: 0, queue: event.queue });
+            } else if (event.kind === "progress") {
               setProgress({ current_step: event.step, progress: event.progress });
             } else {
               setLiveEvents((previous) => ({
@@ -440,7 +444,7 @@ export default function Home() {
         setReportMode(run.simulation_kind ?? "product");
         setRunTitle(run.idea_name);
         setSelectedId(accepted.runId);
-        setProgress({ current_step: run.current_step, progress: run.progress });
+        setProgress({ current_step: run.current_step, progress: run.progress, queue: run.queue });
         setResult(reportFromRun(run));
         setFromResponseCache(true);
         setLiveEvents(null);
@@ -757,7 +761,9 @@ export default function Home() {
             {(loading || error) && <div className="run-feedback">
               {loading && <div className="card loading-card" role="status">
                 <p><Clock3 size={17} />{reconnecting ? "Reconnecting to your run…" : submitting
-                  ? "Submitting your idea…" : viewingSavedRun && !progress ? "Opening saved run…" : "Your panel is working on the report…"}</p>
+                  ? "Submitting your idea…" : progress?.queue
+                    ? `Queued, ${progress.queue.position} of ${progress.queue.total}, about ${Math.max(1, Math.ceil(progress.queue.estimated_wait_seconds / 60))} min`
+                    : viewingSavedRun && !progress ? "Opening saved run…" : "Your panel is working on the report…"}</p>
                 <div className="skeleton" aria-hidden="true" /><div className="skeleton short" aria-hidden="true" />
               </div>}
               {error && <div className="card error-card" role="alert">

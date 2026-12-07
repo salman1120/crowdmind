@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from .groq_budget import PUBLISHED_DAY_LIMIT, GroqBudget
 from .groq_routing import FAST_MODEL, REASONING_MODEL
-from .rate_limit import RateLimitUnavailable
+from .rate_limit import RateLimitUnavailable, UpstashRateLimiter
 
 CACHE_SECONDS = 30
 
@@ -28,6 +28,7 @@ class PublicStatus(BaseModel):
     active_runs: int
     max_active_runs: int
     runs_today_utc: int | None
+    live_admissions_remaining: int | None
     models: list[ModelStatus]
     gemini_configured: bool
     gemini_healthy: bool
@@ -69,10 +70,14 @@ class StatusCache:
                 except RateLimitUnavailable:
                     percent = None
                 models.append(ModelStatus(model=name, daily_token_percent=percent))
+            try:
+                live_headroom = UpstashRateLimiter.live_headroom()
+            except RateLimitUnavailable:
+                live_headroom = None
             self.value = PublicStatus(
                 version=version[:12] if re.fullmatch(r"[0-9a-f]{7,64}", version) else "local",
                 live_mode=os.getenv("AI_MODE") == "live", active_runs=active, max_active_runs=limit,
-                runs_today_utc=runs_today(), models=models, gemini_configured=bool(os.getenv("GEMINI_API_KEY")),
+                runs_today_utc=runs_today(), live_admissions_remaining=live_headroom, models=models, gemini_configured=bool(os.getenv("GEMINI_API_KEY")),
                 gemini_healthy=self.gemini_healthy,
                 workers_ai_configured=bool(os.getenv("CLOUDFLARE_ACCOUNT_ID") and os.getenv("CLOUDFLARE_API_TOKEN")),
             )

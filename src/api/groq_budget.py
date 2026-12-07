@@ -17,7 +17,7 @@ PUBLISHED_MINUTE_LIMIT = 8_000
 LEDGER = """
 local clock = redis.call('TIME')
 local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
-local minute = now - 60000
+local minute = now - tonumber(ARGV[11])
 local day = now - 86400000
 redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', day)
 local action, debit, hold = ARGV[1], ARGV[2], ARGV[3]
@@ -62,10 +62,12 @@ if action == 'settle' then
     redis.call('SET', KEYS[2], other, 'PX', ttl)
     return 0
 end
-if minute_tokens + other + amount * count > minute_limit or day_tokens + amount * count > day_limit
+local request_tokens = amount * (action == 'check' and 1 or count)
+if minute_tokens + other + request_tokens > minute_limit or day_tokens + request_tokens > day_limit
     or minute_requests + count > 27 or day_requests + count > 900 then
     return 60
 end
+if action == 'check' then return 0 end
 if action == 'claim' then redis.call('ZREM', KEYS[1], debit) end
 redis.call('ZADD', KEYS[1], now, debit)
 if count == 2 then redis.call('ZADD', KEYS[1], now, hold) end
@@ -121,6 +123,11 @@ class Reservation:
 
 
 class GroqBudget:
+    minute_ms = 60_000
+
+    def has_headroom(self, allocations: dict[str, int]) -> bool:
+        return all(self.command(model, "check", amount=tokens, count=8) == 0 for model, tokens in allocations.items())
+
     def daily_usage(self, model: str) -> int:
         url, token = UpstashRateLimiter.settings()
         return UpstashRateLimiter.eval_command(url, token, [
@@ -133,7 +140,7 @@ class GroqBudget:
         key = f"crowdmind:groq:{{{model}}}"
         return UpstashRateLimiter.eval_command(url, token, [
             "EVAL", LEDGER, 2, f"{key}:ledger", f"{key}:observation",
-            action, debit, hold, amount, count, remaining, reset, MINUTE_LIMIT, DAY_LIMIT, provider_limit,
+            action, debit, hold, amount, count, remaining, reset, MINUTE_LIMIT, DAY_LIMIT, provider_limit, self.minute_ms,
         ], 60)
 
     def reserve(self, model: str, tokens: int, *, validation: bool = False) -> Reservation:

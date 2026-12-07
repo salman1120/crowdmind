@@ -2,7 +2,7 @@
 
 import json
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -32,12 +32,30 @@ STEP_LIMITS = {"learner_personas": (3500, 600), "learner_debate_1": (3600, 700),
 SINGLE_RESERVATION_STEPS = {"objection_names", "quality_judge", "learner_personas", "learner_debate_1", "learner_debate_2"}
 PROVIDER_FRAMING_ALLOWANCE = 80
 
+# Mandatory clean-path calls at their per-step ceilings. Retries and optional
+# work remain metered against whatever room is available at dispatch.
+LIVE_RUN_STEPS = {
+    "product": (
+        ("category", "personas_sample", "persona_vote_2", "persona_vote_3"),
+        ("debate_round_1", "debate_round_2", "debate_round_3", "bias_recheck"),
+    ),
+    "learners": (("learner_personas",), ("learner_debate_1", "learner_debate_2")),
+}
+
+
+def live_run_budget(kind: str, fast: str, reasoning: str) -> dict[str, int]:
+    return {model: sum(STEP_LIMITS[step][0] for step in steps)
+            for model, steps in zip((fast, reasoning), LIVE_RUN_STEPS[kind], strict=True)}
+
+
 
 @dataclass
 class StepReservation:
     name: str
     budget: GroqBudget
     deadline: float
+    reserve_validation: bool = True
+    confirm_turn: Callable[[], bool] | None = None
     attempts: int = 0
     validation: bool = False
     held: dict[str, Reservation] = field(default_factory=dict)
@@ -71,7 +89,9 @@ class MeteredGroqClient:
             raise ModelRequestTooLarge()
 
         try:
-            reservation = self.reserve(step, total)
+            if step.confirm_turn is not None and not step.confirm_turn():
+                raise RateLimitUnavailable()
+            reservation = self.reserve(step, total if step.reserve_validation else prompt + completion)
         except (ModelCapacityError, RateLimitUnavailable) as exc:
             event(logging.INFO if isinstance(exc, ModelCapacityError) else logging.WARNING, step.name,
                   "model_reservation_denied", provider="groq", model=self.model, code=provider_failure_code(exc),
@@ -145,7 +165,7 @@ class MeteredGroqClient:
             del step.held[self.model]
         else:
             reservation = step.budget.reserve(
-                self.model, total, validation=step.name not in SINGLE_RESERVATION_STEPS and not step.validation and held is None,
+                self.model, total, validation=step.reserve_validation and step.name not in SINGLE_RESERVATION_STEPS and not step.validation and held is None,
             )
             if reservation.validation is not None:
                 step.held[self.model] = reservation
@@ -158,16 +178,22 @@ def metered_groq(model: ChatGroq) -> GroqProvider:
 
 class GroqRouting:
     def __init__(self, fast: ChatGroq, reasoning: ChatGroq, fallback: StructuredProvider | None,
-                 deadline: float, budget: GroqBudget, *, workers_ai: StructuredProvider | None = None) -> None:
+                 deadline: float, budget: GroqBudget, *, workers_ai: StructuredProvider | None = None,
+                 queued: bool = False, claim_workers_fallback: Callable[[], bool] | None = None,
+                 confirm_turn: Callable[[], bool] | None = None) -> None:
         self.budget = budget
         self.deadline = deadline
+        self.queued = queued
+        self.confirm_turn = confirm_turn
         self.fast = metered_groq(fast)
         self.reasoning = metered_groq(reasoning)
-        self.provider = LiveProvider(self.fast, fallback, deadline, workers_ai=workers_ai)
+        self.provider = LiveProvider(self.fast, fallback, deadline, workers_ai=workers_ai, queued=queued,
+                                     claim_workers_fallback=claim_workers_fallback)
 
     @contextmanager
     def step(self, name: str) -> Iterator[None]:
-        scope = StepReservation(name, self.budget, self.deadline)
+        scope = StepReservation(name, self.budget, self.deadline, reserve_validation=not self.queued,
+                                confirm_turn=self.confirm_turn)
         token = _step.set(scope)
         call_token = model_call_context.set((name, STEP_LIMITS[name][1]))
         try:
