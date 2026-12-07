@@ -135,9 +135,12 @@ def test_five_live_runs_complete_in_redis_order_and_sixth_is_rejected(
                     assert run["status"] == "succeeded", run["failure_code"]
                     assert len(run["result"]["customers"]) == 5
                     assert run["ai_usage"]["duration_ms"] * SPEED < 85_000
+                    elapsed = (monotonic() - began) * SPEED
+                    if not completed:
+                        assert elapsed < 90
                     completed.append(run_id)
                     print(f"FIFO {len(completed)}: started={(first_call[run_id]-began)*SPEED:.1f}s"
-                          f" completed={(monotonic()-began)*SPEED:.1f}s"
+                          f" completed={elapsed:.1f}s"
                           f" worker={run['ai_usage']['duration_ms']*SPEED/1000:.1f}s")
                     del pending[run_id]
             sleep(.04)

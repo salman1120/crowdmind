@@ -514,7 +514,7 @@ Five full paths reserve up to 75,750 tokens before retries. At 7,200 TPM per Gro
 
 **What we learned.** Across the three five-way tests leading to the queue design, Groq reservations became the bottleneck. One batch produced no reports, the next produced one Groq report in 71.500 s and four Gemini failures, and the Workers AI batch admitted four before the 20-run rolling cap and produced no reports. The Gemini startup probe confirmed that Google rejected the Render request on location grounds. Workers AI also timed out on hosted fallback work. Serializing full Groq runs addresses competition for the minute budget. Increasing the fallback timeout alone could not create provider capacity. [Deployment evidence](../codex/07-deployment.md#hosted-capacity-probe) · [Groq rate limits](https://console.groq.com/docs/rate-limits)
 
-The local proof used real PostgreSQL and Redis, fake Groq latency of seven seconds per call, and a 7,200-token rolling minute per model at 20× speed. All five reports completed in order, at simulated times 48.1, 151.4, 250.5, 350.8, and 450.6 seconds after admission. The sixth request received `CAPACITY_REACHED`. These timings measure the local synthetic workload.
+The local proof used real PostgreSQL and Redis, fake Groq latency of seven seconds per call, and a 7,200-token rolling minute per model at 20× speed. All five reports completed in order, at simulated times 48.1, 151.4, 250.5, 350.8, and 450.6 seconds from submission. The sixth request received `CAPACITY_REACHED`. These timings measure the local synthetic workload.
 
 #### 10-person panel budget check
 
