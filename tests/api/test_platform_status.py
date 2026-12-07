@@ -21,7 +21,7 @@ def test_public_status_is_a_cached_allowlisted_snapshot(monkeypatch):
         assert first.status_code == 200 and first.headers["cache-control"] == "no-store"
         assert first.json() == {
             "api_health": "ok", "version": "0123456789ab", "live_mode": True,
-            "active_runs": 0, "max_active_runs": 5, "runs_today_utc": 4, "gemini_configured": True,
+            "active_runs": 0, "max_active_runs": 5, "runs_today_utc": 4, "live_admissions_remaining": None, "gemini_configured": True,
             "gemini_healthy": False, "workers_ai_configured": True,
             "models": [{"model": model, "daily_token_percent": 10.0}
                        for model in ("openai/gpt-oss-20b", "openai/gpt-oss-120b")],

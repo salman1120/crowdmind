@@ -1,0 +1,96 @@
+"""FIFO admission to live model work on the shared Redis instance."""
+
+from dataclasses import dataclass
+from typing import Any
+from uuid import UUID
+
+import psycopg
+from psycopg.rows import tuple_row
+
+from .rate_limit import LIVE_QUEUE_KEY, LIVE_QUEUE_SECONDS, UpstashRateLimiter
+
+LEASE_SECONDS = 120
+POLL_SECONDS = 3
+RENEW_SECONDS = 30
+LEASE_KEY = "{crowdmind:live-run-budget:v1}:model-worker"
+
+# Waiting entries retain their original score until the execution lease is released.
+# Redis supplies the queue clock, and admitted_at restores order after a Redis key loss.
+QUEUE = """
+local run, owner, action = ARGV[1], ARGV[2], ARGV[3]
+local lease_ms, wait_us, admitted_at = tonumber(ARGV[4]), tonumber(ARGV[5]), tonumber(ARGV[6])
+local active = redis.call('GET', KEYS[2])
+if action == 'fallback' then
+    if active ~= owner then return 0 end
+    return redis.call('SET', KEYS[3], '1', 'NX', 'PX', 86400000) and 1 or 0
+end
+if action == 'release' or action == 'park' then
+    if active == owner then redis.call('DEL', KEYS[2]) end
+    if action == 'release' and (not active or active == owner or string.sub(active, 1, #run + 1) ~= run .. ':') then redis.call('ZREM', KEYS[1], run) end
+    return 0
+end
+if active == owner then
+    redis.call('PEXPIRE', KEYS[2], lease_ms)
+    return 1
+end
+if action == 'renew' then return 0 end
+local time = redis.call('TIME')
+local now = tonumber(time[1]) * 1000000 + tonumber(time[2])
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - wait_us)
+if action == 'restore_running' or (action == 'restore' and admitted_at > now - wait_us) then
+    redis.call('ZADD', KEYS[1], 'NX', math.max(admitted_at, now - wait_us + 1), run)
+    redis.call('PEXPIRE', KEYS[1], math.ceil(wait_us / 1000) + lease_ms)
+end
+local rank = redis.call('ZRANK', KEYS[1], run)
+if not rank then return 0 end
+if rank == 0 and not active and action == 'claim' then
+    redis.call('SET', KEYS[2], owner, 'PX', lease_ms)
+    return 1
+end
+return ((rank + 1) * 1000 + redis.call('ZCARD', KEYS[1])) * 10 + (active and 1 or 0)
+"""
+
+
+@dataclass(frozen=True)
+class QueuePosition:
+    position: int
+    total: int
+    estimated_wait_seconds: int
+
+    def payload(self) -> dict[str, int]:
+        return {"position": self.position, "total": self.total, "estimated_wait_seconds": self.estimated_wait_seconds}
+
+
+# The same transaction that marks a queue expiry refunds its owner allowance.
+# It deliberately leaves the shared rolling admission alone.
+def expire_queued_runs(conn: psycopg.Connection[Any], user_id: UUID | None = None) -> int:
+    with conn.transaction(), conn.cursor(row_factory=tuple_row) as cursor:
+        rows = cursor.execute("""
+            UPDATE private.runs
+            SET status = 'failed', failure_code = 'MODEL_BUSY',
+                failure_message = 'The model queue is busy. Your run was refunded. Try again later.',
+                retry_after_seconds = 60, finished_at = clock_timestamp(), queue_snapshot = NULL
+            WHERE status = 'queued' AND queue_until <= clock_timestamp()
+                AND (%s::uuid IS NULL OR user_id = %s)
+            RETURNING id
+            """, (user_id, user_id)).fetchall()
+        if rows:
+            cursor.execute("DELETE FROM private.admissions WHERE run_id = ANY(%s)", ([row[0] for row in rows],))
+    return len(rows)
+
+
+class LiveQueue:
+    def command(self, run: UUID, owner: str, action: str, admitted_us: int = 0) -> int:
+        url, token = UpstashRateLimiter.settings()
+        return UpstashRateLimiter.eval_command(url, token, [
+            "EVAL", QUEUE, 3, LIVE_QUEUE_KEY, LEASE_KEY, f"{{crowdmind:live-run-budget:v1}}:fallback:{run}",
+            str(run), owner, action,
+            LEASE_SECONDS * 1000, LIVE_QUEUE_SECONDS * 1_000_000, admitted_us,
+        ], 2**53 - 1)
+
+    @staticmethod
+    def position(value: int) -> QueuePosition:
+        position, total = divmod(value // 10, 1000)
+        # A slot ahead can use up to 85 seconds, plus a short budget-recovery delay.
+        estimate = (position - 1) * 90 or (60 if value % 10 == 0 else 90)
+        return QueuePosition(position, total, estimate)

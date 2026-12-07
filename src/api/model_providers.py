@@ -2,6 +2,7 @@
 
 import json
 import logging
+from collections.abc import Callable
 from enum import StrEnum
 from http.client import HTTPException
 from math import ceil, isfinite
@@ -11,7 +12,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 
-from groq import APIStatusError, APITimeoutError
+from groq import APIConnectionError, APIStatusError, APITimeoutError
 from langchain_core.exceptions import OutputParserException
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import BaseMessage, SystemMessage
@@ -28,7 +29,7 @@ from .telemetry import event, model_call_context
 Model = TypeVar("Model", bound=BaseModel)
 Messages = list[BaseMessage]
 MODEL_TIMEOUT_SECONDS = 15
-WORKERS_AI_TIMEOUT_SECONDS = 25
+WORKERS_AI_TIMEOUT_SECONDS = 30
 DEFAULT_GEMINI_MODEL = "gemini-3.1-flash-lite"
 DEFAULT_BUSY_RETRY_SECONDS = 60
 GROQ_BUDGET_WAIT_SECONDS = 20.0
@@ -322,16 +323,19 @@ class LiveProvider:
 
     def __init__(
         self, primary: StructuredProvider, fallback: StructuredProvider | None, deadline: float,
-        *, workers_ai: StructuredProvider | None = None,
+        *, workers_ai: StructuredProvider | None = None, queued: bool = False,
+        claim_workers_fallback: Callable[[], bool] | None = None,
     ) -> None:
         self.primary = primary
         self.fallback = fallback
         self.workers_ai = workers_ai
+        self.queued = queued
+        self.claim_workers_fallback = claim_workers_fallback
         self.deadline = deadline
         self.retry_available = True
         self.gemini_retry_available = True
         self.using_fallback = False
-        self.budget_wait_remaining = GROQ_BUDGET_WAIT_SECONDS
+        self.budget_wait_remaining = 0 if queued else GROQ_BUDGET_WAIT_SECONDS
 
     def structured(self, schema: type[Model]) -> Runnable[Messages, Model]:
         primary = self.primary.structured(schema)
@@ -373,6 +377,7 @@ class LiveProvider:
         def invoke(messages: Messages, config: RunnableConfig) -> Model:
             failure: Exception | None = None
             rate_limit: RoutedCapacityError | None = None
+            groq_dispatched_error = False
             candidates = groq_models
             while True:
                 denied = []
@@ -391,10 +396,16 @@ class LiveProvider:
                         if exc.status_code != 429 and not 500 <= exc.status_code < 600:
                             raise
                         failure = exc
+                        groq_dispatched_error = True
                         if exc.status_code == 429:
                             delay = busy_retry_seconds(retry_after_seconds(exc.response.headers.get("Retry-After")))
                             if rate_limit is None or delay < rate_limit.retry_after:
                                 rate_limit = RoutedCapacityError(delay, ProviderFailureCode.RATE_LIMIT)
+                    except APIConnectionError as exc:
+                        if not self.queued:
+                            raise
+                        failure = exc
+                        groq_dispatched_error = True
                     except ModelCapacityError as exc:
                         denied.append(model)
                         budget_waits.append(exc.retry_after)
@@ -415,6 +426,9 @@ class LiveProvider:
             for provider, fallback in fallbacks:
                 timeout = WORKERS_AI_TIMEOUT_SECONDS if provider == "workers_ai" else MODEL_TIMEOUT_SECONDS
                 if fallback is None or monotonic() + timeout >= self.deadline:
+                    continue
+                if self.queued and (provider != "workers_ai" or not groq_dispatched_error
+                                    or self.claim_workers_fallback is None or not self.claim_workers_fallback()):
                     continue
                 event(logging.WARNING, step, "model_failover", provider=provider,
                       code=capacity.code if capacity else provider_failure_code(failure))

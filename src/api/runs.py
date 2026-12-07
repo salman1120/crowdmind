@@ -11,12 +11,13 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
+from .live_queue import expire_queued_runs
 from .founder_evidence import delete_founder_vectors
 from .learner_models import LearnerInput, LearnerResult
 from .model_providers import ProviderFailureCode
 from .model_usage import AIUsage
 from .offer_replay import OfferComparison, SavedOfferEvidence, compare_offers
-from .rate_limit import RUN_LIMIT, RunQuota, UpstashRateLimiter, summarize_quota
+from .rate_limit import LIVE_QUEUE_SECONDS, RUN_LIMIT, RunQuota, UpstashRateLimiter, summarize_quota
 from .report_shares import ShareKey, ShareUnavailable, SharedReport, public_report
 from .run_checkpoint import RecoveryCandidate, RunInputs, RunLeaseBusy
 from .run_events import EventBatch, EventDraft, RunEvent
@@ -63,6 +64,7 @@ class RunDetail(RunSummary):
     provider_failure_code: ProviderFailureCode | None = None
     provider_capacity_code: ProviderFailureCode | None = None
     retry_after_seconds: int | None = None
+    queue: dict[str, int] | None = None
 
 
 class AcceptedRun(BaseModel):
@@ -79,7 +81,7 @@ RUN_DETAIL = """
     SELECT r.id, r.idea_name, r.status, r.created_at, r.simulation_kind,
            r.description, r.target_customer, r.price_inr, r.category_input,
            r.current_step, r.progress, r.failure_code, r.failure_message, r.retry_after_seconds,
-           r.provider_failure_code, r.provider_capacity_code,
+           r.provider_failure_code, r.provider_capacity_code, r.queue_snapshot,
            r.prompt_hashes, r.ai_usage, r.rerun_of, p.payload, original_report.payload AS original_payload,
            EXISTS (SELECT 1 FROM private.offer_replays AS replay WHERE replay.run_id = r.id
              AND replay.captured_at > clock_timestamp() - interval '24 hours') AS can_test_offer
@@ -161,16 +163,16 @@ class RunStore:
                 ORDER BY admitted_at LIMIT %s
                 """, (user_id, now_ms, RUN_LIMIT)).fetchall()
             limiter.check(user_id, now_ms, [(row["run_id"], row["ms"]) for row in admissions])
-            if live:
-                limiter.reserve_live_run(run_id, now_ms)
             conn.execute("""
                 INSERT INTO private.runs
                     (id, user_id, idea_name, description, target_customer, price_inr,
-                     category_input, deadline_at, has_founder_vectors, rerun_of, simulation_kind, response_cache_key)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, clock_timestamp() + interval '85 seconds', %s, %s, %s, %s)
+                     category_input, deadline_at, queue_until, has_founder_vectors, rerun_of, simulation_kind, response_cache_key)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, statement_timestamp() + make_interval(secs => %s),
+                        CASE WHEN %s THEN statement_timestamp() + make_interval(secs => %s) END, %s, %s, %s, %s)
                 """, (run_id, user_id, idea.name, product.description if product else None,
                       product.target_customer if product else None, product.price_inr if product else None,
-                      product.category or None if product else None, has_founder_vectors, rerun_of,
+                      product.category or None if product else None, LIVE_QUEUE_SECONDS if live else 85,
+                      live, LIVE_QUEUE_SECONDS, has_founder_vectors, rerun_of,
                       "product" if product else "learners", response_fingerprint))
             conn.execute(
                 "INSERT INTO private.admissions (run_id, user_id) VALUES (%s, %s)",
@@ -179,6 +181,8 @@ class RunStore:
             conn.execute("""
                 INSERT INTO private.run_jobs (run_id, mode, input) VALUES (%s, %s, %s)
                 """, (run_id, "live" if live else "mock", Jsonb(inputs.model_dump(mode="json") if inputs else {})))
+            if live:
+                limiter.reserve_live_run(run_id, now_ms)
         return run_id
 
     def cached_run(self, user_id: UUID, key: str) -> RunDetail | None:
@@ -247,12 +251,51 @@ class RunStore:
         except psycopg.Error:
             raise RunStoreUnavailable() from None
 
+    def live_queue_window(self, user_id: UUID, run_id: UUID) -> tuple[float, float, str] | None:
+        with self.connection(user_id) as conn:
+            row = conn.execute("""
+                SELECT extract(epoch FROM created_at) AS created, status,
+                    extract(epoch FROM (CASE WHEN status = 'queued' THEN queue_until ELSE deadline_at END)
+                            - clock_timestamp()) AS remaining
+                FROM private.runs WHERE id = %s AND user_id = %s
+                    AND status IN ('queued', 'running')
+                """, (run_id, user_id)).fetchone()
+        if row is None:
+            return None
+        # An already-admitted legacy live row stays eligible during a rolling deploy.
+        remaining = float(row["remaining"]) if row["remaining"] is not None else LIVE_QUEUE_SECONDS
+        return float(row["created"]), remaining, row["status"]
+
+    def set_queue_position(self, user_id: UUID, run_id: UUID, position: dict[str, int]) -> None:
+        with self.connection(user_id) as conn:
+            snapshot = Jsonb(position)
+            conn.execute("""
+                UPDATE private.runs SET queue_snapshot = %s
+                WHERE id = %s AND user_id = %s AND status = 'queued'
+                    AND queue_snapshot IS DISTINCT FROM %s
+                """, (snapshot, run_id, user_id, snapshot))
+
+    def start_live(self, user_id: UUID, run_id: UUID, timeout: float) -> float | None:
+        with self.connection(user_id) as conn:
+            row = conn.execute("""
+                UPDATE private.runs SET status = 'running', queue_snapshot = NULL,
+                    started_at = coalesce(started_at, statement_timestamp()),
+                    deadline_at = CASE WHEN status = 'queued'
+                        THEN statement_timestamp() + make_interval(secs => %s) ELSE deadline_at END
+                WHERE id = %s AND user_id = %s AND (
+                    (status = 'queued' AND coalesce(queue_until, created_at + interval '8 minutes') > statement_timestamp())
+                    OR (status = 'running' AND deadline_at > statement_timestamp()))
+                RETURNING extract(epoch FROM deadline_at - clock_timestamp()) AS remaining
+                """, (timeout, run_id, user_id)).fetchone()
+        return float(row["remaining"]) if row else None
+
     def startup_recovery(self) -> list[RecoveryCandidate]:
         dsn = os.getenv("DATABASE_URL")
         if not dsn:
             return []
         try:
             with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=5) as conn:
+                expire_queued_runs(conn)
                 conn.execute("""
                     UPDATE private.runs SET status = 'failed', failure_code = 'RUN_INTERRUPTED',
                         failure_message = 'This run was interrupted and is too old to resume. Start a new run to try again.',
@@ -352,7 +395,7 @@ class RunStore:
         with self.connection(user_id) as conn:
             self.reconcile(conn, user_id)
             rows = conn.execute("""
-                SELECT run.status, event.seq, event.kind, event.payload FROM private.runs AS run
+                SELECT run.status, run.queue_snapshot, event.seq, event.kind, event.payload FROM private.runs AS run
                 LEFT JOIN LATERAL (
                     SELECT seq, kind, payload FROM private.run_events
                     WHERE run_id = run.id AND seq > %s ORDER BY seq LIMIT 64
@@ -362,7 +405,7 @@ class RunStore:
         if not rows:
             return None
         return EventBatch(rows[0]["status"], [RunEvent(row["seq"], row["kind"], row["payload"])
-                                             for row in rows if row["seq"] is not None])
+                                             for row in rows if row["seq"] is not None], rows[0]["queue_snapshot"])
 
     @timed_step("storage.finalize")
     def finish(
@@ -400,13 +443,16 @@ class RunStore:
         with self.connection(user_id) as conn:
             row = conn.execute("""
                 UPDATE private.runs SET status = 'failed',
-                    failure_code = CASE WHEN %(refund)s AND deadline_at <= statement_timestamp()
+                    failure_code = CASE WHEN %(refund)s AND (status <> 'queued' OR queue_until IS NULL)
+                        AND deadline_at <= statement_timestamp()
                         THEN 'RUN_TIMEOUT' ELSE %(code)s END,
-                    failure_message = CASE WHEN %(refund)s AND deadline_at <= statement_timestamp()
+                    failure_message = CASE WHEN %(refund)s AND (status <> 'queued' OR queue_until IS NULL)
+                        AND deadline_at <= statement_timestamp()
                         THEN 'The simulation took too long. Please try again.' ELSE %(message)s END,
-                    retry_after_seconds = CASE WHEN %(refund)s AND deadline_at <= statement_timestamp()
+                    retry_after_seconds = CASE WHEN %(refund)s AND (status <> 'queued' OR queue_until IS NULL)
+                        AND deadline_at <= statement_timestamp()
                         THEN NULL ELSE %(retry_after)s::integer END,
-                    finished_at = clock_timestamp(), prompt_hashes = %(prompt_hashes)s, ai_usage = %(ai_usage)s,
+                    finished_at = clock_timestamp(), queue_snapshot = NULL, prompt_hashes = %(prompt_hashes)s, ai_usage = %(ai_usage)s,
                     provider_failure_code = %(provider_failure_code)s, provider_capacity_code = %(provider_capacity_code)s
                 WHERE id = %(run_id)s AND user_id = %(user_id)s AND status IN ('queued', 'running')
                 RETURNING failure_code
@@ -422,6 +468,7 @@ class RunStore:
                              (run_id, user_id))
 
     def reconcile(self, conn: psycopg.Connection[dict[str, Any]], user_id: UUID) -> None:
+        expire_queued_runs(conn, user_id)
         conn.execute("""
             UPDATE private.runs SET status = 'failed', failure_code = 'RUN_INTERRUPTED',
                 failure_message = CASE WHEN created_at <= clock_timestamp() - interval '10 minutes'
@@ -522,7 +569,7 @@ def detail_from_row(row: dict[str, Any]) -> RunDetail:
                      current_step=row["current_step"], progress=row["progress"],
                      failure_code=row["failure_code"], failure_message=row["failure_message"],
                      provider_failure_code=row["provider_failure_code"], provider_capacity_code=row["provider_capacity_code"],
-                     retry_after_seconds=row["retry_after_seconds"],
+                     retry_after_seconds=row["retry_after_seconds"], queue=row["queue_snapshot"],
                      rerun_of=row["rerun_of"], can_test_offer=row["can_test_offer"],
                      offer_comparison=comparison, result=result)
 

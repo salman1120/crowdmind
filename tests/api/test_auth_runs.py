@@ -324,6 +324,7 @@ def test_live_provider_failure_quota(
         return {"choices": [{"message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
                 "usage": {"prompt_tokens": 91, "completion_tokens": 20, "total_tokens": 111}}
 
+    monkeypatch.setattr(main, "execute_admitted_run", main.complete_run)
     monkeypatch.setenv("AI_MODE", "live")
     monkeypatch.setenv("GROQ_API_KEY", "test")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)

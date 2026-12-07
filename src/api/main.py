@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 import os
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -24,8 +25,9 @@ from .cleanup import cleanup_enabled, cleanup_loop
 from .error_tracking import ErrorRoute, configure_error_tracking, matched_route, performance_span, report_failure
 from .gemini_startup import check_gemini_startup
 from .groq_budget import GroqBudget, ModelCapacityError, ModelRequestTooLarge
-from .groq_routing import FAST_MODEL, REASONING_MODEL, GroqRouting
+from .groq_routing import FAST_MODEL, REASONING_MODEL, GroqRouting, live_run_budget
 from .migrate import migrate
+from .live_queue import LiveQueue, POLL_SECONDS as QUEUE_POLL_SECONDS, RENEW_SECONDS as QUEUE_RENEW_SECONDS
 from .learner_graph import run_learner_simulation
 from .learner_models import LearnerInput, LearnerPanel, LearnerResult, LearnerRoundDraft
 from .model_providers import (
@@ -36,7 +38,7 @@ from .model_usage import AIUsage, RunModelUsage
 from .offer_replay import OfferEvidence, OfferPersona, OfferReplay, SavedOfferEvidence, revised_idea
 from .platform_status import PublicStatus, StatusCache
 from .rate_limit import (
-    ProviderBudgetExhausted, RateLimitUnavailable, RunQuota, UpstashRateLimiter, UserRateLimited, get_rate_limiter,
+    LIVE_QUEUE_SECONDS, ProviderBudgetExhausted, RateLimitUnavailable, RunQuota, UpstashRateLimiter, UserRateLimited, get_rate_limiter,
 )
 from .report_exports import report_csv, report_pdf
 from .report_shares import (
@@ -339,7 +341,7 @@ async def resume_candidate(app: FastAPI, store: RunStore, candidate: RecoveryCan
                     await persist_failure(store, candidate.owner_id, candidate.run_id, "RUN_INTERRUPTED",
                                           "The saved run input is unavailable. Start a new run.")
                     return
-                await complete_run(store, candidate.owner_id, candidate.run_id, idea, candidate.mode,
+                await execute_admitted_run(store, candidate.owner_id, candidate.run_id, idea, candidate.mode,
                                    candidate.inputs.founder_rows, candidate.inputs.offer_replay, recovering=True,
                                    gemini=app.state.gemini_provider)
                 return
@@ -353,13 +355,116 @@ async def resume_candidate(app: FastAPI, store: RunStore, candidate: RecoveryCan
         await capacity.release(lease)
 
 
+def live_groq_models() -> tuple[str, str]:
+    fast = os.getenv("GROQ_FAST_MODEL") or os.getenv("GROQ_MODEL") or FAST_MODEL
+    reasoning = os.getenv("GROQ_REASONING_MODEL") or REASONING_MODEL
+    if {fast, reasoning} - {FAST_MODEL, REASONING_MODEL}:
+        raise RateLimitUnavailable()
+    return fast, reasoning
+
+
+async def renew_model_lease(queue: LiveQueue, run_id: UUID, owner: str) -> None:
+    while True:
+        await asyncio.sleep(QUEUE_RENEW_SECONDS)
+        try:
+            if await run_in_threadpool(queue.command, run_id, owner, "renew") != 1:
+                return
+        except RateLimitUnavailable:
+            event(logging.WARNING, "simulation.model_lease", "renewal_unconfirmed")
+
+
+async def execute_admitted_run(
+    store: RunStore, user_id: UUID, run_id: UUID, idea: IdeaInput | LearnerInput, mode: str,
+    founder_rows: list[Comment] | None, offer_replay: OfferReplay | None,
+    *, recovering: bool = False, route: ErrorRoute | None = None, gemini: GeminiProvider | None = None,
+) -> None:
+    if mode != "live" or not store.durable_checkpoints():
+        await complete_run(store, user_id, run_id, idea, mode, founder_rows, offer_replay,
+                           recovering=recovering, route=route, gemini=gemini)
+        return
+
+    queue = LiveQueue()
+    owner = f"{run_id}:{uuid4().hex}"
+    heartbeat = None
+    cancelled = False
+    try:
+        window = await run_in_threadpool(store.live_queue_window, user_id, run_id)
+        if window is None:
+            return
+        created, remaining, state = window
+        cutoff = monotonic() + min(remaining, LIVE_QUEUE_SECONDS)
+        fast, reasoning = live_groq_models()
+        if fast == reasoning:
+            # A full run requires the two distinct free-tier model budgets.
+            raise RateLimitUnavailable()
+        allocations = live_run_budget("learners" if isinstance(idea, LearnerInput) else "product", fast, reasoning)
+        budget = GroqBudget()
+        previous_position = None
+        while monotonic() < cutoff:
+            try:
+                value = await run_in_threadpool(queue.command, run_id, owner, "look")
+                if value == 0:
+                    action = "restore_running" if state == "running" else "restore"
+                    value = await run_in_threadpool(queue.command, run_id, owner, action, int(created * 1_000_000))
+                if value > 1:
+                    position = queue.position(value)
+                    if state == "queued" and position != previous_position:
+                        await run_in_threadpool(store.set_queue_position, user_id, run_id, position.payload())
+                        previous_position = position
+                    if position.position == 1 and value % 10 == 0 and (
+                        state == "running" or await run_in_threadpool(budget.has_headroom, allocations)
+                    ) and monotonic() < cutoff:
+                        value = await run_in_threadpool(queue.command, run_id, owner, "claim")
+            except RateLimitUnavailable:
+                # Preserve the FIFO through temporary Redis outages. Never start unmetered.
+                value = 0
+            if value == 1:
+                heartbeat = asyncio.create_task(renew_model_lease(queue, run_id, owner))
+                seconds = await run_in_threadpool(store.start_live, user_id, run_id, SIMULATION_TIMEOUT_SECONDS)
+                if seconds is None or seconds <= 0:
+                    break
+                await complete_run(store, user_id, run_id, idea, mode, founder_rows, offer_replay,
+                                   recovering=recovering, route=route, execution_seconds=seconds,
+                                   claim_workers_fallback=lambda: queue.command(run_id, owner, "fallback") == 1,
+                                   confirm_turn=lambda: queue.command(run_id, owner, "renew") == 1)
+                return
+            await asyncio.sleep(min(QUEUE_POLL_SECONDS, max(0, cutoff - monotonic())))
+        if state == "queued":
+            await persist_failure(store, user_id, run_id, "MODEL_BUSY",
+                                  "The model queue is busy. Your run was refunded. Try again later.",
+                                  retry_after_seconds=60, provider_failure_code=ProviderFailureCode.BUDGET_EXHAUSTED,
+                                  route=route)
+        else:
+            await persist_failure(store, user_id, run_id, "RUN_TIMEOUT", "The simulation took too long. Please try again.",
+                                  route=route)
+    except asyncio.CancelledError:
+        cancelled = True
+        raise
+    except RateLimitUnavailable:
+        await persist_failure(store, user_id, run_id, "PROVIDER_UNAVAILABLE",
+                              "Live simulation requires two different Groq models.", route=route)
+    except RunStoreUnavailable as exc:
+        event(logging.ERROR, "simulation.queue", "failed", code="STORAGE_UNAVAILABLE")
+        report_failure("STORAGE_UNAVAILABLE", run_id, exc, route=route)
+    finally:
+        if heartbeat is not None:
+            heartbeat.cancel()
+            await asyncio.gather(heartbeat, return_exceptions=True)
+        try:
+            await run_in_threadpool(queue.command, run_id, owner, "park" if cancelled else "release")
+        except RateLimitUnavailable:
+            event(logging.WARNING, "simulation.model_lease", "release_unconfirmed")
+
+
 async def complete_run(
     store: RunStore, user_id: UUID, run_id: UUID, idea: IdeaInput | LearnerInput, mode: str,
     founder_rows: list[Comment] | None = None, offer_replay: OfferReplay | None = None,
     *, recovering: bool = False, route: ErrorRoute | None = None, gemini: GeminiProvider | None = None,
+    execution_seconds: float | None = None, claim_workers_fallback: Callable[[], bool] | None = None,
+    confirm_turn: Callable[[], bool] | None = None,
 ) -> None:
     started = monotonic()
-    deadline = started + SIMULATION_TIMEOUT_SECONDS
+    deadline = started + (SIMULATION_TIMEOUT_SECONDS if execution_seconds is None else execution_seconds)
     node_started = started
     previous_node: str | None = None
     used_prompt_hashes: dict[str, str] = {}
@@ -396,13 +501,11 @@ async def complete_run(
             execute_with_lease()
 
     def configure_provider(checkpointer: CheckpointSaver | None) -> GroqRouting:
-        fast = os.environ.get("GROQ_FAST_MODEL") or os.environ.get("GROQ_MODEL") or FAST_MODEL
-        reasoning = os.environ.get("GROQ_REASONING_MODEL") or REASONING_MODEL
-        if {fast, reasoning} - {FAST_MODEL, REASONING_MODEL}:
-            raise RateLimitUnavailable()
+        fast, reasoning = live_groq_models()
         provider = GroqRouting(
             live_model(fast), live_model(reasoning),
             gemini, deadline, GroqBudget(), workers_ai=WorkersAIProvider.from_env(),
+            queued=execution_seconds is not None, claim_workers_fallback=claim_workers_fallback, confirm_turn=confirm_turn,
         )
         if checkpointer is not None and checkpointer.previous_usage is not None:
             provider.provider.retry_available = checkpointer.previous_usage.transport_retries == 0
@@ -410,7 +513,7 @@ async def complete_run(
 
     def execute_with_lease() -> None:
         nonlocal deadline, prior_runtime
-        if recovering:
+        if recovering and execution_seconds is None:
             remaining = store.renew_for_recovery(user_id, run_id)
             if remaining is None or remaining <= 0:
                 raise RunNoLongerActive()
@@ -731,8 +834,8 @@ async def admit_simulation(
 
     async def run_with_capacity() -> None:
         try:
-            await complete_run(store, user_id, run_id, idea, mode, founder_rows, offer_replay,
-                               route=route, gemini=request.app.state.gemini_provider)
+            await execute_admitted_run(store, user_id, run_id, idea, mode, founder_rows, offer_replay,
+                                       route=route, gemini=request.app.state.gemini_provider)
         finally:
             await capacity.release(lease)
 
@@ -819,7 +922,11 @@ async def stream_run_events(
         cursor = after
         batch: EventBatch | None = initial
         heartbeat = monotonic() + 15
+        previous_queue = None
         while batch is not None and not await request.is_disconnected():
+            if batch.queue is not None and batch.queue != previous_queue:
+                yield f"event: queue\ndata: {json.dumps(batch.queue)}\n\n"
+                previous_queue = batch.queue
             for item in batch.events:
                 yield item.frame()
                 cursor = item.seq

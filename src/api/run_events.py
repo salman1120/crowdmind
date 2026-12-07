@@ -28,3 +28,4 @@ class RunEvent:
 class EventBatch:
     status: str
     events: list[RunEvent]
+    queue: dict[str, int] | None = None

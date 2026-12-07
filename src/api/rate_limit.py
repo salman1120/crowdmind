@@ -13,6 +13,9 @@ RUN_LIMIT = 3
 WINDOW_MS = 3_600_000
 LIVE_RUN_LIMIT = 20
 LIVE_WINDOW_MS = 24 * WINDOW_MS
+LIVE_QUEUE_SECONDS = 480
+LIVE_RUN_KEY = "crowdmind:live-run-budget:v1"
+LIVE_QUEUE_KEY = "{crowdmind:live-run-budget:v1}:waiting"
 DELETE_LIMIT = 10
 DELETE_WINDOW_SECONDS = 60
 
@@ -62,7 +65,19 @@ if redis.call('ZCARD', KEYS[1]) >= {LIVE_RUN_LIMIT} then
 end
 redis.call('ZADD', KEYS[1], now, ARGV[2])
 redis.call('PEXPIRE', KEYS[1], {LIVE_WINDOW_MS})
+local time = redis.call('TIME')
+local order = tonumber(time[1]) * 1000000 + tonumber(time[2])
+redis.call('ZADD', KEYS[2], 'NX', order, ARGV[2])
+redis.call('PEXPIRE', KEYS[2], {LIVE_QUEUE_SECONDS * 1000 + 120_000})
 return 0
+"""
+
+
+LIVE_HEADROOM = f"""
+local clock = redis.call('TIME')
+local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
+local recent = redis.call('ZCOUNT', KEYS[1], '(' .. (now - {LIVE_WINDOW_MS}), '+inf')
+return math.max(0, {LIVE_RUN_LIMIT} - recent)
 """
 
 
@@ -102,10 +117,15 @@ class UpstashRateLimiter:
     @timed_step("provider.upstash.live_budget")
     def reserve_live_run(self, run_id: UUID, now_ms: int) -> None:
         url, token = self.settings()
-        command: list[str | int] = ["EVAL", RESERVE_LIVE_RUN, 1, "crowdmind:live-run-budget:v1", now_ms, str(run_id)]
+        command: list[str | int] = ["EVAL", RESERVE_LIVE_RUN, 2, LIVE_RUN_KEY, LIVE_QUEUE_KEY, now_ms, str(run_id)]
         retry_after = self.eval_command(url, token, command, LIVE_WINDOW_MS // 1000)
         if retry_after:
             raise ProviderBudgetExhausted(retry_after)
+
+    @classmethod
+    def live_headroom(cls) -> int:
+        url, token = cls.settings()
+        return cls.eval_command(url, token, ["EVAL", LIVE_HEADROOM, 1, LIVE_RUN_KEY], LIVE_RUN_LIMIT)
 
     @timed_step("provider.upstash.run_deletion")
     def check_delete(self, user_id: UUID) -> None:

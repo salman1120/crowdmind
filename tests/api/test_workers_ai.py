@@ -21,7 +21,7 @@ def test_workers_ai_request_validation_and_usage(monkeypatch):
     def open_url(request: Request, *, timeout: float):
         assert request.full_url.endswith("/accounts/account/ai/v1/responses")
         assert request.get_header("Authorization") == "Bearer fake-token"
-        assert timeout == 25
+        assert timeout == 30
         body = json.loads(request.data)
         assert body["model"] == workers_ai.WORKERS_AI_MODEL
         assert body["input"] == [{"role": "system", "content": "Return JSON"}, {"role": "user", "content": "Shoes"}]
@@ -87,7 +87,7 @@ def test_ordered_workers_ai_before_gemini(workers_fails, gemini_available):
     other = Provider("other_groq", ModelCapacityError(60))
     workers = Provider("workers_ai", WorkersAIRequestError(429, 12) if workers_fails else None)
     gemini = Provider("gemini") if gemini_available else None
-    routing = LiveProvider(groq, gemini, monotonic() + 26, workers_ai=workers)
+    routing = LiveProvider(groq, gemini, monotonic() + 31, workers_ai=workers)
     call = routing.ordered(SearchPhrase, groq, other)
 
     if workers_fails and not gemini_available:

@@ -8,6 +8,7 @@ from time import monotonic
 
 import psycopg
 
+from .live_queue import expire_queued_runs
 from .research import ResearchUnavailable
 from .research_providers import ProviderHttpError, qdrant_settings, request_json
 from .telemetry import event
@@ -134,7 +135,8 @@ def cleanup_once() -> None:
             return
         now = row[1]
         cutoff = now - timedelta(hours=24)
-        metrics: dict[str, int] = {}
+        expired = expire_queued_runs(conn)
+        metrics: dict[str, int] = {"queue_admissions_refunded": expired}
         for name, statement, before in (
             ("cache_rows_deleted", CACHE_DELETE, cutoff),
             ("offer_replays_deleted", REPLAYS_DELETE, cutoff),
