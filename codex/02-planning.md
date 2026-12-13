@@ -143,9 +143,9 @@ Each milestone is one PR with its own checks. Dependencies below are merge gates
 - [x] Record the active UptimeRobot keep-alive. It prevents idle spin-down during normal use, so no wake-up screen was built. [Monitor evidence](07-deployment.md#release-evidence)
 - [ ] Record URLs, judging window and preflight, review and CI links, latency and quota evidence, and known limits. Capture decision usefulness and the next price or plan to test from available judging/founder feedback.
 
-The owner [deferred deletion, the public keyless demo, and scheduled cleanup](../docs/requirements.md#hackathon-scope-decision). Checkboxes reflect the evidence for individual criteria. A milestone stays open when any criterion remains unverified or deferred.
+The [revised scope](../docs/requirements.md#hackathon-scope-decision) includes manual deletion and an internal retention loop. The standalone public keyless demo remains deferred. [Issue #20](https://github.com/salman1120/crowdmind/issues/20) was closed at the owner's request on 13 Dec 2026. The unchecked criteria track the remaining release verification and judging sign-off.
 
-The milestone tracker records the delivered initial version. M1–M5 and M7–M17 are closed. M5 closes on the keyless local demo. M8 closes on single-instance admission with process-local slots. Acceptance boxes reflect verified evidence. M6 and M18–M20 track remaining work.
+The milestone tracker records the delivered initial version. M1–M5 and M7–M20 are closed. M5 closes on the keyless local demo. M8 closes on single-instance admission with process-local slots. M6 remains open. Unchecked acceptance criteria reflect outstanding verification and sign-off.
 
 ## GitHub issue mapping
 

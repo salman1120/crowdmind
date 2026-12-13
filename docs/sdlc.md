@@ -131,6 +131,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [x] Reproduce and fix Groq capacity masking after Gemini fallback fails. Verify retry time, hourly refund, and owner-only diagnostic codes locally. [Probe follow-up](../codex/07-deployment.md#hosted-capacity-probe)
 - [x] Verify both local provider keys and complete a local graph run with a forced Groq budget denial and live Gemini debate. [Credential check](../codex/07-deployment.md#hosted-capacity-probe)
 - [x] Verify one authenticated hosted live run after deployment. A five-person report with five citations and two debate rounds completed in 61.501 s and appeared in History. [Post-deploy result](../codex/07-deployment.md#hosted-capacity-probe)
+- [x] Check the public Vercel landing page and Render health for M20 on 13 Dec 2026. Both returned HTTP 200. Render status reported `138e253b006a` with zero of five slots active and 10 live admissions remaining. Both main CI jobs passed. The issue was closed at the owner's request. [Issue #20 closure review](https://github.com/salman1120/crowdmind/issues/20) · [Main CI](https://github.com/salman1120/crowdmind/actions/runs/49126336497)
 - [x] Verify the deployed failure classification and hourly refunds under five overlapping runs. Four returned `MODEL_BUSY` with saved Groq and Gemini codes, and one returned `MODEL_OUTPUT_INVALID`. [Probe results](../codex/07-deployment.md#hosted-capacity-probe)
 - [x] Verify bounded Groq reservation waits and safe provider-reason logs locally. Validate all nine Gemini schemas against the local key. The hosted HTTP 400 remains unreproduced. [Local follow-up](../codex/07-deployment.md#hosted-capacity-probe)
 - [x] Rebuild ten product requests with real redacted excerpts and verify short Gemini retry behavior locally. Report the combined quota estimate and leave hosted completion open. [Combined capacity](architecture.md#free-tier-concurrent-live-completion)
@@ -140,6 +141,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [x] Exercise privacy-safe diagnostics for background crashes, progress stream failures, and browser error payloads locally. Hosted alert delivery remains open.
 - [x] Validate deterministic persona excerpt assignment and rule-level logging locally. [Probe follow-up](../codex/07-deployment.md#hosted-capacity-probe)
 - [ ] Smoke-test the deployed mock flow and document the deployment URLs and known limits.
+- [ ] Complete judging sign-off. Confirm the judging window and uptime handoff, run the hosted fresh-user smoke including History deletion, and record the preflight and sign-off. The standalone hosted keyless demo remains deferred. [Release runbook](deployment.md#health-checks-and-smoke-tests)
 - [ ] Record post-release feedback and follow-up work.
 
 ## Stage 7 · Deployment
