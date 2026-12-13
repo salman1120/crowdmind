@@ -48,11 +48,15 @@ end
 if action == 'renew' then return 0 end
 local rank = redis.call('ZRANK', KEYS[1], run)
 if not rank then return 0 end
-if rank == 0 and not active and action == 'claim' then
+-- sync and claim_guarded are used with the Postgres advisory lock for this run.
+local can_reclaim = active and string.sub(active, 1, #run + 1) == run .. ':'
+    and (action == 'sync' or action == 'claim_guarded')
+local available = not active or can_reclaim
+if rank == 0 and available and (action == 'claim' or action == 'claim_guarded') then
     redis.call('SET', KEYS[2], owner, 'PX', lease_ms)
     return 1
 end
-return ((rank + 1) * 1000 + redis.call('ZCARD', KEYS[1])) * 10 + (active and 1 or 0)
+return ((rank + 1) * 1000 + redis.call('ZCARD', KEYS[1])) * 10 + (available and 0 or 1)
 """
 
 

@@ -1,8 +1,8 @@
 import json
 import logging
 import os
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID, uuid4
@@ -41,6 +41,7 @@ class RunInProgress(Exception):
 
 # This transaction lock serializes admissions and rebuilding the Redis waiting set.
 LOCK_LIVE_QUEUE = "SELECT pg_advisory_xact_lock(151, 1)"
+TRY_WORKER_LEASE = "SELECT pg_try_advisory_lock(hashtextextended(%s, 151))"
 
 REFUNDABLE_FAILURES = frozenset({"MODEL_BUSY", "PROVIDER_UNAVAILABLE"})
 
@@ -251,9 +252,23 @@ class RunStore:
             return
         try:
             with psycopg.connect(dsn, autocommit=True, connect_timeout=5) as conn:
-                result = conn.execute(
-                    "SELECT pg_try_advisory_lock(hashtextextended(%s, 151))", (str(run_id),)
-                ).fetchone()
+                result = conn.execute(TRY_WORKER_LEASE, (str(run_id),)).fetchone()
+                if not result or not result[0]:
+                    raise RunLeaseBusy()
+                yield
+        except psycopg.Error as exc:
+            raise RunStoreUnavailable() from exc
+
+    @asynccontextmanager
+    async def live_worker_lease(self, run_id: UUID) -> AsyncIterator[None]:
+        # Hold the same lock older workers take during graph execution.
+        dsn = os.getenv("DATABASE_URL")
+        if not dsn:
+            raise RunStoreUnavailable()
+        try:
+            async with await psycopg.AsyncConnection.connect(dsn, autocommit=True, connect_timeout=5) as conn:
+                cursor = await conn.execute(TRY_WORKER_LEASE, (str(run_id),))
+                result = await cursor.fetchone()
                 if not result or not result[0]:
                     raise RunLeaseBusy()
                 yield
@@ -318,12 +333,12 @@ class RunStore:
         with self.connection(user_id) as conn:
             row = conn.execute("""
                 UPDATE private.runs SET status = 'running', queue_snapshot = NULL,
-                    started_at = coalesce(started_at, statement_timestamp()),
+                    started_at = coalesce(started_at, clock_timestamp()),
                     deadline_at = CASE WHEN status = 'queued'
-                        THEN statement_timestamp() + make_interval(secs => %s) ELSE deadline_at END
+                        THEN clock_timestamp() + make_interval(secs => %s) ELSE deadline_at END
                 WHERE id = %s AND user_id = %s AND (
-                    (status = 'queued' AND coalesce(queue_until, created_at + interval '8 minutes') > statement_timestamp())
-                    OR (status = 'running' AND deadline_at > statement_timestamp()))
+                    (status = 'queued' AND coalesce(queue_until, created_at + interval '8 minutes') > clock_timestamp())
+                    OR (status = 'running' AND deadline_at > clock_timestamp()))
                 RETURNING extract(epoch FROM deadline_at - clock_timestamp()) AS remaining
                 """, (timeout, run_id, user_id)).fetchone()
         return float(row["remaining"]) if row else None

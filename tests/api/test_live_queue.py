@@ -341,3 +341,45 @@ def test_rebuild_restores_older_waiter_before_later_worker_can_claim(
     first_owner = f"{first}:first"
     assert queue.position(store.live_queue_turn(queue, first, first_owner)).position == 1
     assert queue.command(first, first_owner, "claim") == 1
+
+
+def test_recovery_reclaims_only_after_old_worker_unlocks_and_keeps_saved_deadline(
+    postgres_user, queue_config, monkeypatch,  # noqa: F811
+):
+    store = runs.RunStore()
+    idea = IdeaInput.model_validate(IDEA)
+    run_id = store.enqueue(postgres_user, idea, rate_limit.UpstashRateLimiter(), live=True)
+    queue = live_queue.LiveQueue()
+    old_owner = f"{run_id}:dead-worker"
+    dsn = os.environ["CROWDMIND_TEST_DATABASE_URL"]
+    attempts = []
+
+    async def complete(*_args, **kwargs):
+        assert kwargs["recovering"]
+        assert 0 < kwargs["execution_seconds"] <= 45
+        assert kwargs["confirm_turn"]()
+        assert queue.command(run_id, old_owner, "renew") == 0
+        assert kwargs["claim_workers_fallback"]() is False
+        attempts.append(run_id)
+
+    monkeypatch.setattr(main, "complete_run", complete)
+
+    def recover():
+        asyncio.run(main.execute_admitted_run(store, postgres_user, run_id, idea, "live", None, None, recovering=True))
+
+    with store.worker_lease(run_id):
+        assert queue.command(run_id, old_owner, "claim") == 1
+        assert store.start_live(postgres_user, run_id, 45) is not None
+        assert queue.command(run_id, old_owner, "fallback") == 1
+        assert queue_config(["PTTL", live_queue.LEASE_KEY]) > 45_000
+        with psycopg.connect(dsn) as conn:
+            original_deadline = conn.execute("SELECT deadline_at FROM private.runs WHERE id = %s", (run_id,)).fetchone()
+        with pytest.raises(runs.RunLeaseBusy):
+            recover()
+        assert not attempts and queue.command(run_id, old_owner, "renew") == 1
+
+    recover()
+
+    assert attempts == [run_id]
+    with psycopg.connect(dsn) as conn:
+        assert conn.execute("SELECT deadline_at FROM private.runs WHERE id = %s", (run_id,)).fetchone() == original_deadline
