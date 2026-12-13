@@ -67,4 +67,4 @@ I1 requires no provider keys. [a78454f](https://github.com/salman1120/crowdmind/
 
 | Iteration | Delivered | Evidence |
 | --- | --- | --- |
-| Code review round 2 | Repaired live FIFO reconciliation, queue expiry and refunds, model lease recovery, provider accounting and diagnostics, and hosted probe polling and response validation | GPT-6.2 Sol, Medium. Reviewed `103b450..63f2636`. All ten findings have regression coverage. [Findings and verification](06-code-review.md#round-2) · [PR #44](https://github.com/salman1120/crowdmind/pull/44) |
+| Code review round 2 | Repaired live FIFO reconciliation, queue expiry and refunds, model lease recovery, provider accounting and diagnostics, and hosted probe polling and response validation | GPT-6.2 Sol, Medium. Reviewed `103b450..63f2636`. All ten findings have regression coverage. [Findings and verification](06-code-review.md#round-2) · [PR #44](https://github.com/salman1120/crowdmind/pull/44) · [CLI findings](screenshots/code-review-2-cli-findings.png) |

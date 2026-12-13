@@ -23,7 +23,7 @@ The browser scripts and behavior changes are in [6530216](https://github.com/sal
 
 ## Round 2
 
-I ran `/review` in Codex (GPT-6.2 Sol, Medium) on the merged changes in [`103b450..63f2636`](https://github.com/salman1120/crowdmind/compare/103b450...63f2636). The follow-up used GPT-6.2 Sol, Medium. All ten findings were confirmed and have regression coverage in [PR #44](https://github.com/salman1120/crowdmind/pull/44).
+I ran `/review` in Codex (GPT-6.2 Sol, Medium) on the merged changes in [`103b450..63f2636`](https://github.com/salman1120/crowdmind/compare/103b450...63f2636). The follow-up used GPT-6.2 Sol, Medium. All ten findings were confirmed and have regression coverage in [PR #44](https://github.com/salman1120/crowdmind/pull/44). Evidence: [review start](screenshots/code-review-2-cli-start.png) · [findings](screenshots/code-review-2-cli-findings.png) · [fixes merged](screenshots/code-review-2-cli-fixed.png).
 
 | Finding | Severity | Fixed or rejected | Reason |
 | --- | --- | --- | --- |
