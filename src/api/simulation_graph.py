@@ -6,6 +6,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from itertools import product
 from operator import add
 from time import monotonic
 from typing import Annotated, Literal, NotRequired, TypedDict
@@ -78,6 +79,15 @@ logger = logging.getLogger(__name__)
 
 class InvalidPanelOutput(Exception):
     """The model did not produce a valid panel after retrying."""
+
+
+class PersonaEvidenceViolation(InvalidPanelOutput):
+    def __init__(self, rule: Literal[
+        "EVIDENCE_REF_OUTSIDE_LENS", "EVIDENCE_PARENT_DIVERSITY", "EVIDENCE_REF_NOT_ASSIGNED",
+        "EVIDENCE_REF_NOT_DISTINCT", "EVIDENCE_REF_UNKNOWN",
+    ]) -> None:
+        super().__init__(rule)
+        self.rule = rule
 
 
 class InvalidCitationOutput(InvalidPanelOutput):
@@ -174,8 +184,10 @@ def bind_citation(customer: CustomerDraft, source: Comment) -> Customer:
 def validate_reason_evidence(panel: PersonaPanel, evidence: list[Comment]) -> PersonaPanel:
     available = {comment.ref for comment in evidence}
     refs = {customer.evidence_ref for customer in panel.customers}
-    if len(refs) != len(panel.customers) or not refs.issubset(available):
-        raise InvalidPanelOutput()
+    if not refs.issubset(available):
+        raise PersonaEvidenceViolation("EVIDENCE_REF_UNKNOWN")
+    if len(refs) != len(panel.customers):
+        raise PersonaEvidenceViolation("EVIDENCE_REF_NOT_DISTINCT")
     return panel
 
 
@@ -185,15 +197,29 @@ PERSONA_LENSES = (
 )
 
 
+def assign_persona_evidence(pools: list[list[Comment]]) -> tuple[Comment, ...]:
+    # Each lens has at most five ranked excerpts. Favor distinct parent reviews,
+    # then keep as much of the retrieval ranking as possible.
+    choices = (tuple(enumerate(pool)) for pool in pools)
+
+    def priority(assignment: tuple[tuple[int, Comment], ...]) -> tuple[int, int]:
+        return -len({source_ref(comment) for _, comment in assignment}), sum(rank for rank, _ in assignment)
+
+    best = min(product(*choices), key=priority, default=())
+    if len({source_ref(comment) for _, comment in best}) < MIN_RELEVANT_SOURCES:
+        raise InsufficientEvidence()
+    return tuple(comment for _, comment in best)
+
+
 def validate_persona_evidence(panel: PersonaPanel, pools: list[list[Comment]]) -> PersonaPanel:
     parents = set()
     for customer, pool in zip(panel.customers, pools, strict=True):
         source = next((comment for comment in pool if comment.ref == customer.evidence_ref), None)
         if source is None:
-            raise InvalidPanelOutput()
+            raise PersonaEvidenceViolation("EVIDENCE_REF_OUTSIDE_LENS")
         parents.add(source_ref(source))
     if len(parents) < MIN_RELEVANT_SOURCES:
-        raise InvalidPanelOutput()
+        raise PersonaEvidenceViolation("EVIDENCE_PARENT_DIVERSITY")
     return panel
 
 
@@ -267,7 +293,7 @@ def run_simulation(
                 try:
                     return operation(messages)
                 except (OutputParserException, ValidationError, InvalidPanelOutput) as exc:
-                    reason = type(exc).__name__
+                    reason = exc.rule if isinstance(exc, PersonaEvidenceViolation) else type(exc).__name__
                 except BadRequestError as exc:
                     body = exc.body
                     details = body.get("error", body) if isinstance(body, dict) else None
@@ -413,17 +439,16 @@ def run_simulation(
         idea_data["category"] = state["category"]
         pools = state.get("persona_evidence", [])
         evidence = state["evidence"]
-        payload: dict[str, object] = {
-            "idea": idea_data,
-            "evidence": [{"source_ref": source.ref, "text": source.text} for source in evidence],
-        }
-        if pools:
-            payload["evidence"] = {
-                source.ref: [source_ref(source), source.text, *([source.rating] if source.rating is not None else [])]
-                for source in evidence
-            }
-            payload["lenses"] = [[lens, [source.ref for source in pool]]
-                                 for lens, pool in zip(PERSONA_LENSES, pools, strict=True)]
+        payload: dict[str, object] = {"idea": idea_data}
+        assigned = assign_persona_evidence(pools) if pools else ()
+        if assigned:
+            payload["lenses"] = [
+                {"lens": lens, "evidence_ref": source.ref, "excerpt": source.text,
+                 **({"stars": source.rating} if source.rating is not None else {})}
+                for lens, source in zip(PERSONA_LENSES, assigned, strict=True)
+            ]
+        else:
+            payload["evidence"] = [{"source_ref": source.ref, "text": source.text} for source in evidence]
 
         if grounded:
             payload["profiles"] = [
@@ -442,11 +467,15 @@ def run_simulation(
                     draft.model_copy(update={"name": persona.name})
                     for draft, persona in zip(panel.customers, offer_replay.personas, strict=True)
                 ])
-            if pools:
-                return validate_persona_evidence(panel, pools)
+            if assigned:
+                validate_persona_evidence(panel, pools)
+                if any(customer.evidence_ref != source.ref
+                       for customer, source in zip(panel.customers, assigned, strict=True)):
+                    raise PersonaEvidenceViolation("EVIDENCE_REF_NOT_ASSIGNED")
+                return panel
             return validate_reason_evidence(panel, evidence) if grounded else panel
 
-        system: tuple[str, ...] = ("PERSONAS_BY_LENS_V1" if pools else "PERSONAS_V1",)
+        system: tuple[str, ...] = ("PERSONAS_BY_LENS_V2" if pools else "PERSONAS_V1",)
         if calibrate and grounded:
             system += ("AFFORDABILITY_V1",)
         if offer_replay is not None:
@@ -455,7 +484,7 @@ def run_simulation(
             "personas_sample" if calibrate else "personas",
             generate,
             system, prompt_json(payload),
-            "RETRY_BY_LENS_V1" if pools else "RETRY_V1",
+            "RETRY_BY_LENS_V2" if pools else "RETRY_V1",
             InvalidPanelOutput,
         )
         if not calibrate:

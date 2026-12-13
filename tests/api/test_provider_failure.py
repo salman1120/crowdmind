@@ -21,6 +21,7 @@ from src.api.rate_limit import get_rate_limiter
 from src.api.research import MockResearch
 from src.api.runs import get_store
 from src.api.simulation import PersonaAnswer, PersonaAnswers, mock_panel
+from tests.api.persona_fixture import panel_for_assigned_evidence
 from tests.api.local_mock import LocalRateLimiter, MemoryRunStore
 from tests.api.test_auth_runs import IDEA
 from tests.api.test_simulate import wait_for_run
@@ -132,7 +133,10 @@ def test_gemini_400_at_debate_preserves_verified_groq_capacity(
             raise APIStatusError(private_detail, response=httpx.Response(
                 groq_status, headers={"Retry-After": "24"}, request=httpx.Request("POST", "https://example.test"),
             ), body=None)
-        return {"choices": [{"message": {"role": "assistant", "content": next(outputs)}, "finish_reason": "stop"}]}
+        content = next(outputs)
+        if content == panel.model_dump_json():
+            content = panel_for_assigned_evidence(panel, _kwargs["messages"])
+        return {"choices": [{"message": {"role": "assistant", "content": content}, "finish_reason": "stop"}]}
 
     def bad_request(*_args: object, **_kwargs: object) -> None:
         nonlocal gemini_calls

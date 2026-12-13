@@ -12,7 +12,7 @@ from src.api.hybrid_search import BM25, choose_sources, chunk_review, fuse_ranki
 from src.api.research import MAX_COMMENT_BYTES, Comment, InsufficientEvidence, MockResearch, ResearchUnavailable
 from src.api.research_providers import LiveResearch, rerank_texts
 from src.api.simulation import IdeaInput, PersonaPanel, mock_panel
-from src.api.simulation_graph import run_simulation
+from src.api.simulation_graph import InvalidPanelOutput, run_simulation
 
 VIDEO = "https://www.youtube.com/watch?v=Fixture0001"
 IDEA = IdeaInput(name="Lunchbox Club", description="Lunch subscription delivered on weekdays",
@@ -71,32 +71,70 @@ def test_reranker_rejects_malformed_result(monkeypatch: pytest.MonkeyPatch) -> N
         rerank_texts("https://example.test", "fake-key", "price", ["first", "second"])
 
 
-def test_graph_assigns_lenses_and_rejects_a_citation_from_another_pool() -> None:
-    class LensResearch(MockResearch):
-        def retrieve(self, queries: list[str], *, limit: int = 3) -> list[list[Comment]]:
-            assert len(queries) == limit == 5
-            assert queries[0].endswith("price and affordability")
-            common = [replace(self.comments[0], rating=4), *self.comments[1:3]]
-            return [common, [*common[:2], self.comments[3]], common, common, common]
+PRIVATE_EXCERPT = "private excerpt for the regression test"
+OTHER_REF = "untrusted-reference-never-log"
 
-    panel = mock_panel(Decimal("999"))
-    for customer, ref in zip(panel.customers, ("c1", "c2", "c3", "c1", "c2"), strict=True):
-        customer.evidence_ref = ref
-    wrong = panel.model_copy(deep=True)
-    wrong.customers[0].evidence_ref = "c4"
-    responses = iter([wrong, panel])
+
+class OverlappingLensResearch(MockResearch):
+    def retrieve(self, queries: list[str], *, limit: int = 3) -> list[list[Comment]]:
+        assert len(queries) == limit == 5
+        assert queries[0].endswith("price and affordability")
+        shared = [
+            replace(self.comments[0], ref=f"excerpt-{i}", parent_ref=f"private-parent-{i}",
+                    text=PRIVATE_EXCERPT if i == 1 else self.comments[i - 1].text, rating=4)
+            for i in range(1, 4)
+        ]
+        return [shared] * 5
+
+
+def test_persona_sample_gets_diverse_assigned_excerpts() -> None:
+    attempts = 0
 
     def generate(messages: list[BaseMessage]) -> PersonaPanel:
+        nonlocal attempts
+        attempts += 1
         content = messages[1].content
         assert isinstance(content, str)
         prompt = json.loads(content)
-        assert prompt["evidence"]["c1"][-1] == 4 and isinstance(prompt["evidence"]["c1"][1], str)
-        assert "c4" in prompt["evidence"] and "c4" not in prompt["lenses"][0][1]
-        return next(responses)
+        lenses = prompt["lenses"]
+        assert len(lenses) == 5 and all(lens["stars"] == 4 for lens in lenses)
+        assert "private-parent-" not in content
+        refs = [lens["evidence_ref"] for lens in lenses]
+        assert len(set(refs)) == 3
+        panel = mock_panel(Decimal("999"))
+        for customer, ref in zip(panel.customers, refs, strict=True):
+            customer.evidence_ref = ref
+        if attempts == 1:
+            panel.customers[0].evidence_ref = "private-parent-1"
+        return panel
 
-    result = run_simulation(IDEA, RunnableLambda(generate), research=LensResearch(),
-                            grounded=True, use_persona_pools=True)
-    assert [customer.evidence_ref for customer in result.customers] == ["c1", "c2", "c3", "c1", "c2"]
+    result = run_simulation(IDEA, RunnableLambda(generate), research=OverlappingLensResearch(),
+                            grounded=True, use_persona_pools=True, calibrate=True)
+    assert attempts == 2
+    assert len({customer.evidence_ref for customer in result.customers}) == 3
+    assert all(customer.citation is not None for customer in result.customers)
+
+
+@pytest.mark.parametrize(("invalid_refs", "rule"), [
+    ([OTHER_REF, "excerpt-2", "excerpt-3", "excerpt-1", "excerpt-2"], "EVIDENCE_REF_OUTSIDE_LENS"),
+    (["private-parent-1"] * 5, "EVIDENCE_REF_OUTSIDE_LENS"),
+    (["excerpt-1"] * 5, "EVIDENCE_PARENT_DIVERSITY"),
+    (["excerpt-3", "excerpt-2", "excerpt-1", "excerpt-2", "excerpt-1"], "EVIDENCE_REF_NOT_ASSIGNED"),
+])
+def test_persona_sample_logs_exact_rule_on_retry_and_failure(
+    invalid_refs: list[str], rule: str, caplog: pytest.LogCaptureFixture,
+) -> None:
+    panel = mock_panel(Decimal("999"))
+    for customer, ref in zip(panel.customers, invalid_refs, strict=True):
+        customer.evidence_ref = ref
+    with pytest.raises(InvalidPanelOutput):
+        run_simulation(IDEA, RunnableLambda(lambda _: panel), research=OverlappingLensResearch(),
+                       grounded=True, use_persona_pools=True, calibrate=True)
+
+    logs = [record.message for record in caplog.records if "step=personas_sample" in record.message]
+    assert any("status=model_output_retry" in line and f"reason={rule}" in line for line in logs)
+    assert any("status=model_output_failed" in line and f"reason={rule}" in line for line in logs)
+    assert all(secret not in caplog.text for secret in (PRIVATE_EXCERPT, OTHER_REF, "private-parent-", "excerpt-1"))
 
 
 def test_graph_abstains_before_inference_when_a_lens_is_still_thin() -> None:
