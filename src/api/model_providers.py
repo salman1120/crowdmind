@@ -378,6 +378,17 @@ class LiveProvider:
             failure: Exception | None = None
             rate_limit: RoutedCapacityError | None = None
             groq_dispatched_error = False
+            def record_http_failure(exc: APIStatusError) -> None:
+                nonlocal failure, rate_limit, groq_dispatched_error
+                if exc.status_code != 429 and not 500 <= exc.status_code < 600:
+                    raise exc
+                failure = exc
+                groq_dispatched_error = True
+                if exc.status_code == 429:
+                    delay = busy_retry_seconds(retry_after_seconds(exc.response.headers.get("Retry-After")))
+                    if rate_limit is None or delay < rate_limit.retry_after:
+                        rate_limit = RoutedCapacityError(delay, ProviderFailureCode.RATE_LIMIT)
+
             candidates = groq_models
             while True:
                 denied = []
@@ -389,18 +400,11 @@ class LiveProvider:
                         try:
                             return model.invoke(messages, config)
                         except APIStatusError as exc:
-                            if not self.wait_for_retry(exc):
-                                raise
-                            return retry_request(model, messages, config)
+                            record_http_failure(exc)
+                            if self.wait_for_retry(exc):
+                                return retry_request(model, messages, config)
                     except APIStatusError as exc:
-                        if exc.status_code != 429 and not 500 <= exc.status_code < 600:
-                            raise
-                        failure = exc
-                        groq_dispatched_error = True
-                        if exc.status_code == 429:
-                            delay = busy_retry_seconds(retry_after_seconds(exc.response.headers.get("Retry-After")))
-                            if rate_limit is None or delay < rate_limit.retry_after:
-                                rate_limit = RoutedCapacityError(delay, ProviderFailureCode.RATE_LIMIT)
+                        record_http_failure(exc)
                     except APIConnectionError as exc:
                         if not self.queued:
                             raise

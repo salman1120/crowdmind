@@ -168,3 +168,35 @@ def test_ordered_fallback_retries_gemini_once_within_deadline(status, delay, rem
     assert failure.value.status == status
     assert sleeps == waits
     assert len(attempts) == (3 if waits else 1)
+
+
+@pytest.mark.parametrize(("status", "has_workers"), [(429, True), (503, True), (429, False)])
+def test_dispatched_groq_error_survives_denied_retry(status, has_workers, monkeypatch):
+    from src.api.groq_budget import ModelCapacityError
+    from src.api.model_providers import ProviderFailureCode, RoutedCapacityError
+
+    response = httpx.Response(status, headers={"Retry-After": "7"},
+                              request=httpx.Request("POST", "https://test.example"))
+    primary = Mock(spec=StructuredProvider)
+    attempt = Mock(side_effect=[APIStatusError("Synthetic failure", response=response, body=None),
+                                ModelCapacityError(60)])
+    primary.structured.return_value = RunnableLambda(lambda messages: attempt(messages))
+    other = Mock(spec=StructuredProvider)
+    denial = Mock(side_effect=ModelCapacityError(60))
+    other.structured.return_value = RunnableLambda(lambda messages: denial(messages))
+    output = SearchPhrase(phrase="workers fallback", city=None)
+    claim = Mock(return_value=has_workers)
+    sleeps = []
+    monkeypatch.setattr(model_providers, "sleep", sleeps.append)
+    router = LiveProvider(primary, None, monotonic() + 85, queued=True,
+                          workers_ai=FakeProvider(output) if has_workers else None, claim_workers_fallback=claim)
+    request = router.ordered(SearchPhrase, primary, other)
+    if has_workers:
+        assert request.invoke([]) == output
+        claim.assert_called_once_with()
+    else:
+        with pytest.raises(RoutedCapacityError) as failure:
+            request.invoke([])
+        assert failure.value.code == ProviderFailureCode.RATE_LIMIT
+        assert failure.value.retry_after == 7
+    assert sleeps == [7] and attempt.call_count == 2 and denial.call_count == 1
