@@ -63,17 +63,25 @@ class QueuePosition:
 
 # The same transaction that marks a queue expiry refunds its owner allowance.
 # It deliberately leaves the shared rolling admission alone.
-def expire_queued_runs(conn: psycopg.Connection[Any], user_id: UUID | None = None) -> int:
+def expire_queued_runs(
+    conn: psycopg.Connection[Any], user_id: UUID | None = None, *, run_id: UUID | None = None,
+) -> int:
     with conn.transaction(), conn.cursor(row_factory=tuple_row) as cursor:
         rows = cursor.execute("""
             UPDATE private.runs
             SET status = 'failed', failure_code = 'MODEL_BUSY',
                 failure_message = 'The model queue is busy. Your run was refunded. Try again later.',
-                retry_after_seconds = 60, finished_at = clock_timestamp(), queue_snapshot = NULL
-            WHERE status = 'queued' AND queue_until <= clock_timestamp()
+                retry_after_seconds = 60, finished_at = clock_timestamp(), queue_snapshot = NULL,
+                provider_failure_code = 'MODEL_BUDGET_EXHAUSTED'
+            WHERE status = 'queued'
+                AND (queue_until <= clock_timestamp() OR (
+                    queue_until IS NULL AND created_at + make_interval(secs => %s) <= clock_timestamp()
+                    AND EXISTS (SELECT 1 FROM private.run_jobs AS job WHERE job.run_id = private.runs.id AND job.mode = 'live')
+                ))
                 AND (%s::uuid IS NULL OR user_id = %s)
+                AND (%s::uuid IS NULL OR id = %s)
             RETURNING id
-            """, (user_id, user_id)).fetchall()
+            """, (LIVE_QUEUE_SECONDS, user_id, user_id, run_id, run_id)).fetchall()
         if rows:
             cursor.execute("DELETE FROM private.admissions WHERE run_id = ANY(%s)", ([row[0] for row in rows],))
     return len(rows)

@@ -1,3 +1,4 @@
+import asyncio
 import os
 from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
@@ -11,7 +12,7 @@ import psycopg
 import pytest
 from langchain_groq import ChatGroq
 
-from src.api import groq_routing, live_queue, main, rate_limit
+from src.api import groq_routing, live_queue, main, rate_limit, runs
 from src.api.groq_budget import GroqBudget
 from src.api.research import MockResearch
 from src.api.simulation import BiasFlags, IdeaInput, PersonaAnswer, PersonaAnswers, mock_panel
@@ -159,7 +160,7 @@ def test_queue_expiry_refunds_hourly_but_preserves_daily(
 ):
     client, keys = auth_client
     identity = keys.bearer_headers(postgres_user)
-    monkeypatch.setattr(main, "LIVE_QUEUE_SECONDS", .12)
+    monkeypatch.setattr(runs, "LIVE_QUEUE_SECONDS", .15)
     monkeypatch.setattr(GroqBudget, "has_headroom", lambda *_: False)
     response = client.post("/simulate", headers=identity, json=IDEA)
     assert response.status_code == 202
@@ -231,3 +232,22 @@ def test_startup_and_cleanup_respect_durable_queue_deadline(
     assert run["failure_code"] == "MODEL_BUSY"
     assert client.get("/runs/quota", headers=headers).json()["remaining"] == 3
     assert queue_config(["ZCARD", rate_limit.LIVE_RUN_KEY]) == 1
+
+
+def test_stale_queue_deadline_does_not_fail_or_refund_running_run(
+    postgres_user, queue_config, monkeypatch,  # noqa: F811
+):
+    store = runs.RunStore()
+    idea = IdeaInput.model_validate(IDEA)
+    run_id = store.enqueue(postgres_user, idea, rate_limit.UpstashRateLimiter(), live=True)
+    assert store.start_live(postgres_user, run_id, 85) is not None
+    with psycopg.connect(os.environ["CROWDMIND_TEST_DATABASE_URL"]) as conn:
+        conn.execute("UPDATE private.runs SET queue_until = clock_timestamp() - interval '1 second' WHERE id = %s",
+                     (run_id,))
+    monkeypatch.setattr(store, "live_queue_window", lambda *_: (0.0, -1.0, "queued"))
+
+    asyncio.run(main.execute_admitted_run(store, postgres_user, run_id, idea, "live", None, None, recovering=True))
+
+    run = store.get(postgres_user, run_id)
+    assert run is not None and run.status == "running" and run.failure_code is None
+    assert store.quota(postgres_user).remaining == 2

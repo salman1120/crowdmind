@@ -268,6 +268,10 @@ class RunStore:
         remaining = float(row["remaining"]) if row["remaining"] is not None else LIVE_QUEUE_SECONDS
         return float(row["created"]), remaining, row["status"]
 
+    def expire_live_queue(self, user_id: UUID, run_id: UUID) -> bool:
+        with self.connection(user_id) as conn:
+            return bool(expire_queued_runs(conn, user_id, run_id=run_id))
+
     def set_queue_position(self, user_id: UUID, run_id: UUID, position: dict[str, int]) -> None:
         with self.connection(user_id) as conn:
             snapshot = Jsonb(position)

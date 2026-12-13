@@ -454,11 +454,8 @@ async def execute_admitted_run(
                 return
             await asyncio.sleep(min(QUEUE_POLL_SECONDS, max(0, cutoff - monotonic())))
         if state == "queued":
-            event(logging.WARNING, "simulation.queue", "expired", code="MODEL_BUSY", reason="queue_deadline")
-            await persist_failure(store, user_id, run_id, "MODEL_BUSY",
-                                  "The model queue is busy. Your run was refunded. Try again later.",
-                                  retry_after_seconds=60, provider_failure_code=ProviderFailureCode.BUDGET_EXHAUSTED,
-                                  route=route)
+            if await run_in_threadpool(store.expire_live_queue, user_id, run_id):
+                event(logging.WARNING, "simulation.queue", "expired", code="MODEL_BUSY", reason="queue_deadline")
         else:
             event(logging.ERROR, "simulation.queue", "expired", code="RUN_TIMEOUT", reason="execution_deadline")
             report_failure("RUN_TIMEOUT", run_id, route=route)
