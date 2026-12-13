@@ -129,12 +129,14 @@ def terminal_report(
             count = usage.get(field)
             if type(count) is int and count >= 0:
                 totals.append(f"{field}={count}")
-        for provider in ("groq", "workers_ai"):
-            calls = sum(step["model_calls"] for step in usage.get("steps", [])
-                        if isinstance(step, dict) and step.get("provider") == provider
-                        and type(step.get("model_calls")) is int)
-            if calls:
-                totals.append(f"{provider}_calls={calls}")
+        steps = usage.get("steps")
+        if isinstance(steps, list):
+            for provider in ("groq", "workers_ai"):
+                calls = sum(step["model_calls"] for step in steps
+                            if isinstance(step, dict) and step.get("provider") == provider
+                            and type(step.get("model_calls")) is int and step["model_calls"] >= 0)
+                if calls:
+                    totals.append(f"{provider}_calls={calls}")
     if response.get("status") == "succeeded" and isinstance(response.get("result"), dict):
         return elapsed, "completed", ", ".join(totals)
     if response.get("status") == "failed":
