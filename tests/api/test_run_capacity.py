@@ -44,13 +44,13 @@ def test_outage_falls_back_to_a_bounded_local_pool() -> None:
 
 
 @pytest.fixture
-def redis_wire(monkeypatch: pytest.MonkeyPatch) -> Callable[[list[str | int]], int]:
+def redis_wire(monkeypatch: pytest.MonkeyPatch) -> Callable[[list[str | int]], int | str | None]:
     port = os.getenv("CROWDMIND_TEST_REDIS_PORT")
     if not port:
         pytest.skip("requires a disposable loopback Redis service")
     monkeypatch.setattr(run_capacity, "REDIS_KEY", f"crowdmind:test-capacity:{uuid4().hex}")
 
-    def command(args: list[str | int]) -> int:
+    def command(args: list[str | int]) -> int | str | None:
         fields = [str(item).encode() for item in args]
         request = f"*{len(fields)}\r\n".encode() + b"".join(
             f"${len(field)}\r\n".encode() + field + b"\r\n" for field in fields
@@ -59,6 +59,9 @@ def redis_wire(monkeypatch: pytest.MonkeyPatch) -> Callable[[list[str | int]], i
             connection.sendall(request)
             with connection.makefile("rb") as response:
                 reply = response.readline()
+                if reply.startswith(b"$"):
+                    length = int(reply[1:].strip())
+                    return response.read(length).decode() if length >= 0 else None
         assert reply.startswith(b":"), reply.decode()
         return int(reply[1:].strip())
 

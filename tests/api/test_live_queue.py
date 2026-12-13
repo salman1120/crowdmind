@@ -222,7 +222,7 @@ def test_startup_and_cleanup_respect_durable_queue_deadline(
         ).fetchone()[0], 100))
     assert any(item.run_id == run_id for item in store.startup_recovery())
     window = store.live_queue_window(postgres_user, run_id)
-    assert window is not None and window[1] > 85 and window[2] == "queued"
+    assert window is not None and window[0] > 85 and window[1] == "queued"
     with psycopg.connect(dsn) as conn:
         conn.execute("UPDATE private.runs SET queue_until = clock_timestamp() - interval '1 second' WHERE id = %s",
                      (run_id,))
@@ -244,7 +244,7 @@ def test_stale_queue_deadline_does_not_fail_or_refund_running_run(
     with psycopg.connect(os.environ["CROWDMIND_TEST_DATABASE_URL"]) as conn:
         conn.execute("UPDATE private.runs SET queue_until = clock_timestamp() - interval '1 second' WHERE id = %s",
                      (run_id,))
-    monkeypatch.setattr(store, "live_queue_window", lambda *_: (0.0, -1.0, "queued"))
+    monkeypatch.setattr(store, "live_queue_window", lambda *_: (-1.0, "queued"))
 
     asyncio.run(main.execute_admitted_run(store, postgres_user, run_id, idea, "live", None, None, recovering=True))
 
@@ -277,3 +277,67 @@ def test_hourly_check_refunds_expired_queue_without_reading_runs(
         assert conn.execute("SELECT count(*) FROM private.admissions WHERE run_id = ANY(%s)",
                             (expired,)).fetchone() == (0,)
     assert queue_config(["ZCARD", rate_limit.LIVE_RUN_KEY]) == (3 if entry == "quota" else 4)
+
+
+@pytest.mark.parametrize("orphan", ["rolled_back_admission", "finished_worker"])
+def test_later_waiter_can_clear_orphaned_head(
+    postgres_user, queue_config, orphan,  # noqa: F811
+):
+    store = runs.RunStore()
+    idea = IdeaInput.model_validate(IDEA)
+    queue = live_queue.LiveQueue()
+    limiter = rate_limit.UpstashRateLimiter()
+
+    if orphan == "rolled_back_admission":
+        class LostReply(rate_limit.UpstashRateLimiter):
+            def reserve_live_run(self, run_id, now_ms):
+                super().reserve_live_run(run_id, now_ms)
+                raise rate_limit.RateLimitUnavailable()
+
+        with pytest.raises(rate_limit.RateLimitUnavailable):
+            store.enqueue(postgres_user, idea, LostReply(), live=True)
+    else:
+        dead_run = store.enqueue(postgres_user, idea, limiter, live=True)
+        assert queue.command(dead_run, f"{dead_run}:old", "claim") == 1
+        assert store.start_live(postgres_user, dead_run, 85) is not None
+        store.fail(postgres_user, dead_run, "RUN_INTERRUPTED", "Synthetic terminal run")
+
+    waiting = store.enqueue(postgres_user, idea, limiter, live=True)
+    owner = f"{waiting}:new"
+    assert queue_config(["ZRANK", live_queue.LIVE_QUEUE_KEY, waiting]) == 1
+
+    if orphan == "finished_worker":
+        with store.worker_lease(dead_run):
+            # The run has saved its terminal state but the old thread still owns the turn.
+            assert store.live_queue_turn(queue, waiting, owner) % 10 == 1
+            assert queue.command(waiting, owner, "claim") != 1
+
+    store.live_queue_turn(queue, waiting, owner)
+    assert queue_config(["ZCARD", live_queue.LIVE_QUEUE_KEY]) == 1
+    assert queue.command(waiting, owner, "claim") == 1
+    assert queue_config(["ZCARD", rate_limit.LIVE_RUN_KEY]) == 2
+
+
+@pytest.mark.parametrize("partial_loss", [False, True])
+def test_rebuild_restores_older_waiter_before_later_worker_can_claim(
+    postgres_user, queue_config, partial_loss,  # noqa: F811
+):
+    store = runs.RunStore()
+    idea = IdeaInput.model_validate(IDEA)
+    limiter = rate_limit.UpstashRateLimiter()
+    queue = live_queue.LiveQueue()
+    first = store.enqueue(postgres_user, idea, limiter, live=True)
+    second = store.enqueue(postgres_user, idea, limiter, live=True)
+    if partial_loss:
+        queue_config(["ZREM", live_queue.LIVE_QUEUE_KEY, first])
+    else:
+        queue_config(["DEL", live_queue.LIVE_QUEUE_KEY])
+
+    second_owner = f"{second}:second"
+    value = store.live_queue_turn(queue, second, second_owner)
+
+    assert queue.position(value).position == 2
+    assert queue.command(second, second_owner, "claim") != 1
+    first_owner = f"{first}:first"
+    assert queue.position(store.live_queue_turn(queue, first, first_owner)).position == 1
+    assert queue.command(first, first_owner, "claim") == 1

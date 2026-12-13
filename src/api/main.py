@@ -411,7 +411,7 @@ async def execute_admitted_run(
         window = await run_in_threadpool(store.live_queue_window, user_id, run_id)
         if window is None:
             return
-        created, remaining, state = window
+        remaining, state = window
         cutoff = monotonic() + min(remaining, LIVE_QUEUE_SECONDS)
         fast, reasoning = live_groq_models()
         if fast == reasoning:
@@ -423,10 +423,7 @@ async def execute_admitted_run(
         redis_failure_unreported = True
         while monotonic() < cutoff:
             try:
-                value = await run_in_threadpool(queue.command, run_id, owner, "look")
-                if value == 0:
-                    action = "restore_running" if state == "running" else "restore"
-                    value = await run_in_threadpool(queue.command, run_id, owner, action, int(created * 1_000_000))
+                value = await run_in_threadpool(store.live_queue_turn, queue, run_id, owner)
                 if value > 1:
                     position = queue.position(value)
                     if state == "queued" and position != previous_position:

@@ -12,7 +12,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
-from .live_queue import expire_queued_runs
+from .live_queue import LiveQueue, expire_queued_runs
 from .founder_evidence import delete_founder_vectors
 from .learner_models import LearnerInput, LearnerResult
 from .model_providers import ProviderFailureCode
@@ -38,6 +38,9 @@ class RunNoLongerActive(Exception):
 class RunInProgress(Exception):
     pass
 
+
+# This transaction lock serializes admissions and rebuilding the Redis waiting set.
+LOCK_LIVE_QUEUE = "SELECT pg_advisory_xact_lock(151, 1)"
 
 REFUNDABLE_FAILURES = frozenset({"MODEL_BUSY", "PROVIDER_UNAVAILABLE"})
 
@@ -166,6 +169,8 @@ class RunStore:
                 ORDER BY admitted_at LIMIT %s
                 """, (user_id, now_ms, RUN_LIMIT)).fetchall()
             limiter.check(user_id, now_ms, [(row["run_id"], row["ms"]) for row in admissions])
+            if live:
+                conn.execute(LOCK_LIVE_QUEUE)
             conn.execute("""
                 INSERT INTO private.runs
                     (id, user_id, idea_name, description, target_customer, price_inr,
@@ -255,20 +260,46 @@ class RunStore:
         except psycopg.Error as exc:
             raise RunStoreUnavailable() from exc
 
-    def live_queue_window(self, user_id: UUID, run_id: UUID) -> tuple[float, float, str] | None:
+    def live_queue_turn(self, queue: LiveQueue, run_id: UUID, owner: str) -> int:
+        dsn = os.getenv("DATABASE_URL")
+        if not dsn:
+            raise RunStoreUnavailable()
+        try:
+            with psycopg.connect(dsn, connect_timeout=5) as conn:
+                conn.execute(LOCK_LIVE_QUEUE)
+                entries = conn.execute("""
+                    SELECT (extract(epoch FROM a.admitted_at) * 1000000)::bigint, a.run_id
+                    FROM private.admissions AS a
+                    JOIN private.runs AS r ON r.id = a.run_id
+                    JOIN private.run_jobs AS job ON job.run_id = r.id AND job.mode = 'live'
+                    WHERE (r.status = 'queued' AND
+                           coalesce(r.queue_until, r.created_at + interval '8 minutes') > statement_timestamp())
+                       OR (r.status = 'running' AND r.deadline_at > statement_timestamp())
+                    """).fetchall()
+                value = queue.command(run_id, owner, "sync", entries)
+                if value > 1 and value % 10 == 1 and queue.position(value).position == 1:
+                    active = queue.active_owner()
+                    if active is not None and all(active[0] != entry[1] for entry in entries):
+                        # An expired or terminal row can still have a thread unwinding. Fence
+                        # the stale Redis token only after Postgres releases that worker.
+                        locked = conn.execute("SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 151))",
+                                              (str(active[0]),)).fetchone()
+                        if locked and locked[0]:
+                            queue.command(active[0], active[1], "clear")
+                return value
+        except psycopg.Error as exc:
+            raise RunStoreUnavailable() from exc
+
+    def live_queue_window(self, user_id: UUID, run_id: UUID) -> tuple[float, str] | None:
         with self.connection(user_id) as conn:
             row = conn.execute("""
-                SELECT extract(epoch FROM created_at) AS created, status,
-                    extract(epoch FROM (CASE WHEN status = 'queued' THEN queue_until ELSE deadline_at END)
-                            - clock_timestamp()) AS remaining
+                SELECT status, extract(epoch FROM (CASE WHEN status = 'queued'
+                    THEN coalesce(queue_until, created_at + interval '8 minutes') ELSE deadline_at END)
+                    - clock_timestamp()) AS remaining
                 FROM private.runs WHERE id = %s AND user_id = %s
                     AND status IN ('queued', 'running')
                 """, (run_id, user_id)).fetchone()
-        if row is None:
-            return None
-        # An already-admitted legacy live row stays eligible during a rolling deploy.
-        remaining = float(row["remaining"]) if row["remaining"] is not None else LIVE_QUEUE_SECONDS
-        return float(row["created"]), remaining, row["status"]
+        return (float(row["remaining"]), row["status"]) if row else None
 
     def expire_live_queue(self, user_id: UUID, run_id: UUID) -> bool:
         with self.connection(user_id) as conn:

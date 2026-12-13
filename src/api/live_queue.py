@@ -1,5 +1,6 @@
 """FIFO admission to live model work on the shared Redis instance."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -7,19 +8,23 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import tuple_row
 
-from .rate_limit import LIVE_QUEUE_KEY, LIVE_QUEUE_SECONDS, UpstashRateLimiter
+from .rate_limit import LIVE_QUEUE_KEY, LIVE_QUEUE_SECONDS, RateLimitUnavailable, UpstashRateLimiter
 
 LEASE_SECONDS = 120
 POLL_SECONDS = 3
 RENEW_SECONDS = 30
 LEASE_KEY = "{crowdmind:live-run-budget:v1}:model-worker"
 
-# Waiting entries retain their original score until the execution lease is released.
-# Redis supplies the queue clock, and admitted_at restores order after a Redis key loss.
+# Postgres supplies the currently eligible admissions and their original scores.
+# All writes to the Redis model lease are atomic with the ownership check.
 QUEUE = """
 local run, owner, action = ARGV[1], ARGV[2], ARGV[3]
-local lease_ms, wait_us, admitted_at = tonumber(ARGV[4]), tonumber(ARGV[5]), tonumber(ARGV[6])
+local lease_ms, waiting_ms = tonumber(ARGV[4]), tonumber(ARGV[5])
 local active = redis.call('GET', KEYS[2])
+if action == 'clear' then
+    if active == owner then redis.call('DEL', KEYS[2]) end
+    return 0
+end
 if action == 'fallback' then
     if active ~= owner then return 0 end
     return redis.call('SET', KEYS[3], '1', 'NX', 'PX', 86400000) and 1 or 0
@@ -29,18 +34,18 @@ if action == 'release' or action == 'park' then
     if action == 'release' and (not active or active == owner or string.sub(active, 1, #run + 1) ~= run .. ':') then redis.call('ZREM', KEYS[1], run) end
     return 0
 end
+if action == 'sync' then
+    redis.call('DEL', KEYS[1])
+    if #ARGV > 5 then
+        redis.call('ZADD', KEYS[1], unpack(ARGV, 6))
+        redis.call('PEXPIRE', KEYS[1], waiting_ms + lease_ms)
+    end
+end
 if active == owner then
     redis.call('PEXPIRE', KEYS[2], lease_ms)
     return 1
 end
 if action == 'renew' then return 0 end
-local time = redis.call('TIME')
-local now = tonumber(time[1]) * 1000000 + tonumber(time[2])
-redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - wait_us)
-if action == 'restore_running' or (action == 'restore' and admitted_at > now - wait_us) then
-    redis.call('ZADD', KEYS[1], 'NX', math.max(admitted_at, now - wait_us + 1), run)
-    redis.call('PEXPIRE', KEYS[1], math.ceil(wait_us / 1000) + lease_ms)
-end
 local rank = redis.call('ZRANK', KEYS[1], run)
 if not rank then return 0 end
 if rank == 0 and not active and action == 'claim' then
@@ -88,13 +93,26 @@ def expire_queued_runs(
 
 
 class LiveQueue:
-    def command(self, run: UUID, owner: str, action: str, admitted_us: int = 0) -> int:
+    def command(self, run: UUID, owner: str, action: str, entries: Sequence[tuple[int, UUID]] = ()) -> int:
         url, token = UpstashRateLimiter.settings()
         return UpstashRateLimiter.eval_command(url, token, [
             "EVAL", QUEUE, 3, LIVE_QUEUE_KEY, LEASE_KEY, f"{{crowdmind:live-run-budget:v1}}:fallback:{run}",
             str(run), owner, action,
-            LEASE_SECONDS * 1000, LIVE_QUEUE_SECONDS * 1_000_000, admitted_us,
+            LEASE_SECONDS * 1000, LIVE_QUEUE_SECONDS * 1000,
+            *(field for score, run_id in entries for field in (score, str(run_id))),
         ], 2**53 - 1)
+
+    def active_owner(self) -> tuple[UUID, str] | None:
+        url, token = UpstashRateLimiter.settings()
+        value = UpstashRateLimiter.command_result(url, token, ["GET", LEASE_KEY])
+        if value is None:
+            return None
+        if isinstance(value, str) and ":" in value:
+            try:
+                return UUID(value.split(":", 1)[0]), value
+            except ValueError:
+                pass
+        raise RateLimitUnavailable()
 
     @staticmethod
     def position(value: int) -> QueuePosition:
