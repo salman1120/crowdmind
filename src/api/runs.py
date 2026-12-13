@@ -155,6 +155,7 @@ class RunStore:
                 FOR KEY SHARE OF original
                 """, (rerun_of, user_id)).fetchone() is None:
                 raise RunNoLongerActive()
+            expire_queued_runs(conn, user_id)
             now_ms = require_row(conn.execute(
                 "SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS ms"
             ).fetchone())["ms"]
@@ -222,6 +223,7 @@ class RunStore:
     @timed_step("storage.run_quota")
     def quota(self, user_id: UUID) -> RunQuota:
         with self.connection(user_id) as conn:
+            expire_queued_runs(conn, user_id)
             window = require_row(conn.execute("""
                 WITH clock AS (SELECT statement_timestamp() AS now)
                 SELECT floor(extract(epoch FROM clock.now) * 1000)::bigint AS now_ms,

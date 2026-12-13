@@ -251,3 +251,29 @@ def test_stale_queue_deadline_does_not_fail_or_refund_running_run(
     run = store.get(postgres_user, run_id)
     assert run is not None and run.status == "running" and run.failure_code is None
     assert store.quota(postgres_user).remaining == 2
+
+
+@pytest.mark.parametrize("entry", ["quota", "admission"])
+def test_hourly_check_refunds_expired_queue_without_reading_runs(
+    auth_client, postgres_user, queue_config, entry,  # noqa: F811
+):
+    client, keys = auth_client
+    store = runs.RunStore()
+    idea = IdeaInput.model_validate(IDEA)
+    limiter = rate_limit.UpstashRateLimiter()
+    expired = [store.enqueue(postgres_user, idea, limiter, live=True) for _ in range(3)]
+    dsn = os.environ["CROWDMIND_TEST_DATABASE_URL"]
+    with psycopg.connect(dsn) as conn:
+        conn.execute("UPDATE private.runs SET queue_until = clock_timestamp() - interval '1 second' WHERE id = ANY(%s)",
+                     (expired,))
+
+    if entry == "quota":
+        response = client.get("/runs/quota", headers=keys.bearer_headers(postgres_user))
+        assert response.status_code == 200 and response.json()["remaining"] == 3
+    else:
+        assert store.enqueue(postgres_user, idea, limiter, live=True) not in expired
+
+    with psycopg.connect(dsn) as conn:
+        assert conn.execute("SELECT count(*) FROM private.admissions WHERE run_id = ANY(%s)",
+                            (expired,)).fetchone() == (0,)
+    assert queue_config(["ZCARD", rate_limit.LIVE_RUN_KEY]) == (3 if entry == "quota" else 4)
