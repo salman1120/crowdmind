@@ -200,3 +200,21 @@ def test_dispatched_groq_error_survives_denied_retry(status, has_workers, monkey
         assert failure.value.code == ProviderFailureCode.RATE_LIMIT
         assert failure.value.retry_after == 7
     assert sleeps == [7] and attempt.call_count == 2 and denial.call_count == 1
+
+
+def test_dispatched_retry_updates_groq_retry_delay(monkeypatch):
+    from src.api.model_providers import RoutedCapacityError
+
+    def rejected(delay):
+        response = httpx.Response(429, headers={"Retry-After": delay},
+                                  request=httpx.Request("POST", "https://test.example"))
+        return APIStatusError("Synthetic failure", response=response, body=None)
+
+    primary = Mock(spec=StructuredProvider)
+    attempt = Mock(side_effect=[rejected("1"), rejected("8")])
+    primary.structured.return_value = RunnableLambda(lambda messages: attempt(messages))
+    monkeypatch.setattr(model_providers, "sleep", lambda _: None)
+    router = LiveProvider(primary, None, monotonic() + 85, queued=True)
+    with pytest.raises(RoutedCapacityError) as failure:
+        router.ordered(SearchPhrase, primary, None).invoke([])
+    assert failure.value.retry_after == 8
