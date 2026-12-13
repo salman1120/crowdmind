@@ -133,6 +133,7 @@ def run_learner_simulation(
                     validate_draft(draft, sentences)
                     return draft
                 except (InvalidPanelOutput, OutputParserException, ValidationError) as exc:
+                    validation_error: Exception = exc
                     reason = type(exc).__name__
                 except BadRequestError as exc:
                     body = exc.body
@@ -140,16 +141,19 @@ def run_learner_simulation(
                     code = error.get("code") if isinstance(error, dict) else None
                     if not isinstance(code, str) or code not in {"tool_use_failed", "json_validate_failed"}:
                         raise
+                    validation_error = exc
                     reason = code
                 finally:
                     current_usage.reset(token)
                 if attempt == 0:
-                    event(logging.WARNING, step, "model_output_retry", code="INVALID_MODEL_OUTPUT", reason=reason)
+                    event(logging.WARNING, step, "model_output_retry", code="INVALID_MODEL_OUTPUT",
+                          reason=reason, error=validation_error)
                     run_usage.validation_retry()
                     used_prompt_hashes["LEARNER_RETRY_V1"] = hashes["LEARNER_RETRY_V1"]
                     messages.append(HumanMessage(content=prompt_text("LEARNER_RETRY_V1")))
                 else:
-                    event(logging.WARNING, step, "model_output_failed", code="INVALID_MODEL_OUTPUT", reason=reason)
+                    event(logging.WARNING, step, "model_output_failed", code="INVALID_MODEL_OUTPUT",
+                          reason=reason, error=validation_error)
         raise InvalidPanelOutput()
 
     def read_article(state: LearnerState) -> dict[str, object]:

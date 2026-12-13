@@ -1,5 +1,7 @@
 "use client";
 
+import { log } from "../telemetry";
+import { ResponseFailure } from "../failure-details";
 import { useEffect, useState } from "react";
 
 import { StatusView, type StatusSnapshot } from "./status-view";
@@ -13,10 +15,11 @@ export default function StatusPage() {
     async function refresh() {
       try {
         const response = await fetch(`${api}/status`, { signal: controller.signal, credentials: "omit" });
-        if (!response.ok) throw new Error("Status unavailable");
+        if (!response.ok) throw new ResponseFailure(response.status);
         setSnapshot(await response.json());
         setFailed(false);
-      } catch {
+      } catch (error) {
+        if (!controller.signal.aborted) log("warn", "web.status", "failed", { code: "STATUS_UNAVAILABLE", error });
         if (!controller.signal.aborted) {
           setSnapshot(null);
           setFailed(true);

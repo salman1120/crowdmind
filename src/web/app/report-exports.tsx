@@ -1,5 +1,7 @@
 "use client";
 
+import { log } from "./telemetry";
+import { ResponseFailure } from "./failure-details";
 import { Download } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -23,7 +25,7 @@ export function ReportExports({ api, runId, accessToken }: { api: string; runId:
         cache: "no-store", credentials: "omit", signal: controller.signal,
         headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
       });
-      if (!response.ok) throw new Error("Download failed");
+      if (!response.ok) throw new ResponseFailure(response.status);
       const blob = await response.blob();
       if (controller.signal.aborted) return;
       const url = URL.createObjectURL(blob);
@@ -37,7 +39,8 @@ export function ReportExports({ api, runId, accessToken }: { api: string; runId:
         anchor.remove();
         window.setTimeout(() => URL.revokeObjectURL(url), 1000);
       }
-    } catch {
+    } catch (error) {
+      if (!controller.signal.aborted) log("warn", `web.report.export.${format}`, "failed", { code: "REPORT_EXPORT_FAILED", error });
       if (!controller.signal.aborted) setError(`Couldn’t download the ${label}. Try again.`);
     } finally {
       active.current = null;

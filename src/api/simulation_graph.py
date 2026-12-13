@@ -293,6 +293,7 @@ def run_simulation(
                 try:
                     return operation(messages)
                 except (OutputParserException, ValidationError, InvalidPanelOutput) as exc:
+                    validation_error: Exception = exc
                     reason = exc.rule if isinstance(exc, PersonaEvidenceViolation) else type(exc).__name__
                 except BadRequestError as exc:
                     body = exc.body
@@ -300,12 +301,15 @@ def run_simulation(
                     code = details.get("code") if isinstance(details, dict) else None
                     if not isinstance(code, str) or code not in ("tool_use_failed", "json_validate_failed"):
                         raise
+                    validation_error = exc
                     reason = code
                 if not can_retry:
-                    event(logging.WARNING, step, "model_output_failed", code="INVALID_MODEL_OUTPUT", reason=reason)
+                    event(logging.WARNING, step, "model_output_failed", code="INVALID_MODEL_OUTPUT",
+                          reason=reason, error=validation_error)
                     raise error() from None
                 usage.validation_retry()
-                event(logging.WARNING, step, "model_output_retry", code="INVALID_MODEL_OUTPUT", reason=reason)
+                event(logging.WARNING, step, "model_output_retry", code="INVALID_MODEL_OUTPUT",
+                          reason=reason, error=validation_error)
                 if step_scope is None:
                     retry_available = False
                 can_retry = False
@@ -550,8 +554,7 @@ def run_simulation(
             else:
                 matched_source = evidence.get(customer.evidence_ref)
                 if matched_source is None:
-                    event(logging.DEBUG, "reactions.citation", "failed", code="UNKNOWN_EVIDENCE_REF",
-                          evidence_ref=customer.evidence_ref)
+                    event(logging.DEBUG, "reactions.citation", "failed", code="UNKNOWN_EVIDENCE_REF")
                     raise InvalidCitationOutput()
                 source = matched_source
             inputs.append({"position": position, "customer": customer, "source": source})
@@ -567,7 +570,7 @@ def run_simulation(
     @timed_step("graph.reactions.persona")
     def react_persona(state: ReactionInput) -> dict[str, object]:
         source = state["source"]
-        event(logging.DEBUG, "reactions.citation", "bound", evidence_ref=source.ref)
+        event(logging.DEBUG, "reactions.citation", "bound")
         customer = bind_citation(state["customer"], source)
         position = state["position"]
         events = [EventDraft(f"reaction:{position}", "reaction", {
@@ -686,8 +689,8 @@ def run_simulation(
         if panel is not None and embed is not None and panel.objections and time_for(7):
             try:
                 groups = group_objections(panel.objections, lambda labels: embed([clean_text(label) for label in labels]))
-            except (ResearchUnavailable, ValueError, TimeoutError):
-                event(logging.WARNING, "objection_embeddings", "skipped")
+            except (ResearchUnavailable, ValueError, TimeoutError) as exc:
+                event(logging.WARNING, "objection_embeddings", "skipped", code="OBJECTION_EMBEDDINGS_FAILED", error=exc)
             else:
                 labels = [[clean_text(item.label) for item in group] for group in groups]
                 names = [label[0] or "Buyer concern" for label in labels]

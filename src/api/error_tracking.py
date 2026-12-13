@@ -1,5 +1,6 @@
 """Explicit error and performance reporting with a narrow outbound allowlist."""
 
+import logging
 import os
 import re
 from contextlib import contextmanager, suppress
@@ -15,9 +16,12 @@ from fastapi.routing import APIRoute
 from sentry_sdk.traces import Span
 from sentry_sdk.types import Attributes, Event, Hint, SpanJSON
 
+from .telemetry import event as log_event
+
 ERROR_CODES = frozenset({
     "STARTUP_FAILED", "INTERNAL_ERROR", "STORAGE_UNAVAILABLE", "PROVIDER_UNAVAILABLE",
     "RUN_INTERRUPTED", "RUN_TIMEOUT", "MODEL_OUTPUT_INVALID", "CITATION_INVALID",
+    "RETENTION_CLEANUP_FAILED", "BACKGROUND_TASK_FAILED", "RUN_STREAM_FAILED", "RETRIEVAL_UNAVAILABLE",
 })
 PERFORMANCE_SPANS = frozenset({"api.request", "api.simulation"})
 COMMIT = re.compile(r"[a-f0-9]{40}")
@@ -146,7 +150,7 @@ def configure_error_tracking() -> bool:
     dsn = os.getenv("SENTRY_DSN", "").strip()
     if not dsn:
         return False
-    with suppress(ValueError):
+    try:
         sentry_sdk.init(
             dsn=dsn, release=release_sha(), default_integrations=False, auto_session_tracking=False,
             send_client_reports=False, attach_stacktrace=False, max_breadcrumbs=0, max_request_body_size="never",
@@ -158,7 +162,9 @@ def configure_error_tracking() -> bool:
             traces_sample_rate=0.01, before_send=scrub_error, before_send_span=scrub_span,
         )
         return True
-    return False
+    except Exception as exc:
+        log_event(logging.ERROR, "sentry.configure", "failed", code="SENTRY_INIT_FAILED", error=exc)
+        return False
 
 
 def report_failure(
@@ -169,11 +175,13 @@ def report_failure(
     tags = {"error_code": code, **({"run_id": str(run_id)} if run_id else {})}
     if route is not None:
         tags.update({"http.method": route.method, "http.route": route.template})
-    with suppress(Exception):
+    try:
         if error is None:
             sentry_sdk.capture_event({"message": code, "tags": tags})
         else:
             sentry_sdk.capture_exception(error, tags=tags)
+    except Exception as exc:
+        log_event(logging.ERROR, "sentry.capture", "failed", code="SENTRY_CAPTURE_FAILED", error=exc)
 
 
 @contextmanager

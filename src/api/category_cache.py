@@ -54,7 +54,8 @@ def redis_manifest(command: list[str | int]) -> object:
     try:
         with urlopen(request, timeout=2) as response:
             return json.load(response).get("result")
-    except (OSError, ValueError, AttributeError):
+    except (OSError, ValueError, AttributeError) as exc:
+        event(logging.WARNING, "category_cache.redis", "fallback", code="CACHE_REDIS_FAILED", error=exc)
         # The manifest is a hint. Postgres remains authoritative during a Redis outage.
         return None
 
@@ -90,8 +91,8 @@ class PostgresCategoryCache:
         try:
             with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=5) as conn:
                 yield conn
-        except psycopg.Error:
-            raise ResearchUnavailable() from None
+        except psycopg.Error as exc:
+            raise ResearchUnavailable() from exc
 
     @timed_step("category_cache.load")
     def load(

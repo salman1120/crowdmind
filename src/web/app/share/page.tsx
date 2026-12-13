@@ -1,5 +1,7 @@
 "use client";
 
+import { log } from "../telemetry";
+import { ResponseFailure } from "../failure-details";
 import { useEffect, useState } from "react";
 import { Report, type Simulation } from "../run-view";
 
@@ -18,10 +20,13 @@ export default function SharedReportPage() {
       method: "POST", credentials: "omit", cache: "no-store", signal: controller.signal,
       headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }),
     }).then(async (response) => {
-      if (!response.ok) throw new Error("Unavailable");
+      if (!response.ok) throw new ResponseFailure(response.status);
       setReport(await response.json());
-    }).catch(() => {
-      if (!controller.signal.aborted) setUnavailable(true);
+    }).catch((error: unknown) => {
+      if (!controller.signal.aborted) {
+        log("warn", "web.share.read", "failed", { code: "SHARE_READ_FAILED", error });
+        setUnavailable(true);
+      }
     });
     return () => controller.abort();
   }, []);

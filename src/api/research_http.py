@@ -1,3 +1,4 @@
+import logging
 import gzip
 import json
 import zlib
@@ -7,6 +8,8 @@ from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 from .research import ResearchUnavailable
+
+from .telemetry import event
 
 
 class RequestJson(Protocol):
@@ -59,6 +62,7 @@ def request_payload(
             response_headers = getattr(response, "headers", {})
             return read_json(response.read(), response_headers.get("Content-Encoding", "")), dict(response_headers.items())
     except HTTPError as exc:
+        event(logging.WARNING, "research.http", "rejected", code="RESEARCH_HTTP_ERROR", http_status=exc.code, error=exc)
         reason = None
         backoff = None
         try:
@@ -76,8 +80,9 @@ def request_payload(
         finally:
             exc.close()
         raise ProviderHttpError(exc.code, reason, backoff, dict(exc.headers.items()) if exc.headers else {}) from None
-    except (OSError, ValueError, EOFError, zlib.error):
-        raise ResearchUnavailable() from None
+    except (OSError, ValueError, EOFError, zlib.error) as exc:
+        event(logging.WARNING, "research.http", "failed", code="RESEARCH_REQUEST_FAILED", error=exc)
+        raise ResearchUnavailable() from exc
 
 
 def request_private_json(

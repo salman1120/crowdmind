@@ -11,7 +11,8 @@ import psycopg
 from .live_queue import expire_queued_runs
 from .research import ResearchUnavailable
 from .research_providers import ProviderHttpError, qdrant_settings, request_json
-from .telemetry import event
+from .error_tracking import report_failure
+from .telemetry import event, timed_step
 
 CLEANUP_LOCK = 448_710_769_751
 BATCH_SIZE = 1000
@@ -126,6 +127,7 @@ def cleanup_vectors(cutoff: int, now: int) -> bool:
     return True
 
 
+@timed_step("retention.database")
 def cleanup_once() -> None:
     started = monotonic()
     with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True, connect_timeout=5) as conn:
@@ -135,7 +137,8 @@ def cleanup_once() -> None:
             return
         now = row[1]
         cutoff = now - timedelta(hours=24)
-        expired = expire_queued_runs(conn)
+        with timed_step("retention.expire_queue"):
+            expired = expire_queued_runs(conn)
         metrics: dict[str, int] = {"queue_admissions_refunded": expired}
         for name, statement, before in (
             ("cache_rows_deleted", CACHE_DELETE, cutoff),
@@ -146,15 +149,17 @@ def cleanup_once() -> None:
             ("admissions_deleted", ADMISSIONS_DELETE, now - timedelta(hours=1)),
             ("reports_redacted", REPORT_REDACT, now - timedelta(days=30)),
         ):
-            total = 0
-            while True:
-                count = conn.execute(statement, (before, BATCH_SIZE)).rowcount
-                total += count
-                if count < BATCH_SIZE:
-                    break
-            metrics[name] = total
+            with timed_step(f"retention.{name}"):
+                total = 0
+                while True:
+                    count = conn.execute(statement, (before, BATCH_SIZE)).rowcount
+                    total += count
+                    if count < BATCH_SIZE:
+                        break
+                metrics[name] = total
         if os.environ.get("AI_MODE") == "live" or os.environ.get("QDRANT_URL"):
-            metrics["qdrant_delete_completed"] = int(cleanup_vectors(int(cutoff.timestamp()), int(now.timestamp())))
+            with timed_step("retention.qdrant_delete"):
+                metrics["qdrant_delete_completed"] = int(cleanup_vectors(int(cutoff.timestamp()), int(now.timestamp())))
         event(logging.INFO, "retention.cleanup", "succeeded", started=started, metrics=metrics)
 
 
@@ -163,6 +168,8 @@ async def cleanup_loop() -> None:
         started = monotonic()
         try:
             await asyncio.to_thread(cleanup_once)
-        except Exception:
-            event(logging.ERROR, "retention.cleanup", "failed", started=started, code="RETENTION_CLEANUP_FAILED")
+        except Exception as exc:
+            event(logging.ERROR, "retention.cleanup", "failed", started=started,
+                  code="RETENTION_CLEANUP_FAILED", error=exc)
+            report_failure("RETENTION_CLEANUP_FAILED", error=exc)
         await asyncio.sleep(cleanup_interval())

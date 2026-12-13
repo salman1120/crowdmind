@@ -1,3 +1,6 @@
+import { log } from "./telemetry";
+import { ResponseFailure, ProtocolFailure } from "./failure-details";
+
 export type LiveEvent =
   | { kind: "progress"; seq: number; step: string; progress: number }
   | { kind: "reaction" | "debate_turn"; seq: number; name: string; text: string; decision: string; round?: number };
@@ -54,7 +57,10 @@ export async function readRunStream(url: string, token: string | undefined, sign
       headers: { Accept: "text/event-stream", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
       cache: "no-store", signal: controller.signal,
     });
-    if (!response.ok || !response.body || !response.headers.get("Content-Type")?.includes("text/event-stream")) return;
+    if (!response.ok) throw new ResponseFailure(response.status);
+    if (!response.body || !response.headers.get("Content-Type")?.includes("text/event-stream")) {
+      throw new ProtocolFailure("content_type");
+    }
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
@@ -63,13 +69,15 @@ export async function readRunStream(url: string, token: string | undefined, sign
       for (;;) {
         watchdog();
         const { value, done } = await reader.read();
-        if (done) return;
+        if (done) throw new ProtocolFailure("unexpected_eof");
         buffer += decoder.decode(value, { stream: true });
         const frames = buffer.split(/\r?\n\r?\n/);
         buffer = frames.pop() ?? "";
-        if (buffer.length > 32_768) return;
+        if (buffer.length > 32_768) throw new ProtocolFailure("frame_too_large");
         for (const frame of frames) {
+          if (!frame || frame.startsWith(":")) continue;
           const event = parseEventFrame(frame);
+          if (!event) log("warn", "web.simulation.stream", "ignored_frame", { code: "RUN_STREAM_FRAME_INVALID" });
           if (event === "done") return;
           if (event?.kind === "queue") receive(event);
           else if (event && event.seq > last) {
@@ -81,6 +89,10 @@ export async function readRunStream(url: string, token: string | undefined, sign
     } finally {
       void reader.cancel().catch(() => undefined);
     }
+  } catch (error) {
+    if (signal.aborted) return;
+    if (controller.signal.aborted) throw new ProtocolFailure("timeout");
+    throw error;
   } finally {
     clearTimeout(timeout);
     signal.removeEventListener("abort", abort);

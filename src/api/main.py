@@ -79,6 +79,15 @@ MAX_ACTIVE_SIMULATIONS = 5
 SIMULATION_TIMEOUT_SECONDS = 85
 
 
+def supervise_task(task: asyncio.Task[None], step: str, run_id: UUID | None = None) -> None:
+    def completed(finished: asyncio.Task[None]) -> None:
+        if not finished.cancelled() and (exc := finished.exception()) is not None:
+            event(logging.ERROR, step, "failed", run_id=run_id, code="BACKGROUND_TASK_FAILED", error=exc)
+            report_failure("BACKGROUND_TASK_FAILED", run_id, exc)
+
+    task.add_done_callback(completed)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     configure_error_tracking()
@@ -90,9 +99,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await run_in_threadpool(migrate)
         app.state.gemini_provider = await run_in_threadpool(check_gemini_startup)
     except Exception as exc:
-        event(logging.ERROR, "api.startup", "failed", started=started, code="STARTUP_FAILED")
+        event(logging.ERROR, "api.startup", "failed", started=started, code="STARTUP_FAILED", error=exc)
         report_failure("STARTUP_FAILED", error=exc)
-        raise
+        raise RuntimeError("API startup failed. See the Crowd Mind startup diagnostic.") from None
     event(logging.INFO, "api.startup", "ready", started=started)
     tasks: set[asyncio.Task[None]] = set()
     app.state.simulations = tasks
@@ -102,6 +111,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.public_status = StatusCache(gemini_healthy=app.state.gemini_provider is not None)
     cleanup_task = asyncio.create_task(cleanup_loop()) if cleanup_enabled() else None
     recovery_task = asyncio.create_task(recover_at_startup(app)) if os.getenv("DATABASE_URL") else None
+    for task, step in (
+        (renewal, "capacity.maintenance"), (cleanup_task, "retention.task"), (recovery_task, "simulation.recovery"),
+    ):
+        if task is not None:
+            supervise_task(task, step)
     try:
         yield
     finally:
@@ -177,9 +191,12 @@ async def log_request(
         except Exception as exc:
             if span is not None:
                 span.set_attribute("http.response.status_code", 500)
-            event(logging.ERROR, "api.request", 500, started=started, code="INTERNAL_ERROR")
+            route = matched_route(request)
+            matched = request.scope.get("route")
+            step = f"api.{matched.name}" if route is not None and matched is not None else "api.request"
+            event(logging.ERROR, step, 500, started=started, code="INTERNAL_ERROR", error=exc)
             report_failure("INTERNAL_ERROR", getattr(request.state, "verified_run_id", None), exc,
-                           route=matched_route(request))
+                           route=route)
             return error_response(500, "INTERNAL_ERROR", "The request could not complete.")
         finally:
             run_context.reset(token)
@@ -309,8 +326,9 @@ async def recover_at_startup(app: FastAPI) -> None:
     store = RunStore()
     try:
         candidates = await run_in_threadpool(store.startup_recovery)
-    except RunStoreUnavailable:
-        event(logging.ERROR, "simulation.recovery", "failed", code="STORAGE_UNAVAILABLE")
+    except RunStoreUnavailable as exc:
+        event(logging.ERROR, "simulation.recovery", "failed", code="STORAGE_UNAVAILABLE", error=exc)
+        report_failure("STORAGE_UNAVAILABLE", error=exc)
         return
     await asyncio.gather(*(resume_candidate(app, store, candidate) for candidate in candidates))
 
@@ -347,8 +365,9 @@ async def resume_candidate(app: FastAPI, store: RunStore, candidate: RecoveryCan
                 return
             except RunLeaseBusy:
                 await asyncio.sleep(1)
-    except RunStoreUnavailable:
-        event(logging.ERROR, "simulation.recovery", "failed", code="STORAGE_UNAVAILABLE")
+    except RunStoreUnavailable as exc:
+        event(logging.ERROR, "simulation.recovery", "failed", code="STORAGE_UNAVAILABLE", error=exc)
+        report_failure("STORAGE_UNAVAILABLE", error=exc)
     finally:
         run_context.reset(token)
         tasks.discard(task)
@@ -368,9 +387,10 @@ async def renew_model_lease(queue: LiveQueue, run_id: UUID, owner: str) -> None:
         await asyncio.sleep(QUEUE_RENEW_SECONDS)
         try:
             if await run_in_threadpool(queue.command, run_id, owner, "renew") != 1:
+                event(logging.WARNING, "simulation.model_lease", "lost", code="MODEL_LEASE_LOST")
                 return
-        except RateLimitUnavailable:
-            event(logging.WARNING, "simulation.model_lease", "renewal_unconfirmed")
+        except RateLimitUnavailable as exc:
+            event(logging.WARNING, "simulation.model_lease", "renewal_unconfirmed", code="REDIS_UNAVAILABLE", error=exc)
 
 
 async def execute_admitted_run(
@@ -400,6 +420,7 @@ async def execute_admitted_run(
         allocations = live_run_budget("learners" if isinstance(idea, LearnerInput) else "product", fast, reasoning)
         budget = GroqBudget()
         previous_position = None
+        redis_failure_unreported = True
         while monotonic() < cutoff:
             try:
                 value = await run_in_threadpool(queue.command, run_id, owner, "look")
@@ -415,7 +436,10 @@ async def execute_admitted_run(
                         state == "running" or await run_in_threadpool(budget.has_headroom, allocations)
                     ) and monotonic() < cutoff:
                         value = await run_in_threadpool(queue.command, run_id, owner, "claim")
-            except RateLimitUnavailable:
+            except RateLimitUnavailable as exc:
+                if redis_failure_unreported:
+                    event(logging.WARNING, "simulation.queue.redis", "waiting", code="REDIS_UNAVAILABLE", error=exc)
+                    redis_failure_unreported = False
                 # Preserve the FIFO through temporary Redis outages. Never start unmetered.
                 value = 0
             if value == 1:
@@ -430,30 +454,38 @@ async def execute_admitted_run(
                 return
             await asyncio.sleep(min(QUEUE_POLL_SECONDS, max(0, cutoff - monotonic())))
         if state == "queued":
+            event(logging.WARNING, "simulation.queue", "expired", code="MODEL_BUSY", reason="queue_deadline")
             await persist_failure(store, user_id, run_id, "MODEL_BUSY",
                                   "The model queue is busy. Your run was refunded. Try again later.",
                                   retry_after_seconds=60, provider_failure_code=ProviderFailureCode.BUDGET_EXHAUSTED,
                                   route=route)
         else:
+            event(logging.ERROR, "simulation.queue", "expired", code="RUN_TIMEOUT", reason="execution_deadline")
+            report_failure("RUN_TIMEOUT", run_id, route=route)
             await persist_failure(store, user_id, run_id, "RUN_TIMEOUT", "The simulation took too long. Please try again.",
                                   route=route)
     except asyncio.CancelledError:
         cancelled = True
         raise
-    except RateLimitUnavailable:
+    except RateLimitUnavailable as exc:
+        event(logging.ERROR, "simulation.queue.configuration", "failed", code="GROQ_MODEL_CONFIG_INVALID", error=exc)
+        report_failure("PROVIDER_UNAVAILABLE", run_id, exc, route=route)
         await persist_failure(store, user_id, run_id, "PROVIDER_UNAVAILABLE",
                               "Live simulation requires two different Groq models.", route=route)
     except RunStoreUnavailable as exc:
-        event(logging.ERROR, "simulation.queue", "failed", code="STORAGE_UNAVAILABLE")
+        event(logging.ERROR, "simulation.queue", "failed", code="STORAGE_UNAVAILABLE", error=exc)
         report_failure("STORAGE_UNAVAILABLE", run_id, exc, route=route)
     finally:
         if heartbeat is not None:
             heartbeat.cancel()
-            await asyncio.gather(heartbeat, return_exceptions=True)
+            (result,) = await asyncio.gather(heartbeat, return_exceptions=True)
+            if isinstance(result, Exception):
+                event(logging.ERROR, "simulation.model_lease", "failed", code="BACKGROUND_TASK_FAILED", error=result)
+                report_failure("BACKGROUND_TASK_FAILED", run_id, result, route=route)
         try:
             await run_in_threadpool(queue.command, run_id, owner, "park" if cancelled else "release")
-        except RateLimitUnavailable:
-            event(logging.WARNING, "simulation.model_lease", "release_unconfirmed")
+        except RateLimitUnavailable as exc:
+            event(logging.WARNING, "simulation.model_lease", "release_unconfirmed", code="REDIS_UNAVAILABLE", error=exc)
 
 
 async def complete_run(
@@ -619,7 +651,8 @@ async def complete_run(
         pass
     except InsufficientEvidence:
         failure = ("INSUFFICIENT_EVIDENCE", "Not enough relevant comments. Try adding a category.")
-    except ResearchUnavailable:
+    except ResearchUnavailable as exc:
+        failure_error = exc
         failure = ("RETRIEVAL_UNAVAILABLE", "Comment research is temporarily unavailable.")
     except InvalidCitationOutput as exc:
         failure_error = exc
@@ -628,12 +661,14 @@ async def complete_run(
         failure_error = exc
         failure = ("MODEL_OUTPUT_INVALID", "The model returned an invalid panel.")
     except ModelCapacityError as exc:
+        failure_error = exc
         retry_after = exc.retry_after
         provider_code = exc.code if isinstance(exc, RoutedCapacityError) else ProviderFailureCode.BUDGET_EXHAUSTED
         if isinstance(exc, RoutedCapacityError) and exc.fallback is not None:
             failure_error = exc.fallback
             capacity_code, provider_code = provider_code, exc.fallback.code
-            event(logging.ERROR, "model.request", "failed", code=provider_code, provider=exc.fallback.provider)
+            event(logging.ERROR, "model.request", "failed", code=provider_code,
+                  provider=exc.fallback.provider, http_status=exc.fallback.status, error=exc.fallback)
         failure = ("MODEL_BUSY", "The AI model is busy right now. Please try again later.")
     except (RateLimitUnavailable, ModelRequestTooLarge) as exc:
         failure_error = exc
@@ -647,7 +682,8 @@ async def complete_run(
         )
         provider_code = provider_failure_code(exc)
         event(logging.ERROR, "model.request", "failed", code=provider_code,
-              provider=exc.provider if isinstance(exc, FallbackRequestError) else "groq")
+              provider=exc.provider if isinstance(exc, FallbackRequestError) else "groq",
+              http_status=provider_status, error=exc)
         if provider_status == 429:
             delay = exc.retry_after if isinstance(exc, FallbackRequestError) else (
                 retry_after_seconds(exc.response.headers.get("Retry-After")) if isinstance(exc, APIStatusError) else None
@@ -665,7 +701,7 @@ async def complete_run(
         failure_error = exc
         failure = (("RUN_INTERRUPTED", "The saved run could not be resumed. Start a new run to try again.")
                    if recovering else ("INTERNAL_ERROR", "The simulation could not complete. Please try again."))
-    event(logging.ERROR, previous_node or "simulation", "failed", started=started, code=failure[0])
+    event(logging.ERROR, previous_node or "simulation", "failed", started=started, code=failure[0], error=failure_error)
     report_failure(failure[0], run_id, failure_error, route=route)
     try:
         await persist_failure(store, user_id, run_id, *failure, retry_after_seconds=retry_after,
@@ -689,7 +725,7 @@ async def persist_failure(
                                 prompt_hashes=prompt_hashes, ai_usage=ai_usage,
                                 provider_failure_code=provider_failure_code, provider_capacity_code=provider_capacity_code)
     except RunStoreUnavailable as exc:
-        event(logging.ERROR, "finalize", "failed", code="STORAGE_UNAVAILABLE", run_id=run_id)
+        event(logging.ERROR, "finalize", "failed", code="STORAGE_UNAVAILABLE", run_id=run_id, error=exc)
         report_failure("STORAGE_UNAVAILABLE", run_id, exc, route=route)
 
 
@@ -849,6 +885,7 @@ async def admit_simulation(
         run_context.reset(token)
     tasks.add(task)
     task.add_done_callback(tasks.discard)
+    supervise_task(task, "simulation.task", run_id)
     request.state.verified_run_id = run_id
     response.headers["Location"] = f"/runs/{run_id}"
     return AcceptedRun(runId=run_id)
@@ -918,6 +955,8 @@ async def stream_run_events(
         return error_response(404, "RUN_NOT_FOUND", "Run not found.")
     request.state.verified_run_id = run_id
 
+    route = matched_route(request)
+
     async def frames() -> AsyncIterator[str]:
         cursor = after
         batch: EventBatch | None = initial
@@ -937,12 +976,18 @@ async def stream_run_events(
                 yield ": heartbeat\n\n"
                 heartbeat = monotonic() + 15
             await asyncio.sleep(0.75)
-            try:
-                batch = await run_in_threadpool(store.events_since, user_id, run_id, cursor)
-            except RunStoreUnavailable:
-                return
+            batch = await run_in_threadpool(store.events_since, user_id, run_id, cursor)
 
-    return StreamingResponse(frames(), media_type="text/event-stream", headers={
+    async def guarded_frames() -> AsyncIterator[str]:
+        try:
+            async for frame in frames():
+                yield frame
+        except Exception as exc:
+            code = "STORAGE_UNAVAILABLE" if isinstance(exc, RunStoreUnavailable) else "RUN_STREAM_FAILED"
+            event(logging.ERROR, "api.stream_run_events", "failed", run_id=run_id, code=code, error=exc)
+            report_failure(code, run_id, exc, route=route)
+
+    return StreamingResponse(guarded_frames(), media_type="text/event-stream", headers={
         "Cache-Control": "private, no-store", "X-Accel-Buffering": "no",
     })
 

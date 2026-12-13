@@ -1,5 +1,6 @@
 """Anonymous operational status built from aggregate metrics only."""
 
+import logging
 import os
 import re
 from threading import Lock
@@ -12,6 +13,8 @@ from pydantic import BaseModel
 from .groq_budget import PUBLISHED_DAY_LIMIT, GroqBudget
 from .groq_routing import FAST_MODEL, REASONING_MODEL
 from .rate_limit import RateLimitUnavailable, UpstashRateLimiter
+
+from .telemetry import event
 
 CACHE_SECONDS = 30
 
@@ -46,7 +49,8 @@ def runs_today() -> int | None:
                 WHERE day = (statement_timestamp() AT TIME ZONE 'UTC')::date
                 """).fetchone()
             return row[0] if row else 0
-    except psycopg.Error:
+    except psycopg.Error as exc:
+        event(logging.WARNING, "status.runs_today", "unavailable", code="STORAGE_UNAVAILABLE", error=exc)
         return None
 
 
@@ -67,12 +71,17 @@ class StatusCache:
             for name in (FAST_MODEL, REASONING_MODEL):
                 try:
                     percent = round(100 * GroqBudget().daily_usage(name) / PUBLISHED_DAY_LIMIT, 1)
-                except RateLimitUnavailable:
+                except RateLimitUnavailable as exc:
+                    if os.getenv("AI_MODE") == "live":
+                        event(logging.WARNING, "status.model_budget", "unavailable", code="BUDGET_UNAVAILABLE",
+                              model=name, error=exc)
                     percent = None
                 models.append(ModelStatus(model=name, daily_token_percent=percent))
             try:
                 live_headroom = UpstashRateLimiter.live_headroom()
-            except RateLimitUnavailable:
+            except RateLimitUnavailable as exc:
+                if os.getenv("AI_MODE") == "live":
+                    event(logging.WARNING, "status.live_budget", "unavailable", code="BUDGET_UNAVAILABLE", error=exc)
                 live_headroom = None
             self.value = PublicStatus(
                 version=version[:12] if re.fullmatch(r"[0-9a-f]{7,64}", version) else "local",

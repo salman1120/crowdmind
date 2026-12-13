@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { log } from "./telemetry";
 
 export const MAX_CSV_BYTES = 1_048_576;
 
@@ -53,10 +54,16 @@ export function FounderEvidenceFields() {
     try {
       const header = csvHeader(await readCsv(file));
       if (version !== fileVersion.current) return;
-      if (!header.some((value) => value.trim())) throw new Error();
+      if (!header.some((value) => value.trim())) {
+        log("warn", "web.evidence.file", "invalid", { code: "EVIDENCE_CSV_HEADER_MISSING" });
+        input.value = "";
+        setError("Choose a UTF-8 CSV with a header row.");
+        return;
+      }
       setColumns(header);
-    } catch {
+    } catch (error) {
       if (version !== fileVersion.current) return;
+      log("warn", "web.evidence.file", "failed", { code: "EVIDENCE_FILE_READ_FAILED", error });
       input.value = "";
       setError("Choose a UTF-8 CSV with a header row.");
     } finally {

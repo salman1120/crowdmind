@@ -7,6 +7,7 @@ from contextvars import copy_context
 
 from .research import Comment, ResearchSource, ResearchUnavailable, clean_source_items
 from .stack_exchange_source import site_for_category
+from .telemetry import event
 
 MAX_TOOL_CALLS = 4
 LOCAL_TOOL_CALLS = 2
@@ -58,9 +59,10 @@ class ResearchAgent:
             for (source, _), job in zip(plan, jobs, strict=True):
                 try:
                     items.extend(clean_source_items(source, category, seen, fetched=job.result()))
-                except ResearchUnavailable:
+                except ResearchUnavailable as exc:
                     failures += 1
-                    logger.warning("[CM] step=research.source_fetch status=failed source=%s", source.name)
+                    event(logging.WARNING, "research.source_fetch", "failed", code="SOURCE_FETCH_FAILED",
+                          reason=source.name, error=exc)
         if not items and failures:
             raise ResearchUnavailable()
         return items

@@ -74,7 +74,7 @@ export function EmailLogin({ client }: { client: SupabaseClient }) {
         });
         setCaptchaToken("");
         if (authError) {
-          log("warn", action, "failed", { started, code: "OTP_SEND_REJECTED" });
+          log("warn", action, authError.status ?? "failed", { started, code: "OTP_SEND_REJECTED", error: authError });
           const turnstile = (window as TurnstileWindow).turnstile;
           if (widgetId.current !== null) turnstile?.reset(widgetId.current);
           setError(
@@ -93,13 +93,13 @@ export function EmailLogin({ client }: { client: SupabaseClient }) {
           token: code,
           type: "email",
         });
-        log(authError ? "warn" : "info", action, authError ? "failed" : "succeeded", {
-          started, code: authError ? "OTP_VERIFY_REJECTED" : undefined,
+        log(authError ? "warn" : "info", action, authError ? (authError.status ?? "failed") : "succeeded", {
+          started, code: authError ? "OTP_VERIFY_REJECTED" : undefined, error: authError,
         });
         if (authError) setError("That code is invalid or expired. Try again or request a new code.");
       }
-    } catch {
-      log("error", action, "failed", { started, code: "AUTH_REQUEST_FAILED" });
+    } catch (error) {
+      log("error", action, "failed", { started, code: "AUTH_REQUEST_FAILED", error });
       setError("Could not contact the sign-in service. Try again.");
     } finally {
       setBusy(false);

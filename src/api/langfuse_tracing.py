@@ -8,7 +8,7 @@ from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import wraps
-from http.client import HTTPException, HTTPSConnection
+from http.client import HTTPSConnection
 from queue import Full, Queue
 from secrets import token_hex
 from threading import Lock, Thread
@@ -55,7 +55,7 @@ def _send(batch: Export) -> None:
         })
         with connection.getresponse() as response:
             if not 200 <= response.status < 300:
-                event(logging.WARNING, "langfuse.export", "failed")
+                event(logging.WARNING, "langfuse.export", "failed", code="LANGFUSE_HTTP_ERROR", http_status=response.status)
     finally:
         connection.close()
 
@@ -65,8 +65,8 @@ def _export_loop() -> None:
         batch = _exports.get()
         try:
             _send(batch)
-        except (OSError, HTTPException, ValueError):
-            event(logging.WARNING, "langfuse.export", "failed")
+        except Exception as exc:
+            event(logging.WARNING, "langfuse.export", "failed", code="LANGFUSE_EXPORT_FAILED", error=exc)
         finally:
             _exports.task_done()
 
@@ -79,8 +79,9 @@ def _enqueue(batch: Export) -> None:
                 _worker = Thread(target=_export_loop, name="langfuse-export", daemon=True)
                 _worker.start()
         _exports.put_nowait(batch)
-    except (Full, RuntimeError):
-        event(logging.WARNING, "langfuse.export", "dropped")
+    except (Full, RuntimeError) as exc:
+        event(logging.WARNING, "langfuse.export", "dropped",
+              code="LANGFUSE_QUEUE_FULL" if isinstance(exc, Full) else "LANGFUSE_WORKER_FAILED", error=exc)
 
 
 class GraphTrace:
