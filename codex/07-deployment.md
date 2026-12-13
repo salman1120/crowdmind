@@ -109,6 +109,18 @@ The supplied Render logs show Groq returned usage for both `personas_sample` att
 
 **Local persona evidence follow-up.** The original `InvalidPanelOutput` messages identify persona evidence validation as the failing stage. They leave the individual rule undetermined. Crowd Mind now assigns one excerpt per lens before generation and chooses a combination with at least three distinct parent reviews. It verifies the exact assignment and retains both grounding rules. Local regressions cover parent IDs returned as excerpt IDs, repeated parent reviews, and a valid retry. Render verification remains pending.
 
+**Successful hosted FIFO probe, 13 Dec 2026.** One probe ran against Render build `61568a0f2089` at 18:26 IST. Hosted health responded in 0.231 s and the keyless loopback demo completed in 0.232 s. All five live requests were admitted and produced reports. The first report was observed at 67.347 s, within the 90-second target. Queue positions updated for the four waiting requests. The sixth request returned HTTP 503 `CAPACITY_REACHED`. A slot freed after the first completion, and the final status reported zero active runs. Rolling live admissions remaining went from 15 to 10. No submission was retried.
+
+| Request | Time from submission to observed execution start | Saved worker time | Submission to terminal observation | Result |
+| --- | ---: | ---: | ---: | --- |
+| 5 | 0–24.1 s | 57.685 s | 67.347 s | Report produced |
+| 2 | 118.0–129.0 s | 50.145 s | 184.811 s | Report produced |
+| 4 | 233.7–243.5 s | 50.271 s | 295.817 s | Report produced |
+| 1 | 345.9–351.7 s | 49.803 s | 399.433 s | Report produced |
+| 3 | 452.7–456.0 s | 48.433 s | 507.466 s | Report produced |
+
+Rows are in observed completion order. Queue bounds use the last queued and first running polls and include admission time. Request 5 was running on its first poll, so only an upper bound was observed. All 44 model calls were made through Groq and returned token usage. The probe verified hosted queue throughput on this build. Billing dashboard verification remains open.
+
 **Free-tier settings.** The deployment runbook calls for one Render Free web service and one worker. Render includes 750 free instance-hours per workspace each month. Avoid paid compute and verify monthly bandwidth and build usage and spending controls. The repo’s Groq limits are 7,200 tokens per minute and 180,000 per day per model, capped below the 8,000 and 200,000 limits used for free-tier budgeting. Keep Groq on Free without a Developer-tier upgrade. These settings document the ₹0 target. Account plan selections and actual ₹0 charges require billing dashboard evidence. [Deployment runbook](../docs/deployment.md#render-api) · [Render Free](https://render.com/docs/free#monthly-usage-limits) · [Groq limits](https://console.groq.com/docs/rate-limits) · [Groq billing](https://console.groq.com/docs/billing-faqs)
 
 ## Hosted release checklist
@@ -120,5 +132,6 @@ The supplied Render logs show Groq returned usage for both `personas_sample` att
 - [x] Verify an approved live run, including citations, a complete report, and recent history. [Post-deploy result](#hosted-capacity-probe)
 - [x] Record five-run capacity, sixth-request rejection, slot recovery, and reported provider usage.
 - [x] Verify a single successful warm live run under 90 seconds. [Post-deploy result](#hosted-capacity-probe)
-- [ ] Verify that all five overlapping runs complete, with the first report under 90 s and visible queue positions. The 13 Dec probe produced two reports. Confirm ₹0 spend separately in the provider dashboards.
+- [x] Verify that all five overlapping runs complete, with the first report under 90 s and visible queue positions. The 18:26 IST probe on 13 Dec produced five reports, with the first at 67.347 s.
+- [ ] Confirm ₹0 spend in the provider dashboards.
 - [ ] Run the rollback drill and record the restored SHA and smoke results.
