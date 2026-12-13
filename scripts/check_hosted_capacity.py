@@ -4,7 +4,7 @@ import base64
 import json
 import re
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from http.client import HTTPConnection, HTTPException, HTTPSConnection
 from pathlib import Path
 from threading import Barrier, Event
@@ -240,45 +240,45 @@ def run() -> int:
         print("Fewer than five admissions. Sixth request skipped.", flush=True)
 
     released = False
-    first_report = None
+    first_report = float("inf")
     seen_queue: dict[int, tuple[int, int, int]] = {}
 
-    def report_queue(number: int, started: float, snapshot: tuple[int, int, int]) -> None:
-        if seen_queue.get(number) == snapshot:
-            return
-        seen_queue[number] = snapshot
-        position, total, estimate = snapshot
-        print(f"Live run {number} at {monotonic()-started:.1f}s: queued {position} of {total}, "
-              f"estimated wait {estimate}s", flush=True)
+    def poll(number: int, started: float, run_id: UUID, token: str) -> tuple[float, str, str]:
+        def report_queue(snapshot: tuple[int, int, int]) -> None:
+            if seen_queue.get(number) == snapshot:
+                return
+            seen_queue[number] = snapshot
+            position, total, estimate = snapshot
+            print(f"Live run {number} at {monotonic()-started:.1f}s: queued {position} of {total}, "
+                  f"estimated wait {estimate}s", flush=True)
 
-    while pending:
-        for number, (started, run_id, token) in list(pending.items()):
+        while (result := terminal_report(run_id, started, stop, token=token, on_queue=report_queue)) is None:
+            sleep(0.5)
+        return result
+
+    with ThreadPoolExecutor(max_workers=5) as executor:
+        polls = {executor.submit(poll, number, *run): (number, run[0]) for number, run in pending.items()}
+        for task in as_completed(polls):
+            number, started = polls[task]
             try:
-                result = terminal_report(run_id, started, stop, token=token,
-                                         on_queue=lambda snapshot: report_queue(number, started, snapshot))
+                result = task.result()
             except AuthExpired:
                 raise
             except CheckFailed as exc:
                 print(f"Live run {number}: {monotonic() - started:.3f}s ({exc})", flush=True)
                 passed = False
-                del pending[number]
-                continue
-            if result is None:
                 continue
             usage = f" [{result[2]}]" if result[2] else ""
             print(f"Live run {number}: {result[0]:.3f}s ({result[1]}){usage}", flush=True)
             passed &= result[1] == "completed"
-            if first_report is None and result[1] == "completed":
-                first_report = result[0]
-            del pending[number]
+            if result[1] == "completed":
+                first_report = min(first_report, result[0])
             if full and not released and active_runs(started + TIME_LIMIT, stop) < 5:
                 print("Slot release confirmed via hosted /status.", flush=True)
                 released = True
-        if pending:
-            sleep(0.5)
     if not released:
         print("Slot release was not confirmed.", flush=True)
-    if first_report is None or first_report >= FIRST_REPORT_TARGET:
+    if first_report >= FIRST_REPORT_TARGET:
         print("First report did not complete within 90 seconds.", flush=True)
         passed = False
     return 0 if passed and released and seen_queue else 1
