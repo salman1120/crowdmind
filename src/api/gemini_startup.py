@@ -6,10 +6,9 @@ import os
 import re
 from http.client import HTTPException
 from urllib.error import HTTPError
-from urllib.parse import quote
 from urllib.request import urlopen
 
-from .model_providers import DEFAULT_GEMINI_MODEL, GeminiProvider, gemini_generate_request
+from .model_providers import DEFAULT_GEMINI_MODEL, GeminiProvider, gemini_error_details, gemini_generate_request
 from .telemetry import logger
 
 PROBE_TIMEOUT_SECONDS = 5
@@ -27,7 +26,7 @@ def check_gemini_startup() -> GeminiProvider | None:
         "generationConfig": {"maxOutputTokens": 16},
     })
     http_status: int | None = None
-    message = ""
+    reason = "unavailable"
     outcome = "transport_error"
     try:
         with urlopen(request, timeout=PROBE_TIMEOUT_SECONDS) as response:
@@ -37,31 +36,17 @@ def check_gemini_startup() -> GeminiProvider | None:
         http_status = error.code
         outcome = "http_error"
         with error:
-            message = _google_error_message(error, api_key)
+            reason, _, _ = gemini_error_details(error)
     except (OSError, HTTPException):
         pass
 
     logger.log(
         logging.INFO if outcome == "succeeded" else logging.WARNING,
-        "[CM] step=gemini.startup_probe status=%s http_status=%s egress_country=%s google_message=%s",
+        "[CM] step=gemini.startup_probe status=%s http_status=%s egress_country=%s google_reason=%s",
         outcome, http_status if http_status is not None else "unavailable",
-        _egress_country(), json.dumps(message),
+        _egress_country(), reason,
     )
     return GeminiProvider(api_key, model) if outcome == "succeeded" else None
-
-
-def _google_error_message(error: HTTPError, api_key: str) -> str:
-    try:
-        payload = json.loads(error.read(16_384))
-    except (OSError, HTTPException, ValueError, RecursionError):
-        return ""
-    detail = payload.get("error") if isinstance(payload, dict) else None
-    message = detail.get("message") if isinstance(detail, dict) else None
-    if not isinstance(message, str):
-        return ""
-    for value in (api_key, quote(api_key, safe="")):
-        message = message.replace(value, "[redacted]")
-    return " ".join(message.split())[:200]
 
 
 def _egress_country() -> str:

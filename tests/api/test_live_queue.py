@@ -1,3 +1,4 @@
+import asyncio
 import os
 from collections import defaultdict, deque
 from concurrent.futures import ThreadPoolExecutor
@@ -11,7 +12,7 @@ import psycopg
 import pytest
 from langchain_groq import ChatGroq
 
-from src.api import groq_routing, live_queue, main, rate_limit
+from src.api import groq_routing, live_queue, main, rate_limit, runs
 from src.api.groq_budget import GroqBudget
 from src.api.research import MockResearch
 from src.api.simulation import BiasFlags, IdeaInput, PersonaAnswer, PersonaAnswers, mock_panel
@@ -45,11 +46,28 @@ def queue_config(monkeypatch, redis_wire):  # noqa: F811
     return redis_wire
 
 
+@pytest.fixture
+def queue_users(postgres_user):  # noqa: F811
+    users = [postgres_user]
+    try:
+        yield users
+    finally:
+        # The next test gets a new Redis namespace. Remove this test's matching durable admissions.
+        with psycopg.connect(os.environ["CROWDMIND_TEST_DATABASE_URL"]) as conn:
+            conn.execute("DELETE FROM auth.users WHERE id = ANY(%s)", (users,))
+
+
+@pytest.fixture
+def queue_user(queue_users):
+    return queue_users[0]
+
+
 def test_five_live_runs_complete_in_redis_order_and_sixth_is_rejected(
-    auth_client, postgres_user, monkeypatch, queue_config,  # noqa: F811
+    auth_client, queue_users, monkeypatch, queue_config,  # noqa: F811
 ):
     client, keys = auth_client
-    users = [postgres_user, *(uuid4() for _ in range(5))]
+    users = queue_users
+    users.extend(uuid4() for _ in range(5))
     dsn = os.environ["CROWDMIND_TEST_DATABASE_URL"]
     with psycopg.connect(dsn) as conn:
         for user in users[1:]:
@@ -155,11 +173,11 @@ def test_five_live_runs_complete_in_redis_order_and_sixth_is_rejected(
 
 
 def test_queue_expiry_refunds_hourly_but_preserves_daily(
-    auth_client, postgres_user, monkeypatch, queue_config,  # noqa: F811
+    auth_client, queue_user, monkeypatch, queue_config,  # noqa: F811
 ):
     client, keys = auth_client
-    identity = keys.bearer_headers(postgres_user)
-    monkeypatch.setattr(main, "LIVE_QUEUE_SECONDS", .12)
+    identity = keys.bearer_headers(queue_user)
+    monkeypatch.setattr(runs, "LIVE_QUEUE_SECONDS", .15)
     monkeypatch.setattr(GroqBudget, "has_headroom", lambda *_: False)
     response = client.post("/simulate", headers=identity, json=IDEA)
     assert response.status_code == 202
@@ -204,14 +222,14 @@ def test_redis_handoff_preserves_fifo_and_the_one_call_fallback(queue_config):
 
 
 def test_startup_and_cleanup_respect_durable_queue_deadline(
-    auth_client, postgres_user, queue_config,  # noqa: F811
+    auth_client, queue_user, queue_config,  # noqa: F811
 ):
     from src.api.cleanup import JOBS_EXPIRE
     from src.api.runs import RunStore
 
     client, keys = auth_client
     store = RunStore()
-    run_id = store.enqueue(postgres_user, IdeaInput.model_validate(IDEA), rate_limit.UpstashRateLimiter(), live=True)
+    run_id = store.enqueue(queue_user, IdeaInput.model_validate(IDEA), rate_limit.UpstashRateLimiter(), live=True)
     dsn = os.environ["CROWDMIND_TEST_DATABASE_URL"]
     with psycopg.connect(dsn) as conn:
         conn.execute("UPDATE private.runs SET created_at = clock_timestamp() - interval '7 minutes' WHERE id = %s",
@@ -220,14 +238,165 @@ def test_startup_and_cleanup_respect_durable_queue_deadline(
             "SELECT clock_timestamp() - interval '10 minutes'"
         ).fetchone()[0], 100))
     assert any(item.run_id == run_id for item in store.startup_recovery())
-    window = store.live_queue_window(postgres_user, run_id)
-    assert window is not None and window[1] > 85 and window[2] == "queued"
+    window = store.live_queue_window(queue_user, run_id)
+    assert window is not None and window[0] > 85 and window[1] == "queued"
     with psycopg.connect(dsn) as conn:
         conn.execute("UPDATE private.runs SET queue_until = clock_timestamp() - interval '1 second' WHERE id = %s",
                      (run_id,))
     assert all(item.run_id != run_id for item in store.startup_recovery())
-    headers = keys.bearer_headers(postgres_user)
+    headers = keys.bearer_headers(queue_user)
     run = client.get(f"/runs/{run_id}", headers=headers).json()
     assert run["failure_code"] == "MODEL_BUSY"
     assert client.get("/runs/quota", headers=headers).json()["remaining"] == 3
     assert queue_config(["ZCARD", rate_limit.LIVE_RUN_KEY]) == 1
+
+
+def test_stale_queue_deadline_does_not_fail_or_refund_running_run(
+    queue_user, queue_config, monkeypatch,  # noqa: F811
+):
+    store = runs.RunStore()
+    idea = IdeaInput.model_validate(IDEA)
+    run_id = store.enqueue(queue_user, idea, rate_limit.UpstashRateLimiter(), live=True)
+    assert store.start_live(queue_user, run_id, 85) is not None
+    with psycopg.connect(os.environ["CROWDMIND_TEST_DATABASE_URL"]) as conn:
+        conn.execute("UPDATE private.runs SET queue_until = clock_timestamp() - interval '1 second' WHERE id = %s",
+                     (run_id,))
+    monkeypatch.setattr(store, "live_queue_window", lambda *_: (-1.0, "queued"))
+
+    asyncio.run(main.execute_admitted_run(store, queue_user, run_id, idea, "live", None, None, recovering=True))
+
+    run = store.get(queue_user, run_id)
+    assert run is not None and run.status == "running" and run.failure_code is None
+    assert store.quota(queue_user).remaining == 2
+
+
+@pytest.mark.parametrize("entry", ["quota", "admission"])
+def test_hourly_check_refunds_expired_queue_without_reading_runs(
+    auth_client, queue_user, queue_config, entry,  # noqa: F811
+):
+    client, keys = auth_client
+    store = runs.RunStore()
+    idea = IdeaInput.model_validate(IDEA)
+    limiter = rate_limit.UpstashRateLimiter()
+    expired = [store.enqueue(queue_user, idea, limiter, live=True) for _ in range(3)]
+    dsn = os.environ["CROWDMIND_TEST_DATABASE_URL"]
+    with psycopg.connect(dsn) as conn:
+        conn.execute("UPDATE private.runs SET queue_until = clock_timestamp() - interval '1 second' WHERE id = ANY(%s)",
+                     (expired,))
+
+    if entry == "quota":
+        response = client.get("/runs/quota", headers=keys.bearer_headers(queue_user))
+        assert response.status_code == 200 and response.json()["remaining"] == 3
+    else:
+        assert store.enqueue(queue_user, idea, limiter, live=True) not in expired
+
+    with psycopg.connect(dsn) as conn:
+        assert conn.execute("SELECT count(*) FROM private.admissions WHERE run_id = ANY(%s)",
+                            (expired,)).fetchone() == (0,)
+    assert queue_config(["ZCARD", rate_limit.LIVE_RUN_KEY]) == (3 if entry == "quota" else 4)
+
+
+@pytest.mark.parametrize("orphan", ["rolled_back_admission", "finished_worker"])
+def test_later_waiter_can_clear_orphaned_head(
+    queue_user, queue_config, orphan,  # noqa: F811
+):
+    store = runs.RunStore()
+    idea = IdeaInput.model_validate(IDEA)
+    queue = live_queue.LiveQueue()
+    limiter = rate_limit.UpstashRateLimiter()
+
+    if orphan == "rolled_back_admission":
+        class LostReply(rate_limit.UpstashRateLimiter):
+            def reserve_live_run(self, run_id, now_ms):
+                super().reserve_live_run(run_id, now_ms)
+                raise rate_limit.RateLimitUnavailable()
+
+        with pytest.raises(rate_limit.RateLimitUnavailable):
+            store.enqueue(queue_user, idea, LostReply(), live=True)
+    else:
+        dead_run = store.enqueue(queue_user, idea, limiter, live=True)
+        assert queue.command(dead_run, f"{dead_run}:old", "claim") == 1
+        assert store.start_live(queue_user, dead_run, 85) is not None
+        store.fail(queue_user, dead_run, "RUN_INTERRUPTED", "Synthetic terminal run")
+
+    waiting = store.enqueue(queue_user, idea, limiter, live=True)
+    owner = f"{waiting}:new"
+    assert queue_config(["ZRANK", live_queue.LIVE_QUEUE_KEY, waiting]) == 1
+
+    if orphan == "finished_worker":
+        with store.worker_lease(dead_run):
+            # The run has saved its terminal state but the old thread still owns the turn.
+            assert store.live_queue_turn(queue, waiting, owner) % 10 == 1
+            assert queue.command(waiting, owner, "claim") != 1
+
+    store.live_queue_turn(queue, waiting, owner)
+    assert queue_config(["ZCARD", live_queue.LIVE_QUEUE_KEY]) == 1
+    assert queue.command(waiting, owner, "claim") == 1
+    assert queue_config(["ZCARD", rate_limit.LIVE_RUN_KEY]) == 2
+
+
+@pytest.mark.parametrize("partial_loss", [False, True])
+def test_rebuild_restores_older_waiter_before_later_worker_can_claim(
+    queue_user, queue_config, partial_loss,  # noqa: F811
+):
+    store = runs.RunStore()
+    idea = IdeaInput.model_validate(IDEA)
+    limiter = rate_limit.UpstashRateLimiter()
+    queue = live_queue.LiveQueue()
+    first = store.enqueue(queue_user, idea, limiter, live=True)
+    second = store.enqueue(queue_user, idea, limiter, live=True)
+    if partial_loss:
+        queue_config(["ZREM", live_queue.LIVE_QUEUE_KEY, first])
+    else:
+        queue_config(["DEL", live_queue.LIVE_QUEUE_KEY])
+
+    second_owner = f"{second}:second"
+    value = store.live_queue_turn(queue, second, second_owner)
+
+    assert queue.position(value).position == 2
+    assert queue.command(second, second_owner, "claim") != 1
+    first_owner = f"{first}:first"
+    assert queue.position(store.live_queue_turn(queue, first, first_owner)).position == 1
+    assert queue.command(first, first_owner, "claim") == 1
+
+
+def test_recovery_reclaims_only_after_old_worker_unlocks_and_keeps_saved_deadline(
+    queue_user, queue_config, monkeypatch,  # noqa: F811
+):
+    store = runs.RunStore()
+    idea = IdeaInput.model_validate(IDEA)
+    run_id = store.enqueue(queue_user, idea, rate_limit.UpstashRateLimiter(), live=True)
+    queue = live_queue.LiveQueue()
+    old_owner = f"{run_id}:dead-worker"
+    dsn = os.environ["CROWDMIND_TEST_DATABASE_URL"]
+    attempts = []
+
+    async def complete(*_args, **kwargs):
+        assert kwargs["recovering"]
+        assert 0 < kwargs["execution_seconds"] <= 45
+        assert kwargs["confirm_turn"]()
+        assert queue.command(run_id, old_owner, "renew") == 0
+        assert kwargs["claim_workers_fallback"]() is False
+        attempts.append(run_id)
+
+    monkeypatch.setattr(main, "complete_run", complete)
+
+    def recover():
+        asyncio.run(main.execute_admitted_run(store, queue_user, run_id, idea, "live", None, None, recovering=True))
+
+    with store.worker_lease(run_id):
+        assert queue.command(run_id, old_owner, "claim") == 1
+        assert store.start_live(queue_user, run_id, 45) is not None
+        assert queue.command(run_id, old_owner, "fallback") == 1
+        assert queue_config(["PTTL", live_queue.LEASE_KEY]) > 45_000
+        with psycopg.connect(dsn) as conn:
+            original_deadline = conn.execute("SELECT deadline_at FROM private.runs WHERE id = %s", (run_id,)).fetchone()
+        with pytest.raises(runs.RunLeaseBusy):
+            recover()
+        assert not attempts and queue.command(run_id, old_owner, "renew") == 1
+
+    recover()
+
+    assert attempts == [run_id]
+    with psycopg.connect(dsn) as conn:
+        assert conn.execute("SELECT deadline_at FROM private.runs WHERE id = %s", (run_id,)).fetchone() == original_deadline

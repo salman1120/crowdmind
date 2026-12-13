@@ -1,8 +1,8 @@
 import json
 import logging
 import os
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID, uuid4
@@ -12,7 +12,7 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
-from .live_queue import expire_queued_runs
+from .live_queue import LiveQueue, expire_queued_runs
 from .founder_evidence import delete_founder_vectors
 from .learner_models import LearnerInput, LearnerResult
 from .model_providers import ProviderFailureCode
@@ -38,6 +38,10 @@ class RunNoLongerActive(Exception):
 class RunInProgress(Exception):
     pass
 
+
+# This transaction lock serializes admissions and rebuilding the Redis waiting set.
+LOCK_LIVE_QUEUE = "SELECT pg_advisory_xact_lock(151, 1)"
+TRY_WORKER_LEASE = "SELECT pg_try_advisory_lock(hashtextextended(%s, 151))"
 
 REFUNDABLE_FAILURES = frozenset({"MODEL_BUSY", "PROVIDER_UNAVAILABLE"})
 
@@ -155,6 +159,7 @@ class RunStore:
                 FOR KEY SHARE OF original
                 """, (rerun_of, user_id)).fetchone() is None:
                 raise RunNoLongerActive()
+            expire_queued_runs(conn, user_id)
             now_ms = require_row(conn.execute(
                 "SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint AS ms"
             ).fetchone())["ms"]
@@ -165,6 +170,8 @@ class RunStore:
                 ORDER BY admitted_at LIMIT %s
                 """, (user_id, now_ms, RUN_LIMIT)).fetchall()
             limiter.check(user_id, now_ms, [(row["run_id"], row["ms"]) for row in admissions])
+            if live:
+                conn.execute(LOCK_LIVE_QUEUE)
             conn.execute("""
                 INSERT INTO private.runs
                     (id, user_id, idea_name, description, target_customer, price_inr,
@@ -222,6 +229,7 @@ class RunStore:
     @timed_step("storage.run_quota")
     def quota(self, user_id: UUID) -> RunQuota:
         with self.connection(user_id) as conn:
+            expire_queued_runs(conn, user_id)
             window = require_row(conn.execute("""
                 WITH clock AS (SELECT statement_timestamp() AS now)
                 SELECT floor(extract(epoch FROM clock.now) * 1000)::bigint AS now_ms,
@@ -244,29 +252,73 @@ class RunStore:
             return
         try:
             with psycopg.connect(dsn, autocommit=True, connect_timeout=5) as conn:
-                result = conn.execute(
-                    "SELECT pg_try_advisory_lock(hashtextextended(%s, 151))", (str(run_id),)
-                ).fetchone()
+                result = conn.execute(TRY_WORKER_LEASE, (str(run_id),)).fetchone()
                 if not result or not result[0]:
                     raise RunLeaseBusy()
                 yield
         except psycopg.Error as exc:
             raise RunStoreUnavailable() from exc
 
-    def live_queue_window(self, user_id: UUID, run_id: UUID) -> tuple[float, float, str] | None:
+    @asynccontextmanager
+    async def live_worker_lease(self, run_id: UUID) -> AsyncIterator[None]:
+        # Hold the same lock older workers take during graph execution.
+        dsn = os.getenv("DATABASE_URL")
+        if not dsn:
+            raise RunStoreUnavailable()
+        try:
+            async with await psycopg.AsyncConnection.connect(dsn, autocommit=True, connect_timeout=5) as conn:
+                cursor = await conn.execute(TRY_WORKER_LEASE, (str(run_id),))
+                result = await cursor.fetchone()
+                if not result or not result[0]:
+                    raise RunLeaseBusy()
+                yield
+        except psycopg.Error as exc:
+            raise RunStoreUnavailable() from exc
+
+    def live_queue_turn(self, queue: LiveQueue, run_id: UUID, owner: str) -> int:
+        dsn = os.getenv("DATABASE_URL")
+        if not dsn:
+            raise RunStoreUnavailable()
+        try:
+            with psycopg.connect(dsn, connect_timeout=5) as conn:
+                conn.execute(LOCK_LIVE_QUEUE)
+                entries = conn.execute("""
+                    SELECT (extract(epoch FROM a.admitted_at) * 1000000)::bigint, a.run_id
+                    FROM private.admissions AS a
+                    JOIN private.runs AS r ON r.id = a.run_id
+                    JOIN private.run_jobs AS job ON job.run_id = r.id AND job.mode = 'live'
+                    WHERE (r.status = 'queued' AND
+                           coalesce(r.queue_until, r.created_at + interval '8 minutes') > statement_timestamp())
+                       OR (r.status = 'running' AND r.deadline_at > statement_timestamp())
+                    """).fetchall()
+                value = queue.command(run_id, owner, "sync", entries)
+                if value > 1 and value % 10 == 1 and queue.position(value).position == 1:
+                    active = queue.active_owner()
+                    if active is not None and all(active[0] != entry[1] for entry in entries):
+                        # An expired or terminal row can still have a thread unwinding. Fence
+                        # the stale Redis token only after Postgres releases that worker.
+                        locked = conn.execute("SELECT pg_try_advisory_xact_lock(hashtextextended(%s, 151))",
+                                              (str(active[0]),)).fetchone()
+                        if locked and locked[0]:
+                            queue.command(active[0], active[1], "clear")
+                return value
+        except psycopg.Error as exc:
+            raise RunStoreUnavailable() from exc
+
+    def live_queue_window(self, user_id: UUID, run_id: UUID) -> tuple[float, str] | None:
         with self.connection(user_id) as conn:
             row = conn.execute("""
-                SELECT extract(epoch FROM created_at) AS created, status,
-                    extract(epoch FROM (CASE WHEN status = 'queued' THEN queue_until ELSE deadline_at END)
-                            - clock_timestamp()) AS remaining
+                SELECT status, extract(epoch FROM (CASE WHEN status = 'queued'
+                    THEN coalesce(queue_until, created_at + interval '8 minutes') ELSE deadline_at END)
+                    - clock_timestamp()) AS remaining
                 FROM private.runs WHERE id = %s AND user_id = %s
                     AND status IN ('queued', 'running')
                 """, (run_id, user_id)).fetchone()
-        if row is None:
-            return None
-        # An already-admitted legacy live row stays eligible during a rolling deploy.
-        remaining = float(row["remaining"]) if row["remaining"] is not None else LIVE_QUEUE_SECONDS
-        return float(row["created"]), remaining, row["status"]
+        return (float(row["remaining"]), row["status"]) if row else None
+
+    def expire_live_queue(self, user_id: UUID, run_id: UUID) -> bool:
+        with self.connection(user_id) as conn:
+            return bool(expire_queued_runs(conn, user_id, run_id=run_id))
 
     def set_queue_position(self, user_id: UUID, run_id: UUID, position: dict[str, int]) -> None:
         with self.connection(user_id) as conn:
@@ -281,12 +333,12 @@ class RunStore:
         with self.connection(user_id) as conn:
             row = conn.execute("""
                 UPDATE private.runs SET status = 'running', queue_snapshot = NULL,
-                    started_at = coalesce(started_at, statement_timestamp()),
+                    started_at = coalesce(started_at, clock_timestamp()),
                     deadline_at = CASE WHEN status = 'queued'
-                        THEN statement_timestamp() + make_interval(secs => %s) ELSE deadline_at END
+                        THEN clock_timestamp() + make_interval(secs => %s) ELSE deadline_at END
                 WHERE id = %s AND user_id = %s AND (
-                    (status = 'queued' AND coalesce(queue_until, created_at + interval '8 minutes') > statement_timestamp())
-                    OR (status = 'running' AND deadline_at > statement_timestamp()))
+                    (status = 'queued' AND coalesce(queue_until, created_at + interval '8 minutes') > clock_timestamp())
+                    OR (status = 'running' AND deadline_at > clock_timestamp()))
                 RETURNING extract(epoch FROM deadline_at - clock_timestamp()) AS remaining
                 """, (timeout, run_id, user_id)).fetchone()
         return float(row["remaining"]) if row else None

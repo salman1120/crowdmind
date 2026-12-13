@@ -3,6 +3,7 @@ import json
 from urllib.error import HTTPError, URLError
 from urllib.request import Request
 
+import pytest
 from fastapi.testclient import TestClient
 from pytest import LogCaptureFixture, MonkeyPatch
 
@@ -15,13 +16,17 @@ class Response(io.BytesIO):
     status = 200
 
 
-def test_lifespan_probes_once_and_logs_google_error_and_country(
-    monkeypatch: MonkeyPatch, caplog: LogCaptureFixture,
+@pytest.mark.parametrize(("reason", "expected"), [
+    ("API_KEY_IP_ADDRESS_BLOCKED", "API_KEY_IP_ADDRESS_BLOCKED"),
+    ("PRIVATE_PROVIDER_REASON", "UNRECOGNIZED_ERROR_REASON"),
+])
+def test_lifespan_logs_only_allowlisted_google_reason_and_country(
+    monkeypatch: MonkeyPatch, caplog: LogCaptureFixture, reason: str, expected: str,
 ) -> None:
     key = "fake-startup-key"
     monkeypatch.setenv("GEMINI_API_KEY", key)
     monkeypatch.delenv("GEMINI_MODEL", raising=False)
-    message = f"User location is not supported.\nKey {key}. " + "x" * 210
+    message = f"Key {key} rejected from 198.51.100.25 on private-project."
     requests: list[Request | str] = []
 
     def open_url(request: Request | str, *, timeout: float) -> Response:
@@ -40,7 +45,10 @@ def test_lifespan_probes_once_and_logs_google_error_and_country(
         }
         raise HTTPError(
             request.full_url, 400, "Bad Request", None,
-            Response(json.dumps({"error": {"message": message}}).encode()),
+            Response(json.dumps({"error": {"message": message, "details": [{
+                "@type": "type.googleapis.com/google.rpc.ErrorInfo", "domain": "googleapis.com",
+                "reason": reason, "metadata": {"callerIp": "198.51.100.25"},
+            }]}}).encode()),
         )
 
     monkeypatch.setattr(gemini_startup, "urlopen", open_url)
@@ -52,11 +60,9 @@ def test_lifespan_probes_once_and_logs_google_error_and_country(
     assert len(requests) == 2
     line, = [record.message for record in caplog.records if "step=gemini.startup_probe" in record.message]
     assert "status=http_error http_status=400 egress_country=SG" in line
-    logged = json.loads(line.split("google_message=", 1)[1])
-    assert logged.startswith("User location is not supported. Key [redacted].")
-    assert len(logged) == 200
-    assert key not in line
-    assert "203.0.113.1" not in line
+    assert f"google_reason={expected}" in line
+    for private in (key, "203.0.113.1", "198.51.100.25", "private-project", "PRIVATE_PROVIDER_REASON"):
+        assert private not in line
 
 
 def test_skip_without_key(monkeypatch: MonkeyPatch) -> None:
@@ -85,7 +91,7 @@ def test_success_and_failed_country_lookup(monkeypatch: MonkeyPatch, caplog: Log
         assert app.state.gemini_provider.model == "configured-model"
         assert client.get("/status").json()["gemini_healthy"] is True
 
-    assert 'status=succeeded http_status=200 egress_country=unavailable google_message=""' in caplog.text
+    assert 'status=succeeded http_status=200 egress_country=unavailable google_reason=unavailable' in caplog.text
 
 
 def test_transport_failure_does_not_prevent_startup(monkeypatch: MonkeyPatch, caplog: LogCaptureFixture) -> None:

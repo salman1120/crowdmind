@@ -150,7 +150,7 @@ GEMINI_REQUEST_FIELDS = (
 def gemini_error_details(error: HTTPError) -> tuple[str, float | None, str | None]:
     try:
         payload = json.loads(error.read(16_384))
-    except (OSError, HTTPException, TypeError, ValueError):
+    except (OSError, HTTPException, TypeError, ValueError, RecursionError):
         return "ERROR_DETAILS_UNAVAILABLE", None, None
     data = payload.get("error") if isinstance(payload, dict) else None
     if not isinstance(data, dict):
@@ -385,25 +385,20 @@ class LiveProvider:
                 for model in candidates:
                     if monotonic() >= self.deadline:
                         raise TimeoutError
+                    http_failure: APIStatusError | None = None
                     try:
                         try:
                             return model.invoke(messages, config)
                         except APIStatusError as exc:
-                            if not self.wait_for_retry(exc):
-                                raise
-                            return retry_request(model, messages, config)
+                            http_failure = exc
+                            if self.wait_for_retry(exc):
+                                return retry_request(model, messages, config)
                     except APIStatusError as exc:
-                        if exc.status_code != 429 and not 500 <= exc.status_code < 600:
-                            raise
-                        failure = exc
-                        groq_dispatched_error = True
-                        if exc.status_code == 429:
-                            delay = busy_retry_seconds(retry_after_seconds(exc.response.headers.get("Retry-After")))
-                            if rate_limit is None or delay < rate_limit.retry_after:
-                                rate_limit = RoutedCapacityError(delay, ProviderFailureCode.RATE_LIMIT)
+                        http_failure = exc
                     except APIConnectionError as exc:
                         if not self.queued:
                             raise
+                        http_failure = None
                         failure = exc
                         groq_dispatched_error = True
                     except ModelCapacityError as exc:
@@ -411,6 +406,15 @@ class LiveProvider:
                         budget_waits.append(exc.retry_after)
                     except (ModelRequestTooLarge, RateLimitUnavailable) as exc:
                         failure = exc
+                    if http_failure is not None:
+                        if http_failure.status_code != 429 and not 500 <= http_failure.status_code < 600:
+                            raise http_failure
+                        failure = http_failure
+                        groq_dispatched_error = True
+                        if http_failure.status_code == 429:
+                            delay = busy_retry_seconds(retry_after_seconds(http_failure.response.headers.get("Retry-After")))
+                            if rate_limit is None or delay < rate_limit.retry_after:
+                                rate_limit = RoutedCapacityError(delay, ProviderFailureCode.RATE_LIMIT)
                 min_remaining = WORKERS_AI_TIMEOUT_SECONDS if workers_ai is not None else MODEL_TIMEOUT_SECONDS
                 if not budget_waits or not self.wait_for_budget(min_remaining):
                     break

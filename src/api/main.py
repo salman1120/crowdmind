@@ -403,6 +403,23 @@ async def execute_admitted_run(
                            recovering=recovering, route=route, gemini=gemini)
         return
 
+    try:
+        async with store.live_worker_lease(run_id):
+            await execute_queued_live_run(store, user_id, run_id, idea, founder_rows, offer_replay,
+                                          recovering=recovering, route=route, gemini=gemini)
+    except RunLeaseBusy:
+        if recovering:
+            raise
+    except RunStoreUnavailable as exc:
+        event(logging.ERROR, "simulation.queue", "failed", code="STORAGE_UNAVAILABLE", error=exc)
+        report_failure("STORAGE_UNAVAILABLE", run_id, exc, route=route)
+
+
+async def execute_queued_live_run(
+    store: RunStore, user_id: UUID, run_id: UUID, idea: IdeaInput | LearnerInput,
+    founder_rows: list[Comment] | None, offer_replay: OfferReplay | None,
+    *, recovering: bool, route: ErrorRoute | None, gemini: GeminiProvider | None,
+) -> None:
     queue = LiveQueue()
     owner = f"{run_id}:{uuid4().hex}"
     heartbeat = None
@@ -411,7 +428,7 @@ async def execute_admitted_run(
         window = await run_in_threadpool(store.live_queue_window, user_id, run_id)
         if window is None:
             return
-        created, remaining, state = window
+        remaining, state = window
         cutoff = monotonic() + min(remaining, LIVE_QUEUE_SECONDS)
         fast, reasoning = live_groq_models()
         if fast == reasoning:
@@ -423,10 +440,7 @@ async def execute_admitted_run(
         redis_failure_unreported = True
         while monotonic() < cutoff:
             try:
-                value = await run_in_threadpool(queue.command, run_id, owner, "look")
-                if value == 0:
-                    action = "restore_running" if state == "running" else "restore"
-                    value = await run_in_threadpool(queue.command, run_id, owner, action, int(created * 1_000_000))
+                value = await run_in_threadpool(store.live_queue_turn, queue, run_id, owner)
                 if value > 1:
                     position = queue.position(value)
                     if state == "queued" and position != previous_position:
@@ -435,7 +449,7 @@ async def execute_admitted_run(
                     if position.position == 1 and value % 10 == 0 and (
                         state == "running" or await run_in_threadpool(budget.has_headroom, allocations)
                     ) and monotonic() < cutoff:
-                        value = await run_in_threadpool(queue.command, run_id, owner, "claim")
+                        value = await run_in_threadpool(queue.command, run_id, owner, "claim_guarded")
             except RateLimitUnavailable as exc:
                 if redis_failure_unreported:
                     event(logging.WARNING, "simulation.queue.redis", "waiting", code="REDIS_UNAVAILABLE", error=exc)
@@ -447,18 +461,15 @@ async def execute_admitted_run(
                 seconds = await run_in_threadpool(store.start_live, user_id, run_id, SIMULATION_TIMEOUT_SECONDS)
                 if seconds is None or seconds <= 0:
                     break
-                await complete_run(store, user_id, run_id, idea, mode, founder_rows, offer_replay,
+                await complete_run(store, user_id, run_id, idea, "live", founder_rows, offer_replay,
                                    recovering=recovering, route=route, execution_seconds=seconds,
                                    claim_workers_fallback=lambda: queue.command(run_id, owner, "fallback") == 1,
                                    confirm_turn=lambda: queue.command(run_id, owner, "renew") == 1)
                 return
             await asyncio.sleep(min(QUEUE_POLL_SECONDS, max(0, cutoff - monotonic())))
         if state == "queued":
-            event(logging.WARNING, "simulation.queue", "expired", code="MODEL_BUSY", reason="queue_deadline")
-            await persist_failure(store, user_id, run_id, "MODEL_BUSY",
-                                  "The model queue is busy. Your run was refunded. Try again later.",
-                                  retry_after_seconds=60, provider_failure_code=ProviderFailureCode.BUDGET_EXHAUSTED,
-                                  route=route)
+            if await run_in_threadpool(store.expire_live_queue, user_id, run_id):
+                event(logging.WARNING, "simulation.queue", "expired", code="MODEL_BUSY", reason="queue_deadline")
         else:
             event(logging.ERROR, "simulation.queue", "expired", code="RUN_TIMEOUT", reason="execution_deadline")
             report_failure("RUN_TIMEOUT", run_id, route=route)
@@ -472,9 +483,6 @@ async def execute_admitted_run(
         report_failure("PROVIDER_UNAVAILABLE", run_id, exc, route=route)
         await persist_failure(store, user_id, run_id, "PROVIDER_UNAVAILABLE",
                               "Live simulation requires two different Groq models.", route=route)
-    except RunStoreUnavailable as exc:
-        event(logging.ERROR, "simulation.queue", "failed", code="STORAGE_UNAVAILABLE", error=exc)
-        report_failure("STORAGE_UNAVAILABLE", run_id, exc, route=route)
     finally:
         if heartbeat is not None:
             heartbeat.cancel()
@@ -529,8 +537,11 @@ async def complete_run(
         store.append_events(user_id, run_id, events)
 
     def execute() -> None:
-        with store.worker_lease(run_id):
-            execute_with_lease()
+        if execution_seconds is not None:
+            execute_with_lease()  # The live queue already holds the run's advisory lock.
+        else:
+            with store.worker_lease(run_id):
+                execute_with_lease()
 
     def configure_provider(checkpointer: CheckpointSaver | None) -> GroqRouting:
         fast, reasoning = live_groq_models()

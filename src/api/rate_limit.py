@@ -149,6 +149,13 @@ class UpstashRateLimiter:
 
     @staticmethod
     def eval_command(url: str, token: str, command: list[str | int], max_wait: int) -> int:
+        result = UpstashRateLimiter.command_result(url, token, command)
+        if type(result) is not int or not 0 <= result <= max_wait:
+            raise RateLimitUnavailable()
+        return result
+
+    @staticmethod
+    def command_result(url: str, token: str, command: list[str | int]) -> object:
         request = Request(
             url,
             data=json.dumps(command).encode(),
@@ -156,12 +163,9 @@ class UpstashRateLimiter:
         )
         try:
             with urlopen(request, timeout=3) as response:
-                retry_after = json.load(response)["result"]
+                return json.load(response)["result"]
         except (OSError, ValueError, KeyError, TypeError) as exc:
             raise RateLimitUnavailable() from exc
-        if type(retry_after) is not int or not 0 <= retry_after <= max_wait:
-            raise RateLimitUnavailable()
-        return retry_after
 
 
 def get_rate_limiter() -> UpstashRateLimiter:

@@ -26,7 +26,7 @@ local remaining, reset = tonumber(ARGV[6]), tonumber(ARGV[7])
 local minute_limit, day_limit, provider_limit = tonumber(ARGV[8]), tonumber(ARGV[9]), tonumber(ARGV[10])
 local minute_tokens, day_tokens, minute_requests, day_requests, completed = 0, 0, 0, 0, 0
 if action == 'release' then
-    redis.call('ZREM', KEYS[1], hold)
+    redis.call('ZREM', KEYS[1], debit, hold)
     return 0
 end
 if action == 'settle' and remaining < 0 and amount < 0 then return 0 end
@@ -167,11 +167,17 @@ class GroqBudget:
                      -1 if actual is None else actual, remaining=remaining_tokens(remaining),
                      reset=reset_ms(reset), provider_limit=limit_tokens if limit_tokens > 0 else PUBLISHED_MINUTE_LIMIT)
 
+    def release_undispatched(self, reservation: Reservation) -> None:
+        self.release(reservation.model, reservation.debit, reservation.validation or "")
+
     def release_validation(self, reservation: Reservation) -> None:
         if reservation.validation is not None:
-            try:
-                self.command(reservation.model, "release", hold=reservation.validation)
-            except RateLimitUnavailable:
-                # An uncertain release stays charged until the rolling window ages it out.
-                event(logging.WARNING, "model.budget", "hold_release_unconfirmed", provider="groq",
-                      model=reservation.model, code="MODEL_BUDGET_UNAVAILABLE")
+            self.release(reservation.model, hold=reservation.validation)
+
+    def release(self, model: str, debit: str = "", hold: str = "") -> None:
+        try:
+            self.command(model, "release", debit, hold=hold)
+        except RateLimitUnavailable:
+            # An uncertain release stays charged until the rolling window ages it out.
+            event(logging.WARNING, "model.budget", "reservation_release_unconfirmed", provider="groq",
+                  model=model, code="MODEL_BUDGET_UNAVAILABLE")

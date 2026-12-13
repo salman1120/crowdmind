@@ -99,7 +99,7 @@ class MeteredGroqClient:
                   metrics={"retry_after_seconds": exc.retry_after} if isinstance(exc, ModelCapacityError) else None)
             raise
         if monotonic() >= step.deadline:
-            step.budget.release_validation(reservation)
+            step.budget.release_undispatched(reservation)
             raise TimeoutError
         kwargs["max_completion_tokens"] = completion
         kwargs["temperature"] = sampling_temperature(step.name)
