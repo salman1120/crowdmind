@@ -62,3 +62,9 @@ I1 requires no provider keys. [a78454f](https://github.com/salman1120/crowdmind/
 | --- | --- | --- |
 | API Sentry context | Exception class, function and line, and route template in scrubbed events | [Prompt](prompts.md#api-sentry-context) · local commit `75cf419` · API regressions covered filename variants and private values. The EU endpoint accepted a local synthetic KeyError. [Verification record](../docs/sdlc.md#stage-4--implementation) |
 | Backtest recalibration | Leave-one-out calibration on saved panel votes | [Prompt](prompts.md#backtest-recalibration) · local commit `15cfc47` · Offline scoring reproduced the old results. Calibration lowered Brier to 0.2753 at 17/30. The plain prompt still led. [Testing evidence](05-testing.md#blinded-product-launch-backtest) |
+
+### Code review follow-up
+
+| Iteration | Delivered | Evidence |
+| --- | --- | --- |
+| Code review round 2 | Repaired live FIFO reconciliation, queue expiry and refunds, model lease recovery, provider accounting and diagnostics, and hosted probe polling and response validation | GPT-6.2 Sol, Medium. Reviewed `103b450..63f2636`. All ten findings have regression coverage. [Findings and verification](06-code-review.md#round-2) · [PR #44](https://github.com/salman1120/crowdmind/pull/44) |
