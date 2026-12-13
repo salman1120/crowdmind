@@ -25,6 +25,7 @@ from src.api.runs import RunStore, get_store
 from src.api.research import MockResearch
 from src.api.simulation import IdeaInput, PersonaAnswer, PersonaAnswers, mock_panel
 from src.api.simulation_graph import mock_chat, run_simulation
+from tests.api.persona_fixture import panel_for_assigned_evidence
 from tests.api.local_mock import LocalRateLimiter, MemoryRunStore
 from tests.api.test_simulate import wait_for_run
 
@@ -321,6 +322,8 @@ def test_live_provider_failure_quota(
             )
             raise APIStatusError("Synthetic provider detail", response=response, body=None)
         content = '{"phrase":""}' if failure == "MODEL_OUTPUT_INVALID" else next(expected_output)
+        if content == panel.model_dump_json():
+            content = panel_for_assigned_evidence(panel, _kwargs["messages"])
         return {"choices": [{"message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
                 "usage": {"prompt_tokens": 91, "completion_tokens": 20, "total_tokens": 111}}
 

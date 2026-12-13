@@ -17,6 +17,7 @@ from src.api.research import MockResearch
 from src.api.simulation import BiasFlags, IdeaInput, PersonaAnswer, PersonaAnswers, mock_panel
 from src.api.simulation_graph import mock_chat, run_simulation
 from src.api.telemetry import model_call_context, run_context
+from tests.api.persona_fixture import panel_for_assigned_evidence
 from tests.api.test_auth_runs import IDEA, auth_client, postgres_user  # noqa: F401
 from tests.api.test_run_capacity import redis_wire  # noqa: F401
 
@@ -67,7 +68,6 @@ def test_five_live_runs_complete_in_redis_order_and_sixth_is_rejected(
     assert report is not None
     outputs = {
         "category": '{"phrase":"tiffin lunches","city":null}',
-        "personas_sample": panel.model_dump_json(),
         "persona_vote_2": votes, "persona_vote_3": votes,
         "bias_recheck": BiasFlags(flags=[]).model_dump_json(),
     } | {f"debate_round_{i}": round_.model_dump_json() for i, round_ in enumerate(report.debate, 1)}
@@ -97,7 +97,8 @@ def test_five_live_runs_complete_in_redis_order_and_sixth_is_rejected(
             history.append((now, cost))
             first_call.setdefault(str(run_id), now)
         sleep(7 / SPEED)
-        return {"choices": [{"message": {"role": "assistant", "content": outputs[step]}, "finish_reason": "stop"}],
+        content = panel_for_assigned_evidence(panel, kwargs["messages"]) if step == "personas_sample" else outputs[step]
+        return {"choices": [{"message": {"role": "assistant", "content": content}, "finish_reason": "stop"}],
                 "usage": {"prompt_tokens": cost - completion, "completion_tokens": completion, "total_tokens": cost}}
 
     monkeypatch.setattr(groq_routing.tiktoken, "get_encoding", lambda _: SimpleNamespace(encode_ordinary=tokenized))
