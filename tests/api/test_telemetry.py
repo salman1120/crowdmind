@@ -50,3 +50,41 @@ def test_api_log_writes_to_terminal_and_file(tmp_path, monkeypatch, capsys) -> N
         for handler in logger.handlers[:]:
             logger.removeHandler(handler)
             handler.close()
+
+
+def test_background_exception_reports_safe_details_only(caplog) -> None:
+    import asyncio
+
+    from src.api.main import supervise_task
+
+    async def fail() -> None:
+        try:
+            raise KeyError("private email and token")
+        except KeyError as exc:
+            raise RuntimeError("private idea") from exc
+
+    async def exercise() -> None:
+        task = asyncio.create_task(fail())
+        supervise_task(task, "test.background")
+        await asyncio.wait([task])
+
+    asyncio.run(exercise())
+
+    assert "step=test.background status=failed error_code=BACKGROUND_TASK_FAILED" in caplog.text
+    assert "exception_type=RuntimeError" in caplog.text
+    assert "cause_type=KeyError" in caplog.text
+    assert "private" not in caplog.text
+
+
+def test_validation_diagnostics_exclude_untrusted_field_names_and_values(caplog) -> None:
+    import pytest
+    from pydantic import TypeAdapter, ValidationError
+
+    from src.api.telemetry import timed_step
+
+    with pytest.raises(ValidationError), timed_step("test.structured_output"):
+        TypeAdapter(dict[str, int]).validate_python({"private-field": "private-value"})
+
+    assert "exception_validation_rules=int_parsing" in caplog.text
+    assert "private-field" not in caplog.text
+    assert "private-value" not in caplog.text

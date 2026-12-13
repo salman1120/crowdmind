@@ -20,3 +20,33 @@ def test_owner_stream_gets_saved_events_and_same_final_report(auth_client, postg
     assert client.get(route, params={"after": seqs[-1]}, headers=owner).text == "event: done\ndata: {}\n\n"
     result = client.get(f"/runs/{run_id}", headers=owner).json()
     assert result["status"] == "succeeded" and len(result["result"]["customers"]) == 5
+
+
+def test_stream_storage_error_after_headers_is_logged_privately(caplog, monkeypatch, mock_identity):
+    from fastapi.testclient import TestClient
+
+    from src.api.main import app
+    from src.api.run_events import EventBatch
+    from src.api.runs import RunStoreUnavailable, get_store
+
+    calls = 0
+
+    def read_events(self, user_id, run_id, cursor):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return EventBatch(status="running", events=[])
+        raise RunStoreUnavailable("private source text and token")
+
+    store = app.dependency_overrides[get_store]()
+    monkeypatch.setattr(type(store), "events_since", read_events)
+    run_id = uuid4()
+    with TestClient(app) as client:
+        response = client.get(f"/runs/{run_id}/events")
+    assert response.status_code == 200
+    assert "event: done" not in response.text
+    assert f"step=api.stream_run_events status=failed run_id={run_id}" in caplog.text
+    assert "error_code=STORAGE_UNAVAILABLE" in caplog.text
+    assert "RunStoreUnavailable" in caplog.text
+    assert "src/api/main.py:" in caplog.text
+    assert "private source text" not in caplog.text

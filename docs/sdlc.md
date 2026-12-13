@@ -137,6 +137,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [ ] Verify five overlapping runs all complete; first under 90 s, others queued with visible position. Local FIFO integration passed and the hosted probe is pending. [Capacity evidence](../codex/07-deployment.md#hosted-capacity-probe)
 - [x] Verify the Gemini startup probe in Render logs. Google returned HTTP 400 for a synthetic request from egress country SG. [Probe results](../codex/07-deployment.md#hosted-capacity-probe)
 - [ ] Confirm the shared free Workers AI Neuron budget and ₹0 spend in provider dashboards.
+- [x] Exercise privacy-safe diagnostics for background crashes, progress stream failures, and browser error payloads locally. Hosted alert delivery remains open.
 - [x] Validate deterministic persona excerpt assignment and rule-level logging locally. [Probe follow-up](../codex/07-deployment.md#hosted-capacity-probe)
 - [ ] Smoke-test the deployed mock flow and document the deployment URLs and known limits.
 - [ ] Record post-release feedback and follow-up work.

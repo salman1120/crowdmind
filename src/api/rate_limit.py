@@ -157,8 +157,8 @@ class UpstashRateLimiter:
         try:
             with urlopen(request, timeout=3) as response:
                 retry_after = json.load(response)["result"]
-        except (OSError, ValueError, KeyError, TypeError):
-            raise RateLimitUnavailable() from None
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            raise RateLimitUnavailable() from exc
         if type(retry_after) is not int or not 0 <= retry_after <= max_wait:
             raise RateLimitUnavailable()
         return retry_after

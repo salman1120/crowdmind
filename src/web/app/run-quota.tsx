@@ -1,3 +1,5 @@
+import { log } from "./telemetry";
+import { ResponseFailure } from "./failure-details";
 import { Clock3, Gauge } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -25,7 +27,7 @@ export function useRunQuota(apiUrl: string, enabled: boolean, token?: string) {
     if (!enabled) return;
     const controller = new AbortController();
     activeRequest.current = controller;
-    const timeout = setTimeout(() => controller.abort(), 12000);
+    const timeout = setTimeout(() => controller.abort(new DOMException("Request timed out", "TimeoutError")), 12000);
     let cancelled = false;
     async function load() {
       try {
@@ -34,7 +36,7 @@ export function useRunQuota(apiUrl: string, enabled: boolean, token?: string) {
           cache: "no-store",
           signal: controller.signal,
         });
-        if (!response.ok) throw new Error("Allowance unavailable");
+        if (!response.ok) throw new ResponseFailure(response.status);
         const data: QuotaResponse = await response.json();
         if (cancelled || controller.signal.aborted) return;
         const checkedAt = Date.now();
@@ -44,7 +46,8 @@ export function useRunQuota(apiUrl: string, enabled: boolean, token?: string) {
           nextAt: data.next_slot_in_seconds === null ? null : checkedAt + data.next_slot_in_seconds * 1000,
         });
         setUnavailable(false);
-      } catch {
+      } catch (error) {
+        if (!cancelled && activeRequest.current === controller) log("warn", "web.quota", "failed", { code: "QUOTA_UNAVAILABLE", error });
         if (!cancelled && activeRequest.current === controller) setUnavailable(true);
       } finally {
         clearTimeout(timeout);

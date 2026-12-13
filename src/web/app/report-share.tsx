@@ -1,5 +1,7 @@
 "use client";
 
+import { log } from "./telemetry";
+import { ResponseFailure } from "./failure-details";
 import { useEffect, useRef, useState } from "react";
 
 export function ReportShare({ api, runId, accessToken }: { api: string; runId: string; accessToken?: string }) {
@@ -21,7 +23,7 @@ export function ReportShare({ api, runId, accessToken }: { api: string; runId: s
         method, cache: "no-store", signal: controller.signal,
         headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
       });
-      if (!response.ok) throw new Error("Unavailable");
+      if (!response.ok) throw new ResponseFailure(response.status);
       if (method === "POST") {
         const { token }: { token: string } = await response.json();
         if (!controller.signal.aborted) {
@@ -32,7 +34,8 @@ export function ReportShare({ api, runId, accessToken }: { api: string; runId: s
         setLink("");
         setMessage("Share link revoked.");
       }
-    } catch {
+    } catch (error) {
+      if (!controller.signal.aborted) log("warn", method === "POST" ? "web.share.create" : "web.share.revoke", "failed", { code: "SHARE_UPDATE_FAILED", error });
       if (!controller.signal.aborted) setMessage("Could not update the share link.");
     } finally {
       request.current = null;

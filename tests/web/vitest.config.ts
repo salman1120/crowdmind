@@ -20,7 +20,7 @@ export default defineConfig({
   oxc: { jsx: { runtime: "automatic" } },
   test: {
     environment: "jsdom",
-    include: ["tests/web/*.test.tsx"],
+    include: ["tests/web/*.test.{ts,tsx}"],
     setupFiles: ["./tests/web/setup.ts"],
     server: { deps: { inline: ["@testing-library/react"] } },
     env: {

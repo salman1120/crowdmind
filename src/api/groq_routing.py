@@ -78,8 +78,9 @@ class MeteredGroqClient:
                              ensure_ascii=False, separators=(",", ":"))
         try:
             encoding = tiktoken.get_encoding("o200k_harmony")
-        except (OSError, ValueError):
-            event(logging.ERROR, step.name, "model_tokenizer_unavailable", provider="groq", model=self.model)
+        except (OSError, ValueError) as exc:
+            event(logging.ERROR, step.name, "model_tokenizer_unavailable", provider="groq", model=self.model,
+                  code="MODEL_TOKENIZER_UNAVAILABLE", error=exc)
             raise RateLimitUnavailable() from None
         prompt = len(encoding.encode_ordinary(payload)) + PROVIDER_FRAMING_ALLOWANCE
         completion = min(completion, total - prompt)
@@ -155,8 +156,9 @@ class MeteredGroqClient:
             try:
                 step.budget.settle(reservation, actual, headers.get("x-ratelimit-remaining-tokens"),
                                    headers.get("x-ratelimit-reset-tokens"), headers.get("x-ratelimit-limit-tokens"))
-            except RateLimitUnavailable:
-                event(logging.WARNING, step.name, "budget_reconcile_unavailable", provider="groq", model=self.model)
+            except RateLimitUnavailable as exc:
+                event(logging.WARNING, step.name, "budget_reconcile_unavailable", provider="groq", model=self.model,
+                      code="BUDGET_RECONCILIATION_FAILED", error=exc)
 
     def reserve(self, step: StepReservation, total: int) -> Reservation:
         held = step.held.get(self.model)

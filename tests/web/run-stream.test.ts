@@ -60,3 +60,15 @@ it("delivers repeated queue updates without breaking journal sequencing", async 
     mocked.mockRestore();
   }
 });
+
+it("reports premature stream closure to the polling fallback", async () => {
+  const mocked = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(": heartbeat\n\n", {
+    headers: { "Content-Type": "text/event-stream" },
+  }));
+  try {
+    await expect(readRunStream("https://api.example/events", undefined, new AbortController().signal, vi.fn()))
+      .rejects.toMatchObject({ reason: "unexpected_eof" });
+  } finally {
+    mocked.mockRestore();
+  }
+});

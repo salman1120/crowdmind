@@ -229,9 +229,10 @@ class LiveResearch:
         try:
             batch = (self.cache.load(category, self.refresh, semantic=match)
                      if isinstance(self.cache, PostgresCategoryCache) else self.cache.load(category, self.refresh))
-        except ResearchUnavailable:
+        except ResearchUnavailable as exc:
             if not self.founder_points:
                 raise
+            event(logging.WARNING, "research.category_cache", "founder_only", code="CATEGORY_RETRIEVAL_FAILED", error=exc)
             self.batch_id = self.run_id
             self.evidence_created_at = self.founder_created_at
         else:
@@ -407,8 +408,6 @@ class LiveResearch:
                     "must_not": [{"key": "source", "match": {"value": "founder"}}],
                 },
             })
-        except ResearchUnavailable:
-            logger.warning(
-                "[CM] run_id=%s step=research status=failed error_code=VECTOR_CLEANUP_FAILED",
-                self.run_id,
-            )
+        except ResearchUnavailable as exc:
+            event(logging.WARNING, "research.vector_cleanup", "failed", run_id=self.run_id,
+                  code="VECTOR_CLEANUP_FAILED", error=exc)

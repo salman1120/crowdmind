@@ -11,6 +11,7 @@ import { ReportShare } from "./report-share";
 import { ReportExports } from "./report-exports";
 import { PendingButton } from "./pending-button";
 import { log } from "./telemetry";
+import { ResponseFailure, ProtocolFailure } from "./failure-details";
 
 import { FounderEvidenceFields, MAX_CSV_BYTES, readCsv } from "./founder-evidence-fields";
 
@@ -64,7 +65,10 @@ const historyDate = new Intl.DateTimeFormat("en-IN", {
 });
 
 async function readError(response: Response): Promise<SimulationError> {
-  const body: { error?: SimulationError } | null = await response.json().catch(() => null);
+  const body: { error?: SimulationError } | null = await response.json().catch((error: unknown) => {
+    log("warn", "web.api.response", response.status, { code: "API_ERROR_RESPONSE_INVALID", error });
+    return null;
+  });
   return body?.error ?? { message: "Simulation failed. Try again." };
 }
 
@@ -88,7 +92,7 @@ function requestSignal(timeout: number, parent?: AbortSignal): AbortSignal {
     return controller.signal;
   }
   const abort = () => controller.abort();
-  const timer = setTimeout(abort, timeout);
+  const timer = setTimeout(() => controller.abort(new DOMException("Request timed out", "TimeoutError")), timeout);
   parent?.addEventListener("abort", abort, { once: true });
   controller.signal.addEventListener("abort", () => {
     clearTimeout(timer);
@@ -165,14 +169,18 @@ export default function Home() {
           cache: "no-store",
           signal: requestSignal(12000, controller.signal),
         });
-        if (!response.ok) throw new Error("History unavailable");
+        if (!response.ok) throw new ResponseFailure(response.status);
         const { items }: { items: RunSummary[] } = await response.json();
+        if (!Array.isArray(items)) throw new ProtocolFailure("invalid_payload");
         if (!controller.signal.aborted) {
           setHistory(items);
           setHistoryError(false);
         }
-      } catch {
-        if (!controller.signal.aborted) setHistoryError(true);
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          log("warn", "web.history", "failed", { code: "HISTORY_UNAVAILABLE", error });
+          setHistoryError(true);
+        }
       } finally {
         if (!controller.signal.aborted) setRetryingHistory(false);
       }
@@ -180,17 +188,6 @@ export default function Home() {
     void loadHistory();
     return () => controller.abort();
   }, [canRun, accessToken, historyRevision]);
-
-  useEffect(() => {
-    const onError = () => log("error", "web.runtime", "failed", { code: "UNCAUGHT_ERROR" });
-    const onRejection = () => log("error", "web.runtime", "failed", { code: "UNHANDLED_REJECTION" });
-    window.addEventListener("error", onError);
-    window.addEventListener("unhandledrejection", onRejection);
-    return () => {
-      window.removeEventListener("error", onError);
-      window.removeEventListener("unhandledrejection", onRejection);
-    };
-  }, []);
 
   useEffect(() => {
     if (!supabase) return;
@@ -247,7 +244,7 @@ export default function Home() {
         log(response.ok ? "debug" : "warn", "web.simulation.poll", response.status, {
           runId: runId ?? undefined, started, code: response.ok ? undefined : "POLL_REJECTED",
         });
-        if (response.status >= 500) throw new Error("Temporary server failure");
+        if (response.status >= 500) throw new ResponseFailure(response.status);
         if (!response.ok) {
           const failure = await readError(response);
           if (controller.signal.aborted) return;
@@ -286,9 +283,9 @@ export default function Home() {
           setRunId(null);
           return;
         }
-      } catch {
+      } catch (error) {
         if (controller.signal.aborted) return;
-        log("warn", "web.simulation.poll", "retrying", { runId: runId ?? undefined, started, code: "POLL_UNAVAILABLE" });
+        log("warn", "web.simulation.poll", "retrying", { runId: runId ?? undefined, started, code: "POLL_UNAVAILABLE", error });
         setReconnecting(true);
         retryDelay = Math.min(retryDelay * 2, 10000);
       }
@@ -314,8 +311,10 @@ export default function Home() {
               }));
             }
           });
-        } catch {
-          // The ordinary polling path handles transport and authorization failures.
+        } catch (error) {
+          if (!controller.signal.aborted) {
+            log("warn", "web.simulation.stream", "polling_fallback", { runId: currentRun, code: "RUN_STREAM_INTERRUPTED", error });
+          }
         }
       }
       if (!controller.signal.aborted) await poll();
@@ -437,6 +436,7 @@ export default function Home() {
       }
 
       const accepted: { runId: string; cachedRun?: Run & { idea_name: string } } = await response.json();
+      if (typeof accepted?.runId !== "string") throw new ProtocolFailure("invalid_payload");
       if (controller.signal.aborted) return;
       if (accepted.cachedRun?.result) {
         const run = accepted.cachedRun;
@@ -458,9 +458,9 @@ export default function Home() {
       allowance.refresh();
       setHistoryRevision((revision) => revision + 1);
       runHeading.current?.focus();
-    } catch {
+    } catch (error) {
       if (controller.signal.aborted) return;
-      log("warn", "web.simulation.submit", "failed", { started, code: "SUBMISSION_UNCONFIRMED" });
+      log("warn", "web.simulation.submit", "failed", { started, code: "SUBMISSION_UNCONFIRMED", error });
       allowance.refresh();
       setError({ message: cacheOnly ? "Could not check for a saved report. Try again."
         : "Could not confirm submission. Check your run history before trying again." });
@@ -484,20 +484,16 @@ export default function Home() {
           cache: "no-store",
           signal: requestSignal(5000),
         });
-        if (response.ok) {
-          const data: { status?: unknown } | null = await response.json();
-          if (data?.status === "ok") nextStatus = "ok";
-        }
-      } catch {
-        // Network, timeout, and invalid responses all indicate a down API.
+        if (!response.ok) throw new ResponseFailure(response.status);
+        const data: { status?: unknown } | null = await response.json();
+        if (data?.status !== "ok") throw new ProtocolFailure("invalid_payload");
+        nextStatus = "ok";
+        if (active) log("debug", "web.api.health", "ok", { started });
+      } catch (error) {
+        if (active) log("warn", "web.api.health", "down", { started, code: "API_UNAVAILABLE", error });
       }
 
-      if (active) {
-        log(nextStatus === "ok" ? "debug" : "warn", "web.api.health", nextStatus, {
-          started, code: nextStatus === "down" ? "API_UNAVAILABLE" : undefined,
-        });
-        setStatus(nextStatus);
-      }
+      if (active) setStatus(nextStatus);
     }
 
     void checkHealth();
@@ -535,6 +531,7 @@ export default function Home() {
         signal: requestSignal(15000, controller.signal),
       });
       if (!response.ok && response.status !== 404) {
+        log("warn", "web.history.delete", response.status, { runId: target, code: "RUN_DELETE_FAILED" });
         const failure = await readError(response);
         if (!controller.signal.aborted) {
           setDeleteError(failure.code ? failure.message : "Couldn’t delete this run. Try again.");
@@ -556,8 +553,11 @@ export default function Home() {
       }
       deletedRun.current = true;
       setDeleteTarget(null);
-    } catch {
-      if (!controller.signal.aborted) setDeleteError("Couldn’t delete this run. Try again.");
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        log("warn", "web.history.delete", "failed", { runId: target, code: "RUN_DELETE_FAILED", error });
+        setDeleteError("Couldn’t delete this run. Try again.");
+      }
     } finally {
       controller.abort();
       if (deleteRequest.current === controller) {
@@ -575,7 +575,8 @@ export default function Home() {
     try {
       const { error: authError } = await supabase.auth.signOut();
       if (authError) throw authError;
-    } catch {
+    } catch (error) {
+      log("warn", "web.auth.signout", "failed", { code: "SIGN_OUT_FAILED", error });
       if (activeUser.current === userId) setSignOutError(true);
     } finally {
       setSigningOut(false);

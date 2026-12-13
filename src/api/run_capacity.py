@@ -94,9 +94,9 @@ class RunCapacity:
             with suppress(RateLimitUnavailable):
                 await asyncio.shield(exchange)
             raise
-        except RateLimitUnavailable:
+        except RateLimitUnavailable as exc:
             if not self._retry_at:
-                event(logging.WARNING, "simulation.capacity", "local_fallback", code="REDIS_UNAVAILABLE")
+                event(logging.WARNING, "simulation.capacity", "local_fallback", code="REDIS_UNAVAILABLE", error=exc)
             self._retry_at = monotonic() + RETRY_SECONDS
             return None
         if self._retry_at:

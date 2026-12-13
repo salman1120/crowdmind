@@ -40,9 +40,9 @@ class ThrottledJWKS(PyJWKClient):
             raise PyJWKClientConnectionError("Signing keys temporarily unavailable.")
         try:
             keys = super().fetch_data()
-        except (PyJWTError, ValueError):
+        except (PyJWTError, ValueError) as exc:
             self._retry_at = monotonic() + JWKS_REFRESH_SECONDS
-            event(logging.WARNING, "auth.jwks_refresh", "failed")
+            event(logging.WARNING, "auth.jwks_refresh", "failed", code="JWKS_REFRESH_FAILED", error=exc)
             raise PyJWKClientConnectionError("Signing keys temporarily unavailable.") from None
         event(logging.INFO, "auth.jwks_refresh", "succeeded")
         return keys
@@ -88,9 +88,11 @@ def require_user(
         email = claims["email"]
         if claims["role"] != "authenticated" or claims.get("is_anonymous") or not isinstance(email, str) or "@" not in email:
             raise jwt.InvalidTokenError()
-    except PyJWKClientConnectionError:
+    except PyJWKClientConnectionError as exc:
+        event(logging.ERROR, "auth.verify_session", "unavailable", code="JWKS_CONNECTION_FAILED", error=exc)
         raise AuthFailure(503, "NOT_READY", "Authentication is temporarily unavailable.") from None
-    except (PyJWTError, ValueError, TypeError):
+    except (PyJWTError, ValueError, TypeError) as exc:
+        event(logging.DEBUG, "auth.verify_session", "rejected", code="INVALID_SESSION", error=exc)
         raise AuthFailure(401, "INVALID_SESSION", "Sign in again to continue.") from None
 
     if store.is_disposable(user_id, email):

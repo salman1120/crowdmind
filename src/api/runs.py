@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -22,6 +23,7 @@ from .report_shares import ShareKey, ShareUnavailable, SharedReport, public_repo
 from .run_checkpoint import RecoveryCandidate, RunInputs, RunLeaseBusy
 from .run_events import EventBatch, EventDraft, RunEvent
 from .simulation import IdeaInput, SimulationResult
+from .telemetry import event as log_event
 from .telemetry import timed_step
 
 
@@ -121,8 +123,8 @@ class RunStore:
                     (json.dumps({"sub": str(user_id), "role": "authenticated"}),),
                 )
                 yield conn
-        except psycopg.Error:
-            raise RunStoreUnavailable() from None
+        except psycopg.Error as exc:
+            raise RunStoreUnavailable() from exc
 
     def is_disposable(self, user_id: UUID, email: str) -> bool:
         with self.connection(user_id) as conn:
@@ -248,8 +250,8 @@ class RunStore:
                 if not result or not result[0]:
                     raise RunLeaseBusy()
                 yield
-        except psycopg.Error:
-            raise RunStoreUnavailable() from None
+        except psycopg.Error as exc:
+            raise RunStoreUnavailable() from exc
 
     def live_queue_window(self, user_id: UUID, run_id: UUID) -> tuple[float, float, str] | None:
         with self.connection(user_id) as conn:
@@ -308,8 +310,8 @@ class RunStore:
                     WHERE run.status IN ('queued', 'running') AND run.created_at > clock_timestamp() - interval '10 minutes'
                     ORDER BY run.created_at, run.id
                     """).fetchall()
-        except psycopg.Error:
-            raise RunStoreUnavailable() from None
+        except psycopg.Error as exc:
+            raise RunStoreUnavailable() from exc
         return [RecoveryCandidate(row["id"], row["user_id"], row["mode"], RunInputs.model_validate(row["input"]))
                 for row in rows]
 
@@ -327,8 +329,8 @@ class RunStore:
                       AND created_at > clock_timestamp() - interval '10 minutes'
                     RETURNING extract(epoch FROM deadline_at - clock_timestamp()) AS seconds
                     """, (run_id, user_id)).fetchone()
-        except psycopg.Error:
-            raise RunStoreUnavailable() from None
+        except psycopg.Error as exc:
+            raise RunStoreUnavailable() from exc
         return float(row["seconds"]) if row else None
 
     def load_checkpoints(self, user_id: UUID, run_id: UUID) -> list[tuple[str, bytes]]:
@@ -524,8 +526,9 @@ class RunStore:
                     WHERE share.run_id = %s AND share.nonce = %s AND share.expires_at = to_timestamp(%s)
                       AND share.expires_at > clock_timestamp()
                     """, (key.run_id, key.nonce, key.expires_at)).fetchone()
-        except psycopg.Error:
-            raise ShareUnavailable() from None
+        except psycopg.Error as exc:
+            log_event(logging.ERROR, "storage.shared_report", "failed", code="STORAGE_UNAVAILABLE", error=exc)
+            raise ShareUnavailable() from exc
         if row is None:
             return None
         return public_report(SimulationResult.model_validate(row["payload"]), founder_run=row["has_founder_vectors"])

@@ -3,8 +3,22 @@ import { releaseSha, sentryDsn } from "./sentry-config";
 
 const codes = new Set([
   "UNCAUGHT_ERROR", "UNHANDLED_REJECTION", "AUTH_REQUEST_FAILED", "RUN_FAILED",
-  "POLL_UNAVAILABLE", "SUBMISSION_UNCONFIRMED",
+  "POLL_UNAVAILABLE", "SUBMISSION_UNCONFIRMED", "HISTORY_UNAVAILABLE", "RUN_DELETE_FAILED",
+  "SIGN_OUT_FAILED", "RUN_STREAM_INTERRUPTED", "REPORT_EXPORT_FAILED", "SHARE_UPDATE_FAILED",
+  "SHARE_READ_FAILED", "STATUS_UNAVAILABLE", "QUOTA_UNAVAILABLE", "EVIDENCE_FILE_READ_FAILED",
+  "API_UNAVAILABLE", "SUBMISSION_REJECTED", "WEB_RENDER_FAILED",
 ]);
+const diagnosticSteps = new Set([
+  "web.runtime", "web.render", "web.render.root", "web.api.health", "web.auth.send_otp", "web.auth.verify_otp", "web.auth.signout",
+  "web.history", "web.history.delete", "web.simulation", "web.simulation.poll", "web.simulation.submit",
+  "web.simulation.stream", "web.report.export.pdf", "web.report.export.csv", "web.share.create", "web.share.revoke",
+  "web.share.read", "web.status", "web.quota", "web.evidence.file",
+]);
+const reasons = new Set([
+  "http", "timeout", "content_type", "unexpected_eof", "frame_too_large",
+  "invalid_json", "invalid_payload", "type_error", "aborted", "dom_error", "exception", "non_error_rejection",
+]);
+const errorTypes = new Set(["Error", "TypeError", "SyntaxError", "DOMException"]);
 const operations = new Set(["web.simulation.submit", "web.simulation.poll"]);
 const release = releaseSha(process.env.NEXT_PUBLIC_SENTRY_RELEASE);
 const runPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -19,7 +33,16 @@ export function scrubError(event: ErrorEvent): ErrorEvent | null {
   if (typeof code !== "string" || !codes.has(code)) return null;
   const sha = releaseSha(event.release);
   const runId = safeRun(event.tags?.run_id);
-  const scripts = new Set(Array.from(document.scripts, (script) => script.src));
+  const step = event.tags?.step;
+  const reason = event.tags?.reason;
+  const errorType = event.tags?.exception_type;
+  const httpStatus = event.tags?.http_status;
+  const safeStep = typeof step === "string" && diagnosticSteps.has(step) ? step : undefined;
+  const safeReason = typeof reason === "string" && reasons.has(reason) ? reason : undefined;
+  const safeType = typeof errorType === "string" && errorTypes.has(errorType) ? errorType : undefined;
+  const safeStatus = typeof httpStatus === "number" && Number.isInteger(httpStatus) && httpStatus >= 100 && httpStatus <= 599
+    ? httpStatus : undefined;
+  const scripts = new Set(typeof document === "undefined" ? [] : Array.from(document.scripts, (script) => script.src));
   const frames = (event.exception?.values ?? []).flatMap(({ stacktrace }) =>
     (stacktrace?.frames ?? []).flatMap(({ filename, lineno, colno }) => {
       const chunk = filename && scripts.has(filename) ? filename.match(chunkPattern)?.[1] : undefined;
@@ -29,9 +52,15 @@ export function scrubError(event: ErrorEvent): ErrorEvent | null {
     }));
   return {
     type: undefined, event_id: event.event_id, timestamp: event.timestamp, platform: "javascript", level: "error",
-    message: code, fingerprint: [code], release: sha,
-    tags: { error_code: code, ...(runId && { run_id: runId }), ...(sha && { release: sha }) },
-    ...(frames.length && { exception: { values: [{ type: code, stacktrace: { frames } }] } }),
+    message: code, fingerprint: [code, safeStep ?? "", safeReason ?? safeType ?? "", String(safeStatus ?? "")],
+    release: sha,
+    tags: {
+      error_code: code, ...(runId && { run_id: runId }), ...(sha && { release: sha }),
+      ...(safeStep && { step: safeStep }), ...(safeReason && { reason: safeReason }),
+      ...(safeType && { exception_type: safeType }),
+      ...(safeStatus && { http_status: safeStatus }),
+    },
+    ...(frames.length && { exception: { values: [{ type: safeType ?? code, stacktrace: { frames } }] } }),
   };
 }
 
@@ -67,15 +96,22 @@ export function initErrorTracking(): boolean {
       },
     });
   } catch {
+    console.error("[CM] step=web.sentry status=failed error_code=SENTRY_INIT_FAILED");
     return false;
   }
 }
 
-export function reportWebFailure(code: string, runId?: string, error?: unknown) {
-  if (!isInitialized() || !codes.has(code)) return;
-  const tags = { error_code: code, run_id: safeRun(runId) };
-  if (error instanceof Error) captureException(error, { tags });
-  else captureEvent({ message: code, tags });
+export function reportWebFailure(code: string, runId?: string, error?: unknown,
+                                 details: { step?: string; reason?: string; errorType?: string; httpStatus?: number } = {}) {
+  if (!isInitialized() || !codes.has(code) || (details.httpStatus && details.httpStatus < 500)) return;
+  const tags = { error_code: code, run_id: safeRun(runId), step: details.step, reason: details.reason,
+    exception_type: details.errorType, http_status: details.httpStatus };
+  try {
+    if (error instanceof Error) captureException(error, { tags });
+    else captureEvent({ message: code, tags });
+  } catch {
+    console.error("[CM] step=web.sentry status=failed error_code=SENTRY_CAPTURE_FAILED");
+  }
 }
 
 export function reportWebTiming(step: string, status: string | number, started: number, runId?: string) {
