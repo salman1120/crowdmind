@@ -150,7 +150,7 @@ GEMINI_REQUEST_FIELDS = (
 def gemini_error_details(error: HTTPError) -> tuple[str, float | None, str | None]:
     try:
         payload = json.loads(error.read(16_384))
-    except (OSError, HTTPException, TypeError, ValueError):
+    except (OSError, HTTPException, TypeError, ValueError, RecursionError):
         return "ERROR_DETAILS_UNAVAILABLE", None, None
     data = payload.get("error") if isinstance(payload, dict) else None
     if not isinstance(data, dict):
