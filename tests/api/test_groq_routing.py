@@ -153,3 +153,28 @@ def test_budget_waits_for_groq_within_run_and_fallback_deadlines(
 @pytest.mark.parametrize(("header", "milliseconds"), [("1m2.5s", 60_000), ("2s50ms", 2050), ("bad", 60_000)])
 def test_reset_header(header, milliseconds):
     assert reset_ms(header) == milliseconds
+
+
+@pytest.mark.parametrize("queued", [False, True])
+def test_late_reservation_refunds_undispatched_debit_and_hold(queued, monkeypatch, use_fake_tokenizer):
+    now = 0
+    entries = set()
+    dispatched = []
+
+    class Ledger(GroqBudget):
+        def command(self, model, action, debit="", hold="", *_args, **_kwargs):
+            nonlocal now
+            if action == "reserve":
+                entries.update(item for item in (debit, hold) if item)
+                now = 86
+            elif action == "release":
+                entries.difference_update((debit, hold))
+            return 0
+
+    monkeypatch.setattr(groq_routing, "monotonic", lambda: now)
+    monkeypatch.setattr(model_providers, "monotonic", lambda: now)
+    router = GroqRouting(make_model(FAST_MODEL, dispatched), make_model(REASONING_MODEL, dispatched),
+                         None, 85, Ledger(), queued=queued)
+    with router.step("category"), pytest.raises(TimeoutError):
+        router.structured(SearchPhrase).invoke([HumanMessage(content="Synthetic")])
+    assert not dispatched and not entries
