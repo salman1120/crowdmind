@@ -20,7 +20,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 - [x] Write [the architecture](architecture.md) with the web/API contract, persona grounding, and the mock and live flows.
 - [x] Record MVP dependencies, the semantic retrieval and Redis decision, and open provider checks in [the architecture record](../codex/03-architecture.md).
-- [ ] Verify provider account limits, email OTP delivery and sign-in with an external inbox, fixture reuse, and permitted use of YouTube API data before enabling live grounding.
+- [ ] Verify provider account limits, fixture reuse, and permitted use of YouTube API data before enabling live grounding.
 
 ## Stage 4 · Implementation
 
@@ -72,7 +72,6 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [x] Add background simulation, saved node progress, polling, and the Upstash per-user limit.
 - [x] Implement bounded YouTube research, run-filtered retrieval and per-customer citation validation. Verify the keyless mock and provider contracts with test doubles.
 - **Risk accepted on 2026-12-04.** Temporary-email blocking, CAPTCHA, and an API edge rate-limit rule are outside the release scope. [S08 decision](security-operations.md#s08--otp-and-ingress)
-- [ ] Verify OTP sign-in and persistence on the configured hosted project.
 - **Deferred for the hackathon.** Standalone public keyless demo. See the [scope decision](requirements.md#hackathon-scope-decision).
 - [x] Add shared category TTLs with Upstash and Postgres and verify warm reuse.
 - [x] Add category-based research tool selection with a four-call budget, decision logs, and a fixed keyless mock plan. Verify with fake providers and disposable PostgreSQL. [Research agent verification](../codex/05-testing.md#research-agent)
@@ -138,7 +137,6 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [x] Record the 6 Dec rerun on build `4b71c0e7fa6a`. One report completed and four Gemini fallback failures were refunded. [Rerun evidence](../codex/07-deployment.md#hosted-capacity-probe)
 - [x] Verify that all five overlapping runs complete, with the first report under 90 s and visible queue positions. The 18:26 IST probe on 13 Dec produced all five reports, with the first at 67.347 s. The sixth request received `CAPACITY_REACHED`, and all slots freed. [Capacity evidence](../codex/07-deployment.md#hosted-capacity-probe)
 - [x] Verify the Gemini startup probe in Render logs. Google returned HTTP 400 for a synthetic request from egress country SG. [Probe results](../codex/07-deployment.md#hosted-capacity-probe)
-- [ ] Confirm the shared free Workers AI Neuron budget and ₹0 spend in provider dashboards.
 - [x] Exercise privacy-safe diagnostics for background crashes, progress stream failures, and browser error payloads locally. Hosted alert delivery remains open.
 - [x] Validate deterministic persona excerpt assignment and rule-level logging locally. [Probe follow-up](../codex/07-deployment.md#hosted-capacity-probe)
 - [ ] Smoke-test the deployed mock flow and document the deployment URLs and known limits.

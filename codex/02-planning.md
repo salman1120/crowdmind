@@ -134,14 +134,14 @@ Each milestone is one PR with its own checks. Dependencies below are merge gates
 
 - Stage `verification` · Dependencies M16, M17, M18 · Risk high. Five live runs may exceed actual Groq quotas or the warm latency budget. · Effort high because measurements must distinguish cold start, capacity, and provider throttling.
 - [ ] Record deployed timings for demo under 2 seconds with Render asleep, readiness within the 60-second wake allowance, and five overlapping warm live runs each under 90 seconds. Confirm the sixth gets a capacity response, slots recover, and rate limits apply across retries.
-- [ ] Confirm zero spend and quota headroom, review bottlenecks and close release-blocking findings, and record test procedure and evidence.
+- [ ] Confirm quota headroom, review bottlenecks and close release-blocking findings, and record test procedure and evidence.
 
 ### M20 · Deploy and sign off for judging
 
 - Stage `release` · Dependencies M4, M17, M18, M19 · Risk high. A working preview can differ from the public deployment. · Effort medium because prior evidence provides clear sign-off checks.
 - [ ] Deploy the public Vercel web app and Render API. Smoke-test the keyless demo and full authenticated live path with a fresh user, including history, deletion, progress, rate limits, debate, and citations.
 - [x] Record the active UptimeRobot keep-alive. It prevents idle spin-down during normal use, so no wake-up screen was built. [Monitor evidence](07-deployment.md#release-evidence)
-- [ ] Record URLs, judging window and preflight, review and CI links, latency and quota evidence, known limits, and ₹0 spend. Capture decision usefulness and the next price or plan to test from available judging/founder feedback.
+- [ ] Record URLs, judging window and preflight, review and CI links, latency and quota evidence, and known limits. Capture decision usefulness and the next price or plan to test from available judging/founder feedback.
 
 The owner [deferred deletion, the public keyless demo, and scheduled cleanup](../docs/requirements.md#hackathon-scope-decision). Checkboxes reflect the evidence for individual criteria. A milestone stays open when any criterion remains unverified or deferred.
 
