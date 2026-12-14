@@ -35,7 +35,15 @@ async function checkDemo(browser, width) {
     await options.getByText("Office lunch delivery").waitFor();
     assert.equal(await options.getByRole("radio").count(), 5);
     const pick = (title) => options.getByText(title, { exact: true }).click();
-    await page.getByText(/Recorded from a real live run on .*click any citation to check the source/).waitFor();
+    assert.equal(await page.getByText(/Recorded from a real live run on/).count(), 0);
+    const footer = page.getByRole("navigation", { name: "Footer" });
+    const privacy = footer.getByRole("link", { name: "Privacy" });
+    const status = footer.getByRole("link", { name: "Status" });
+    assert.equal(await privacy.getAttribute("href"), "/privacy");
+    assert.equal(await status.getAttribute("href"), "/status");
+    const privacyBox = await privacy.boundingBox();
+    const statusBox = await status.boundingBox();
+    assert.ok(privacyBox && statusBox && statusBox.x - privacyBox.x - privacyBox.width >= 12);
     assert.equal(await page.getByLabel("Idea name").evaluate((input) => input.readOnly), true);
     const run = page.getByRole("button", { name: "Run simulation" });
     await run.click();
@@ -102,10 +110,58 @@ async function checkDemo(browser, width) {
   }
 }
 
+async function checkPublicPages(browser, width) {
+  const context = await browser.newContext({ viewport: { width, height: 900 } });
+  try {
+    const page = await context.newPage();
+    await page.route((url) => url.pathname === "/status", (route) => {
+      if (route.request().isNavigationRequest()) return route.continue();
+      return route.fulfill({
+        headers: { "access-control-allow-origin": "*" },
+        json: {
+          api_health: "ok", version: "preview", live_mode: true, active_runs: 0,
+          max_active_runs: 5, runs_today_utc: 0, live_admissions_remaining: 15,
+          workers_ai_configured: true, gemini_configured: true, gemini_healthy: true,
+          models: [{ model: "openai/gpt-oss-120b", daily_token_percent: 28.6 }],
+        },
+      });
+    });
+    const footer = page.getByRole("navigation", { name: "Footer" });
+    async function checkWidth() {
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    }
+    await page.goto(base + "/");
+    const demo = page.getByRole("link", { name: /Try the demo/ });
+    await demo.waitFor();
+    assert.equal(await page.locator('a[href="/demo"]').count(), 1);
+    const signIn = page.getByText("Sign in with email", { exact: true });
+    if (await signIn.count()) {
+      assert.ok((await demo.boundingBox()).y < (await signIn.boundingBox()).y);
+    }
+    await checkWidth();
+    await footer.getByRole("link", { name: "Status" }).click();
+    await page.getByRole("heading", { name: "API operational" }).waitFor();
+    await page.getByText("28.6% of free limit").waitFor();
+    assert.ok(await page.locator("footer").evaluate((element) => element.getBoundingClientRect().bottom >= window.innerHeight - 1));
+    await checkWidth();
+    await footer.getByRole("link", { name: "Privacy" }).click();
+    await page.getByRole("heading", { name: "Privacy", exact: true }).waitFor();
+    await page.getByRole("navigation", { name: "On this page" }).getByRole("link", { name: "Delete a simulation" }).click();
+    assert.equal(new URL(page.url()).hash, "#deletion");
+    await checkWidth();
+    console.log(`Signed-out entry, Privacy, Status and footer passed at ${width}px.`);
+  } finally {
+    await context.close();
+  }
+}
+
 (async () => {
   const browser = await chromium.launch(channel ? { channel } : {});
   try {
-    await Promise.all([1440, 390].map((width) => checkDemo(browser, width)));
+    await Promise.all([1440, 390].map(async (width) => {
+      await checkPublicPages(browser, width);
+      await checkDemo(browser, width);
+    }));
   } finally {
     await browser.close();
   }

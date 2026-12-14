@@ -116,7 +116,6 @@ export function EmailLogin({ client }: { client: SupabaseClient }) {
         onError={() => setError("Could not load the sign-in challenge. Reload to try again.")} />}
       <fieldset disabled={busy} aria-busy={busy}>
         <legend>Sign in with email</legend>
-        {step === "email" && <a className="button secondary" href="/demo">See a demo without signing in</a>}
         {step === "email" ? (
           <>
             <label>Email address

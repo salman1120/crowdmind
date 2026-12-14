@@ -38,7 +38,7 @@ test("replays each fixed example without network or persistent storage writes", 
   const xhr = vi.spyOn(XMLHttpRequest.prototype, "open").mockImplementation(unexpectedRequest);
   const storage = vi.spyOn(Storage.prototype, "setItem");
   render(<DemoPage />);
-  expect(screen.getByText(/Recorded from a real live run on .*click any citation to check the source/)).toBeTruthy();
+  expect(screen.queryByText(/Recorded from a real live run on/)).toBeNull();
   expect(screen.getByLabelText("Idea name")).toHaveProperty("readOnly", true);
   expect(screen.getAllByRole("radio")).toHaveLength(5);
   const pick = (label: RegExp) => fireEvent.click(screen.getByRole("radio", { name: label }));

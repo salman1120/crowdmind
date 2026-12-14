@@ -65,6 +65,16 @@ async function changeSession(session: TestSession) {
   await act(async () => auth.onAuthStateChange.mock.lastCall?.[0]("SIGNED_IN", session));
 }
 
+it("shows one demo entry in the signed-out workspace", async () => {
+  stubFetch(() => undefined);
+  render(<Home />);
+  await act(async () => auth.onAuthStateChange.mock.lastCall?.[0]("INITIAL_SESSION", null));
+  expect(screen.getAllByRole("link", { name: /demo/i })).toHaveLength(1);
+  expect(screen.getByRole("link", { name: /try the demo/i }).getAttribute("href")).toBe("/demo");
+  await changeSession(alice);
+  expect(screen.queryByRole("link", { name: /try the demo/i })).toBeNull();
+});
+
 async function renderWorkspace() {
   const view = render(<Home />);
   await changeSession(alice);

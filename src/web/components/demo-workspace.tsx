@@ -41,7 +41,6 @@ const queue = [
 const QUEUE_FRAME_MS = 460;
 const PROGRESS_FRAME_MS = 420;
 const PANEL_FRAME_MS = 110;
-const recordingDate = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
 /** Replay a selected fixture and render its recorded outcome with the live report UI. */
 export function DemoWorkspace() {
@@ -55,8 +54,6 @@ export function DemoWorkspace() {
   const scenario = examples[example];
   const original = runs[example];
   const run = (revised && original.revised) || original;
-  const hasPublicCitation = run.result && "customers" in run.result
-    && run.result.customers.some(({ citation }) => Boolean(citation?.video_url));
   const mode = original.lesson ? "learners" : "product";
   const end = queue.length + run.events.length;
   const loading = frame >= 0 && frame < end;
@@ -139,10 +136,6 @@ export function DemoWorkspace() {
     </div></header>
     <main id="workspace" className="demo-workspace" tabIndex={-1}>
       <header className="demo-intro">
-        <p className="demo-banner">
-          Recorded from a real live run on {recordingDate.format(new Date(run.recorded_at + "T00:00:00Z"))} · {run.models.join(" + ")}
-          {hasPublicCitation && " · click any citation to check the source."}
-        </p>
         <h1>Choose a demo scenario</h1>
         <p>Pick one of these five examples. The inputs are fixed, and each run replays in seconds.</p>
       </header>
