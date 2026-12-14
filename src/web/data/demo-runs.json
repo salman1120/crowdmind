@@ -1,0 +1,2662 @@
+{
+  "tiffin": {
+    "idea": {
+      "name": "Lunchbox Club",
+      "description": "A weekday lunch subscription for office teams",
+      "target_customer": "Office workers in Pune",
+      "price_inr": "1799.00",
+      "category": "tiffin and home food delivery"
+    },
+    "result": {
+      "customers": [
+        {
+          "name": "Anika",
+          "decision": "BUY",
+          "reason": "The offer fits my ₹3400 budget. My main consideration is price.",
+          "evidence_ref": null,
+          "citation": {
+            "quote": "A short trial would help me decide whether the price fits my budget.",
+            "video_url": "https://news.ycombinator.com/item?id=1001",
+            "source": "hacker_news",
+            "rating": null,
+            "author": null,
+            "license_name": null,
+            "date": null,
+            "is_fixture": true
+          },
+          "profile": {
+            "age": 72,
+            "age_band": "70–74",
+            "income_min_inr": 20000,
+            "income_max_inr": 25000,
+            "city_tier": "Tier-3 town",
+            "work_status": "Self-employed",
+            "occupation": "Trades worker",
+            "budget_inr": 3400
+          }
+        },
+        {
+          "name": "Dev",
+          "decision": "BUY",
+          "reason": "The offer fits my ₹3400 budget. My main consideration is convenience.",
+          "evidence_ref": null,
+          "citation": {
+            "quote": "A short trial would help me decide whether the price fits my budget.",
+            "video_url": "https://news.ycombinator.com/item?id=1001",
+            "source": "hacker_news",
+            "rating": null,
+            "author": null,
+            "license_name": null,
+            "date": null,
+            "is_fixture": true
+          },
+          "profile": {
+            "age": 26,
+            "age_band": "25–29",
+            "income_min_inr": 20000,
+            "income_max_inr": 25000,
+            "city_tier": "Tier-1 city",
+            "work_status": "Self-employed",
+            "occupation": "Service or sales worker",
+            "budget_inr": 3400
+          }
+        },
+        {
+          "name": "Leena",
+          "decision": "BUY",
+          "reason": "The offer fits my ₹2300 budget. My main consideration is quality.",
+          "evidence_ref": null,
+          "citation": {
+            "quote": "A short trial would help me decide whether the price fits my budget.",
+            "video_url": "https://news.ycombinator.com/item?id=1001",
+            "source": "hacker_news",
+            "rating": null,
+            "author": null,
+            "license_name": null,
+            "date": null,
+            "is_fixture": true
+          },
+          "profile": {
+            "age": 29,
+            "age_band": "25–29",
+            "income_min_inr": 20000,
+            "income_max_inr": 25000,
+            "city_tier": "Tier-1 city",
+            "work_status": "Self-employed",
+            "occupation": "Elementary occupation",
+            "budget_inr": 2300
+          }
+        },
+        {
+          "name": "Ravi",
+          "decision": "BUY",
+          "reason": "The offer fits my ₹2600 budget. My main consideration is flexibility.",
+          "evidence_ref": null,
+          "citation": {
+            "quote": "A short trial would help me decide whether the price fits my budget.",
+            "video_url": "https://news.ycombinator.com/item?id=1001",
+            "source": "hacker_news",
+            "rating": null,
+            "author": null,
+            "license_name": null,
+            "date": null,
+            "is_fixture": true
+          },
+          "profile": {
+            "age": 49,
+            "age_band": "45–49",
+            "income_min_inr": 25000,
+            "income_max_inr": 30000,
+            "city_tier": "Tier-1 city",
+            "work_status": "Salaried",
+            "occupation": "Trades worker",
+            "budget_inr": 2600
+          }
+        },
+        {
+          "name": "Sara",
+          "decision": "BUY",
+          "reason": "The offer fits my ₹5300 budget. My main consideration is reliability.",
+          "evidence_ref": null,
+          "citation": {
+            "quote": "A short trial would help me decide whether the price fits my budget.",
+            "video_url": "https://news.ycombinator.com/item?id=1001",
+            "source": "hacker_news",
+            "rating": null,
+            "author": null,
+            "license_name": null,
+            "date": null,
+            "is_fixture": true
+          },
+          "profile": {
+            "age": 48,
+            "age_band": "45–49",
+            "income_min_inr": 35000,
+            "income_max_inr": 40000,
+            "city_tier": "Tier-1 city",
+            "work_status": "Salaried",
+            "occupation": "Manager",
+            "budget_inr": 5300
+          }
+        }
+      ],
+      "buyPercent": 100,
+      "confidence_range": {
+        "low_percent": 56.55,
+        "high_percent": 100.0
+      },
+      "evidence": {
+        "search_phrase": "tiffin and home food delivery",
+        "city": null,
+        "city_search_used": false,
+        "has_hacker_news": true,
+        "has_app_store": false,
+        "has_stack_exchange": false,
+        "has_bluesky": false,
+        "has_mastodon": false,
+        "has_play_store": true,
+        "has_dataset": true,
+        "has_founder_evidence": false,
+        "video_count": 2,
+        "comment_count": 5,
+        "city_mentions": 0
+      },
+      "report": {
+        "before": {
+          "buy_count": 5,
+          "buy_percent": 100
+        },
+        "after": {
+          "buy_count": 5,
+          "buy_percent": 100
+        },
+        "initial_votes": [
+          "BUY",
+          "BUY",
+          "BUY",
+          "BUY",
+          "BUY"
+        ],
+        "objections": [],
+        "better_offer": {
+          "kind": "price",
+          "summary": "Keep the original terms and offer a lower introductory price.",
+          "price_inr": "1619.10"
+        },
+        "debate": [
+          {
+            "turns": [
+              {
+                "persona_id": 1,
+                "text": "The offer fits my ₹3400 budget. My main consideration is price.",
+                "decision": "BUY",
+                "objection": null
+              },
+              {
+                "persona_id": 2,
+                "text": "The offer fits my ₹3400 budget. My main consideration is convenience.",
+                "decision": "BUY",
+                "objection": null
+              },
+              {
+                "persona_id": 3,
+                "text": "The offer fits my ₹2300 budget. My main consideration is quality.",
+                "decision": "BUY",
+                "objection": null
+              },
+              {
+                "persona_id": 4,
+                "text": "The offer fits my ₹2600 budget. My main consideration is flexibility.",
+                "decision": "BUY",
+                "objection": null
+              },
+              {
+                "persona_id": 5,
+                "text": "The offer fits my ₹5300 budget. My main consideration is reliability.",
+                "decision": "BUY",
+                "objection": null
+              }
+            ],
+            "better_offer": {
+              "kind": "price",
+              "summary": "Keep the original terms and offer a lower introductory price.",
+              "price_inr": "1619.10"
+            }
+          },
+          {
+            "turns": [
+              {
+                "persona_id": 1,
+                "text": "My vote stays the same after hearing the panel. The offer fits my ₹3400 budget. My main consideration is price.",
+                "decision": "BUY",
+                "objection": null
+              },
+              {
+                "persona_id": 2,
+                "text": "My vote stays the same after hearing the panel. The offer fits my ₹3400 budget. My main consideration is convenience.",
+                "decision": "BUY",
+                "objection": null
+              },
+              {
+                "persona_id": 3,
+                "text": "My vote stays the same after hearing the panel. The offer fits my ₹2300 budget. My main consideration is quality.",
+                "decision": "BUY",
+                "objection": null
+              },
+              {
+                "persona_id": 4,
+                "text": "My vote stays the same after hearing the panel. The offer fits my ₹2600 budget. My main consideration is flexibility.",
+                "decision": "BUY",
+                "objection": null
+              },
+              {
+                "persona_id": 5,
+                "text": "My vote stays the same after hearing the panel. The offer fits my ₹5300 budget. My main consideration is reliability.",
+                "decision": "BUY",
+                "objection": null
+              }
+            ],
+            "better_offer": {
+              "kind": "price",
+              "summary": "Keep the original terms and offer a lower introductory price.",
+              "price_inr": "1619.10"
+            }
+          }
+        ],
+        "stop_reason": "stable_votes",
+        "bias_flags": [],
+        "segmentation": {
+          "city_tier": [
+            {
+              "label": "Tier-3 town",
+              "total": 1,
+              "before": {
+                "buy_count": 1,
+                "buy_percent": 100
+              },
+              "after": {
+                "buy_count": 1,
+                "buy_percent": 100
+              }
+            },
+            {
+              "label": "Tier-1 city",
+              "total": 4,
+              "before": {
+                "buy_count": 4,
+                "buy_percent": 100
+              },
+              "after": {
+                "buy_count": 4,
+                "buy_percent": 100
+              }
+            }
+          ],
+          "income_band": [
+            {
+              "label": "₹20,000–₹25,000/month",
+              "total": 3,
+              "before": {
+                "buy_count": 3,
+                "buy_percent": 100
+              },
+              "after": {
+                "buy_count": 3,
+                "buy_percent": 100
+              }
+            },
+            {
+              "label": "₹25,000–₹30,000/month",
+              "total": 1,
+              "before": {
+                "buy_count": 1,
+                "buy_percent": 100
+              },
+              "after": {
+                "buy_count": 1,
+                "buy_percent": 100
+              }
+            },
+            {
+              "label": "₹35,000–₹40,000/month",
+              "total": 1,
+              "before": {
+                "buy_count": 1,
+                "buy_percent": 100
+              },
+              "after": {
+                "buy_count": 1,
+                "buy_percent": 100
+              }
+            }
+          ],
+          "age_band": [
+            {
+              "label": "70–74",
+              "total": 1,
+              "before": {
+                "buy_count": 1,
+                "buy_percent": 100
+              },
+              "after": {
+                "buy_count": 1,
+                "buy_percent": 100
+              }
+            },
+            {
+              "label": "25–29",
+              "total": 2,
+              "before": {
+                "buy_count": 2,
+                "buy_percent": 100
+              },
+              "after": {
+                "buy_count": 2,
+                "buy_percent": 100
+              }
+            },
+            {
+              "label": "45–49",
+              "total": 2,
+              "before": {
+                "buy_count": 2,
+                "buy_percent": 100
+              },
+              "after": {
+                "buy_count": 2,
+                "buy_percent": 100
+              }
+            }
+          ]
+        },
+        "quality_check": {
+          "reason_support": {
+            "score": 5,
+            "note": "Mock check uses shared words."
+          },
+          "objection_alignment": {
+            "score": 5,
+            "note": "Mock objections come from the debate turns."
+          },
+          "offer_fit": {
+            "score": 3,
+            "note": "Mock offer tests an introductory discount."
+          },
+          "unsupported_persona_ids": []
+        }
+      }
+    },
+    "error": null,
+    "events": [
+      {
+        "seq": 1,
+        "kind": "progress",
+        "step": "research",
+        "progress": 0
+      },
+      {
+        "seq": 2,
+        "kind": "progress",
+        "step": "personas",
+        "progress": 33
+      },
+      {
+        "seq": 3,
+        "kind": "progress",
+        "step": "initial_votes",
+        "progress": 66
+      },
+      {
+        "seq": 4,
+        "kind": "reaction",
+        "persona_id": 1,
+        "name": "Anika",
+        "decision": "BUY",
+        "text": "The offer fits my ₹3400 budget. My main consideration is price."
+      },
+      {
+        "seq": 5,
+        "kind": "reaction",
+        "persona_id": 2,
+        "name": "Dev",
+        "decision": "BUY",
+        "text": "The offer fits my ₹3400 budget. My main consideration is convenience."
+      },
+      {
+        "seq": 6,
+        "kind": "reaction",
+        "persona_id": 3,
+        "name": "Leena",
+        "decision": "BUY",
+        "text": "The offer fits my ₹2300 budget. My main consideration is quality."
+      },
+      {
+        "seq": 7,
+        "kind": "reaction",
+        "persona_id": 4,
+        "name": "Ravi",
+        "decision": "BUY",
+        "text": "The offer fits my ₹2600 budget. My main consideration is flexibility."
+      },
+      {
+        "seq": 8,
+        "kind": "reaction",
+        "persona_id": 5,
+        "name": "Sara",
+        "decision": "BUY",
+        "text": "The offer fits my ₹5300 budget. My main consideration is reliability."
+      },
+      {
+        "seq": 9,
+        "kind": "progress",
+        "step": "debate",
+        "progress": 78
+      },
+      {
+        "seq": 10,
+        "kind": "debate_turn",
+        "round": 1,
+        "persona_id": 1,
+        "decision": "BUY",
+        "name": "Anika",
+        "text": "The offer fits my ₹3400 budget. My main consideration is price."
+      },
+      {
+        "seq": 11,
+        "kind": "debate_turn",
+        "round": 1,
+        "persona_id": 2,
+        "decision": "BUY",
+        "name": "Dev",
+        "text": "The offer fits my ₹3400 budget. My main consideration is convenience."
+      },
+      {
+        "seq": 12,
+        "kind": "debate_turn",
+        "round": 1,
+        "persona_id": 3,
+        "decision": "BUY",
+        "name": "Leena",
+        "text": "The offer fits my ₹2300 budget. My main consideration is quality."
+      },
+      {
+        "seq": 13,
+        "kind": "debate_turn",
+        "round": 1,
+        "persona_id": 4,
+        "decision": "BUY",
+        "name": "Ravi",
+        "text": "The offer fits my ₹2600 budget. My main consideration is flexibility."
+      },
+      {
+        "seq": 14,
+        "kind": "debate_turn",
+        "round": 1,
+        "persona_id": 5,
+        "decision": "BUY",
+        "name": "Sara",
+        "text": "The offer fits my ₹5300 budget. My main consideration is reliability."
+      },
+      {
+        "seq": 15,
+        "kind": "progress",
+        "step": "debate",
+        "progress": 83
+      },
+      {
+        "seq": 16,
+        "kind": "debate_turn",
+        "round": 2,
+        "persona_id": 1,
+        "decision": "BUY",
+        "name": "Anika",
+        "text": "My vote stays the same after hearing the panel. The offer fits my ₹3400 budget. My main consideration is price."
+      },
+      {
+        "seq": 17,
+        "kind": "debate_turn",
+        "round": 2,
+        "persona_id": 2,
+        "decision": "BUY",
+        "name": "Dev",
+        "text": "My vote stays the same after hearing the panel. The offer fits my ₹3400 budget. My main consideration is convenience."
+      },
+      {
+        "seq": 18,
+        "kind": "debate_turn",
+        "round": 2,
+        "persona_id": 3,
+        "decision": "BUY",
+        "name": "Leena",
+        "text": "My vote stays the same after hearing the panel. The offer fits my ₹2300 budget. My main consideration is quality."
+      },
+      {
+        "seq": 19,
+        "kind": "debate_turn",
+        "round": 2,
+        "persona_id": 4,
+        "decision": "BUY",
+        "name": "Ravi",
+        "text": "My vote stays the same after hearing the panel. The offer fits my ₹2600 budget. My main consideration is flexibility."
+      },
+      {
+        "seq": 20,
+        "kind": "debate_turn",
+        "round": 2,
+        "persona_id": 5,
+        "decision": "BUY",
+        "name": "Sara",
+        "text": "My vote stays the same after hearing the panel. The offer fits my ₹5300 budget. My main consideration is reliability."
+      },
+      {
+        "seq": 21,
+        "kind": "progress",
+        "step": "report",
+        "progress": 95
+      }
+    ],
+    "comparison": null,
+    "revised": {
+      "result": {
+        "customers": [
+          {
+            "name": "Anika",
+            "decision": "BUY",
+            "reason": "The offer fits my ₹3400 budget. My main consideration is price.",
+            "evidence_ref": null,
+            "citation": {
+              "quote": "A short trial would help me decide whether the price fits my budget.",
+              "video_url": "https://news.ycombinator.com/item?id=1001",
+              "source": "hacker_news",
+              "rating": null,
+              "author": null,
+              "license_name": null,
+              "date": null,
+              "is_fixture": true
+            },
+            "profile": {
+              "age": 72,
+              "age_band": "70–74",
+              "income_min_inr": 20000,
+              "income_max_inr": 25000,
+              "city_tier": "Tier-3 town",
+              "work_status": "Self-employed",
+              "occupation": "Trades worker",
+              "budget_inr": 3400
+            }
+          },
+          {
+            "name": "Dev",
+            "decision": "BUY",
+            "reason": "The offer fits my ₹3400 budget. My main consideration is convenience.",
+            "evidence_ref": null,
+            "citation": {
+              "quote": "A short trial would help me decide whether the price fits my budget.",
+              "video_url": "https://news.ycombinator.com/item?id=1001",
+              "source": "hacker_news",
+              "rating": null,
+              "author": null,
+              "license_name": null,
+              "date": null,
+              "is_fixture": true
+            },
+            "profile": {
+              "age": 26,
+              "age_band": "25–29",
+              "income_min_inr": 20000,
+              "income_max_inr": 25000,
+              "city_tier": "Tier-1 city",
+              "work_status": "Self-employed",
+              "occupation": "Service or sales worker",
+              "budget_inr": 3400
+            }
+          },
+          {
+            "name": "Leena",
+            "decision": "BUY",
+            "reason": "The offer fits my ₹2300 budget. My main consideration is quality.",
+            "evidence_ref": null,
+            "citation": {
+              "quote": "A short trial would help me decide whether the price fits my budget.",
+              "video_url": "https://news.ycombinator.com/item?id=1001",
+              "source": "hacker_news",
+              "rating": null,
+              "author": null,
+              "license_name": null,
+              "date": null,
+              "is_fixture": true
+            },
+            "profile": {
+              "age": 29,
+              "age_band": "25–29",
+              "income_min_inr": 20000,
+              "income_max_inr": 25000,
+              "city_tier": "Tier-1 city",
+              "work_status": "Self-employed",
+              "occupation": "Elementary occupation",
+              "budget_inr": 2300
+            }
+          },
+          {
+            "name": "Ravi",
+            "decision": "BUY",
+            "reason": "The offer fits my ₹2600 budget. My main consideration is flexibility.",
+            "evidence_ref": null,
+            "citation": {
+              "quote": "A short trial would help me decide whether the price fits my budget.",
+              "video_url": "https://news.ycombinator.com/item?id=1001",
+              "source": "hacker_news",
+              "rating": null,
+              "author": null,
+              "license_name": null,
+              "date": null,
+              "is_fixture": true
+            },
+            "profile": {
+              "age": 49,
+              "age_band": "45–49",
+              "income_min_inr": 25000,
+              "income_max_inr": 30000,
+              "city_tier": "Tier-1 city",
+              "work_status": "Salaried",
+              "occupation": "Trades worker",
+              "budget_inr": 2600
+            }
+          },
+          {
+            "name": "Sara",
+            "decision": "BUY",
+            "reason": "The offer fits my ₹5300 budget. My main consideration is reliability.",
+            "evidence_ref": null,
+            "citation": {
+              "quote": "A short trial would help me decide whether the price fits my budget.",
+              "video_url": "https://news.ycombinator.com/item?id=1001",
+              "source": "hacker_news",
+              "rating": null,
+              "author": null,
+              "license_name": null,
+              "date": null,
+              "is_fixture": true
+            },
+            "profile": {
+              "age": 48,
+              "age_band": "45–49",
+              "income_min_inr": 35000,
+              "income_max_inr": 40000,
+              "city_tier": "Tier-1 city",
+              "work_status": "Salaried",
+              "occupation": "Manager",
+              "budget_inr": 5300
+            }
+          }
+        ],
+        "buyPercent": 100,
+        "confidence_range": {
+          "low_percent": 56.55,
+          "high_percent": 100.0
+        },
+        "evidence": {
+          "search_phrase": "tiffin and home food delivery",
+          "city": null,
+          "city_search_used": false,
+          "has_hacker_news": true,
+          "has_app_store": false,
+          "has_stack_exchange": false,
+          "has_bluesky": false,
+          "has_mastodon": false,
+          "has_play_store": true,
+          "has_dataset": true,
+          "has_founder_evidence": false,
+          "video_count": 2,
+          "comment_count": 5,
+          "city_mentions": 0
+        },
+        "report": {
+          "before": {
+            "buy_count": 5,
+            "buy_percent": 100
+          },
+          "after": {
+            "buy_count": 5,
+            "buy_percent": 100
+          },
+          "initial_votes": [
+            "BUY",
+            "BUY",
+            "BUY",
+            "BUY",
+            "BUY"
+          ],
+          "objections": [],
+          "better_offer": {
+            "kind": "price",
+            "summary": "Keep the original terms and offer a lower introductory price.",
+            "price_inr": "1457.19"
+          },
+          "debate": [
+            {
+              "turns": [
+                {
+                  "persona_id": 1,
+                  "text": "The offer fits my ₹3400 budget. My main consideration is price.",
+                  "decision": "BUY",
+                  "objection": null
+                },
+                {
+                  "persona_id": 2,
+                  "text": "The offer fits my ₹3400 budget. My main consideration is convenience.",
+                  "decision": "BUY",
+                  "objection": null
+                },
+                {
+                  "persona_id": 3,
+                  "text": "The offer fits my ₹2300 budget. My main consideration is quality.",
+                  "decision": "BUY",
+                  "objection": null
+                },
+                {
+                  "persona_id": 4,
+                  "text": "The offer fits my ₹2600 budget. My main consideration is flexibility.",
+                  "decision": "BUY",
+                  "objection": null
+                },
+                {
+                  "persona_id": 5,
+                  "text": "The offer fits my ₹5300 budget. My main consideration is reliability.",
+                  "decision": "BUY",
+                  "objection": null
+                }
+              ],
+              "better_offer": {
+                "kind": "price",
+                "summary": "Keep the original terms and offer a lower introductory price.",
+                "price_inr": "1457.19"
+              }
+            },
+            {
+              "turns": [
+                {
+                  "persona_id": 1,
+                  "text": "My vote stays the same after hearing the panel. The offer fits my ₹3400 budget. My main consideration is price.",
+                  "decision": "BUY",
+                  "objection": null
+                },
+                {
+                  "persona_id": 2,
+                  "text": "My vote stays the same after hearing the panel. The offer fits my ₹3400 budget. My main consideration is convenience.",
+                  "decision": "BUY",
+                  "objection": null
+                },
+                {
+                  "persona_id": 3,
+                  "text": "My vote stays the same after hearing the panel. The offer fits my ₹2300 budget. My main consideration is quality.",
+                  "decision": "BUY",
+                  "objection": null
+                },
+                {
+                  "persona_id": 4,
+                  "text": "My vote stays the same after hearing the panel. The offer fits my ₹2600 budget. My main consideration is flexibility.",
+                  "decision": "BUY",
+                  "objection": null
+                },
+                {
+                  "persona_id": 5,
+                  "text": "My vote stays the same after hearing the panel. The offer fits my ₹5300 budget. My main consideration is reliability.",
+                  "decision": "BUY",
+                  "objection": null
+                }
+              ],
+              "better_offer": {
+                "kind": "price",
+                "summary": "Keep the original terms and offer a lower introductory price.",
+                "price_inr": "1457.19"
+              }
+            }
+          ],
+          "stop_reason": "stable_votes",
+          "bias_flags": [],
+          "segmentation": {
+            "city_tier": [
+              {
+                "label": "Tier-3 town",
+                "total": 1,
+                "before": {
+                  "buy_count": 1,
+                  "buy_percent": 100
+                },
+                "after": {
+                  "buy_count": 1,
+                  "buy_percent": 100
+                }
+              },
+              {
+                "label": "Tier-1 city",
+                "total": 4,
+                "before": {
+                  "buy_count": 4,
+                  "buy_percent": 100
+                },
+                "after": {
+                  "buy_count": 4,
+                  "buy_percent": 100
+                }
+              }
+            ],
+            "income_band": [
+              {
+                "label": "₹20,000–₹25,000/month",
+                "total": 3,
+                "before": {
+                  "buy_count": 3,
+                  "buy_percent": 100
+                },
+                "after": {
+                  "buy_count": 3,
+                  "buy_percent": 100
+                }
+              },
+              {
+                "label": "₹25,000–₹30,000/month",
+                "total": 1,
+                "before": {
+                  "buy_count": 1,
+                  "buy_percent": 100
+                },
+                "after": {
+                  "buy_count": 1,
+                  "buy_percent": 100
+                }
+              },
+              {
+                "label": "₹35,000–₹40,000/month",
+                "total": 1,
+                "before": {
+                  "buy_count": 1,
+                  "buy_percent": 100
+                },
+                "after": {
+                  "buy_count": 1,
+                  "buy_percent": 100
+                }
+              }
+            ],
+            "age_band": [
+              {
+                "label": "70–74",
+                "total": 1,
+                "before": {
+                  "buy_count": 1,
+                  "buy_percent": 100
+                },
+                "after": {
+                  "buy_count": 1,
+                  "buy_percent": 100
+                }
+              },
+              {
+                "label": "25–29",
+                "total": 2,
+                "before": {
+                  "buy_count": 2,
+                  "buy_percent": 100
+                },
+                "after": {
+                  "buy_count": 2,
+                  "buy_percent": 100
+                }
+              },
+              {
+                "label": "45–49",
+                "total": 2,
+                "before": {
+                  "buy_count": 2,
+                  "buy_percent": 100
+                },
+                "after": {
+                  "buy_count": 2,
+                  "buy_percent": 100
+                }
+              }
+            ]
+          },
+          "quality_check": {
+            "reason_support": {
+              "score": 5,
+              "note": "Mock check uses shared words."
+            },
+            "objection_alignment": {
+              "score": 5,
+              "note": "Mock objections come from the debate turns."
+            },
+            "offer_fit": {
+              "score": 3,
+              "note": "Mock offer tests an introductory discount."
+            },
+            "unsupported_persona_ids": []
+          }
+        }
+      },
+      "error": null,
+      "events": [
+        {
+          "seq": 1,
+          "kind": "progress",
+          "step": "research",
+          "progress": 0
+        },
+        {
+          "seq": 2,
+          "kind": "progress",
+          "step": "personas",
+          "progress": 33
+        },
+        {
+          "seq": 3,
+          "kind": "progress",
+          "step": "initial_votes",
+          "progress": 66
+        },
+        {
+          "seq": 4,
+          "kind": "reaction",
+          "persona_id": 1,
+          "name": "Anika",
+          "decision": "BUY",
+          "text": "The offer fits my ₹3400 budget. My main consideration is price."
+        },
+        {
+          "seq": 5,
+          "kind": "reaction",
+          "persona_id": 2,
+          "name": "Dev",
+          "decision": "BUY",
+          "text": "The offer fits my ₹3400 budget. My main consideration is convenience."
+        },
+        {
+          "seq": 6,
+          "kind": "reaction",
+          "persona_id": 3,
+          "name": "Leena",
+          "decision": "BUY",
+          "text": "The offer fits my ₹2300 budget. My main consideration is quality."
+        },
+        {
+          "seq": 7,
+          "kind": "reaction",
+          "persona_id": 4,
+          "name": "Ravi",
+          "decision": "BUY",
+          "text": "The offer fits my ₹2600 budget. My main consideration is flexibility."
+        },
+        {
+          "seq": 8,
+          "kind": "reaction",
+          "persona_id": 5,
+          "name": "Sara",
+          "decision": "BUY",
+          "text": "The offer fits my ₹5300 budget. My main consideration is reliability."
+        },
+        {
+          "seq": 9,
+          "kind": "progress",
+          "step": "debate",
+          "progress": 78
+        },
+        {
+          "seq": 10,
+          "kind": "debate_turn",
+          "round": 1,
+          "persona_id": 1,
+          "decision": "BUY",
+          "name": "Anika",
+          "text": "The offer fits my ₹3400 budget. My main consideration is price."
+        },
+        {
+          "seq": 11,
+          "kind": "debate_turn",
+          "round": 1,
+          "persona_id": 2,
+          "decision": "BUY",
+          "name": "Dev",
+          "text": "The offer fits my ₹3400 budget. My main consideration is convenience."
+        },
+        {
+          "seq": 12,
+          "kind": "debate_turn",
+          "round": 1,
+          "persona_id": 3,
+          "decision": "BUY",
+          "name": "Leena",
+          "text": "The offer fits my ₹2300 budget. My main consideration is quality."
+        },
+        {
+          "seq": 13,
+          "kind": "debate_turn",
+          "round": 1,
+          "persona_id": 4,
+          "decision": "BUY",
+          "name": "Ravi",
+          "text": "The offer fits my ₹2600 budget. My main consideration is flexibility."
+        },
+        {
+          "seq": 14,
+          "kind": "debate_turn",
+          "round": 1,
+          "persona_id": 5,
+          "decision": "BUY",
+          "name": "Sara",
+          "text": "The offer fits my ₹5300 budget. My main consideration is reliability."
+        },
+        {
+          "seq": 15,
+          "kind": "progress",
+          "step": "debate",
+          "progress": 83
+        },
+        {
+          "seq": 16,
+          "kind": "debate_turn",
+          "round": 2,
+          "persona_id": 1,
+          "decision": "BUY",
+          "name": "Anika",
+          "text": "My vote stays the same after hearing the panel. The offer fits my ₹3400 budget. My main consideration is price."
+        },
+        {
+          "seq": 17,
+          "kind": "debate_turn",
+          "round": 2,
+          "persona_id": 2,
+          "decision": "BUY",
+          "name": "Dev",
+          "text": "My vote stays the same after hearing the panel. The offer fits my ₹3400 budget. My main consideration is convenience."
+        },
+        {
+          "seq": 18,
+          "kind": "debate_turn",
+          "round": 2,
+          "persona_id": 3,
+          "decision": "BUY",
+          "name": "Leena",
+          "text": "My vote stays the same after hearing the panel. The offer fits my ₹2300 budget. My main consideration is quality."
+        },
+        {
+          "seq": 19,
+          "kind": "debate_turn",
+          "round": 2,
+          "persona_id": 4,
+          "decision": "BUY",
+          "name": "Ravi",
+          "text": "My vote stays the same after hearing the panel. The offer fits my ₹2600 budget. My main consideration is flexibility."
+        },
+        {
+          "seq": 20,
+          "kind": "debate_turn",
+          "round": 2,
+          "persona_id": 5,
+          "decision": "BUY",
+          "name": "Sara",
+          "text": "My vote stays the same after hearing the panel. The offer fits my ₹5300 budget. My main consideration is reliability."
+        },
+        {
+          "seq": 21,
+          "kind": "progress",
+          "step": "report",
+          "progress": 95
+        }
+      ],
+      "comparison": {
+        "original_before": {
+          "buy_count": 5,
+          "buy_percent": 100
+        },
+        "original_after": {
+          "buy_count": 5,
+          "buy_percent": 100
+        },
+        "changes": []
+      }
+    }
+  },
+  "fitness-low-intent": {
+    "idea": {
+      "name": "Morning Move",
+      "description": "Short guided fitness sessions with progress tracking",
+      "target_customer": "Busy professionals who exercise at home",
+      "price_inr": "6999.00",
+      "category": "fitness app subscription"
+    },
+    "result": {
+      "customers": [
+        {
+          "name": "Anika",
+          "decision": "NO",
+          "reason": "The original price is above my ₹5,300 budget.",
+          "evidence_ref": null,
+          "citation": {
+            "quote": "The subscription price matters because I already pay for a gym.",
+            "video_url": "https://www.youtube.com/watch?v=Demo1000001",
+            "source": "youtube",
+            "rating": null,
+            "author": null,
+            "license_name": null,
+            "date": null,
+            "is_fixture": true
+          },
+          "profile": {
+            "age": 77,
+            "age_band": "75–79",
+            "income_min_inr": 35000,
+            "income_max_inr": 40000,
+            "city_tier": "Tier-1 city",
+            "work_status": "Salaried",
+            "occupation": "Elementary occupation",
+            "budget_inr": 5300
+          }
+        },
+        {
+          "name": "Dev",
+          "decision": "NO",
+          "reason": "The original price is above my ₹3,400 budget.",
+          "evidence_ref": null,
+          "citation": {
+            "quote": "Reliable progress tracking is more useful to me than extra videos.",
+            "video_url": "https://play.google.com/store/apps/details?id=example.demo",
+            "source": "play_store",
+            "rating": null,
+            "author": null,
+            "license_name": null,
+            "date": null,
+            "is_fixture": true
+          },
+          "profile": {
+            "age": 71,
+            "age_band": "70–74",
+            "income_min_inr": 20000,
+            "income_max_inr": 25000,
+            "city_tier": "Tier-2 city",
+            "work_status": "Self-employed",
+            "occupation": "Professional",
+            "budget_inr": 3400
+          }
+        },
+        {
+          "name": "Leena",
+          "decision": "NO",
+          "reason": "The original price is above my ₹3,400 budget.",
+          "evidence_ref": null,
+          "citation": {
+            "quote": "Reliable progress tracking is more useful to me than extra videos.",
+            "video_url": "https://play.google.com/store/apps/details?id=example.demo",
+            "source": "play_store",
+            "rating": null,
+            "author": null,
+            "license_name": null,
+            "date": null,
+            "is_fixture": true
+          },
+          "profile": {
+            "age": 39,
+            "age_band": "35–39",
+            "income_min_inr": 20000,
+            "income_max_inr": 25000,
+            "city_tier": "Tier-2 city",
+            "work_status": "Self-employed",
+            "occupation": "Service or sales worker",
+            "budget_inr": 3400
+          }
+        },
+        {
+          "name": "Ravi",
+          "decision": "NO",
+          "reason": "The original price is above my ₹1,700 budget.",
+          "evidence_ref": null,
+          "citation": {
+            "quote": "Reliable progress tracking is more useful to me than extra videos.",
+            "video_url": "https://play.google.com/store/apps/details?id=example.demo",
+            "source": "play_store",
+            "rating": null,
+            "author": null,
+            "license_name": null,
+            "date": null,
+            "is_fixture": true
+          },
+          "profile": {
+            "age": 32,
+            "age_band": "30–34",
+            "income_min_inr": 15000,
+            "income_max_inr": 20000,
+            "city_tier": "Tier-1 city",
+            "work_status": "Salaried",
+            "occupation": "Service or sales worker",
+            "budget_inr": 1700
+          }
+        },
+        {
+          "name": "Sara",
+          "decision": "NO",
+          "reason": "The original price is above my ₹3,900 budget.",
+          "evidence_ref": null,
+          "citation": {
+            "quote": "Reliable progress tracking is more useful to me than extra videos.",
+            "video_url": "https://play.google.com/store/apps/details?id=example.demo",
+            "source": "play_store",
+            "rating": null,
+            "author": null,
+            "license_name": null,
+            "date": null,
+            "is_fixture": true
+          },
+          "profile": {
+            "age": 31,
+            "age_band": "30–34",
+            "income_min_inr": 25000,
+            "income_max_inr": 30000,
+            "city_tier": "Tier-1 city",
+            "work_status": "Salaried",
+            "occupation": "Elementary occupation",
+            "budget_inr": 3900
+          }
+        }
+      ],
+      "buyPercent": 0,
+      "confidence_range": {
+        "low_percent": 0.0,
+        "high_percent": 43.45
+      },
+      "evidence": {
+        "search_phrase": "fitness app subscription",
+        "city": null,
+        "city_search_used": false,
+        "has_hacker_news": true,
+        "has_app_store": false,
+        "has_stack_exchange": false,
+        "has_bluesky": false,
+        "has_mastodon": false,
+        "has_play_store": true,
+        "has_dataset": true,
+        "has_founder_evidence": false,
+        "video_count": 2,
+        "comment_count": 5,
+        "city_mentions": 0
+      },
+      "report": {
+        "before": {
+          "buy_count": 0,
+          "buy_percent": 0
+        },
+        "after": {
+          "buy_count": 0,
+          "buy_percent": 0
+        },
+        "initial_votes": [
+          "NO",
+          "NO",
+          "NO",
+          "NO",
+          "NO"
+        ],
+        "objections": [
+          {
+            "label": "Budget concern",
+            "count": 5,
+            "persona_ids": [
+              1,
+              2,
+              3,
+              4,
+              5
+            ]
+          }
+        ],
+        "better_offer": {
+          "kind": "price",
+          "summary": "Keep the original terms and offer a lower introductory price.",
+          "price_inr": "6299.10"
+        },
+        "debate": [
+          {
+            "turns": [
+              {
+                "persona_id": 1,
+                "text": "The original price is above my ₹5,300 budget.",
+                "decision": "NO",
+                "objection": "Budget"
+              },
+              {
+                "persona_id": 2,
+                "text": "The original price is above my ₹3,400 budget.",
+                "decision": "NO",
+                "objection": "Budget"
+              },
+              {
+                "persona_id": 3,
+                "text": "The original price is above my ₹3,400 budget.",
+                "decision": "NO",
+                "objection": "Budget"
+              },
+              {
+                "persona_id": 4,
+                "text": "The original price is above my ₹1,700 budget.",
+                "decision": "NO",
+                "objection": "Budget"
+              },
+              {
+                "persona_id": 5,
+                "text": "The original price is above my ₹3,900 budget.",
+                "decision": "NO",
+                "objection": "Budget"
+              }
+            ],
+            "better_offer": {
+              "kind": "price",
+              "summary": "Keep the original terms and offer a lower introductory price.",
+              "price_inr": "6299.10"
+            }
+          },
+          {
+            "turns": [
+              {
+                "persona_id": 1,
+                "text": "The original price is above my ₹5,300 budget.",
+                "decision": "NO",
+                "objection": "Budget"
+              },
+              {
+                "persona_id": 2,
+                "text": "The original price is above my ₹3,400 budget.",
+                "decision": "NO",
+                "objection": "Budget"
+              },
+              {
+                "persona_id": 3,
+                "text": "The original price is above my ₹3,400 budget.",
+                "decision": "NO",
+                "objection": "Budget"
+              },
+              {
+                "persona_id": 4,
+                "text": "The original price is above my ₹1,700 budget.",
+                "decision": "NO",
+                "objection": "Budget"
+              },
+              {
+                "persona_id": 5,
+                "text": "The original price is above my ₹3,900 budget.",
+                "decision": "NO",
+                "objection": "Budget"
+              }
+            ],
+            "better_offer": {
+              "kind": "price",
+              "summary": "Keep the original terms and offer a lower introductory price.",
+              "price_inr": "6299.10"
+            }
+          }
+        ],
+        "stop_reason": "stable_votes",
+        "bias_flags": null,
+        "segmentation": {
+          "city_tier": [
+            {
+              "label": "Tier-1 city",
+              "total": 3,
+              "before": {
+                "buy_count": 0,
+                "buy_percent": 0
+              },
+              "after": {
+                "buy_count": 0,
+                "buy_percent": 0
+              }
+            },
+            {
+              "label": "Tier-2 city",
+              "total": 2,
+              "before": {
+                "buy_count": 0,
+                "buy_percent": 0
+              },
+              "after": {
+                "buy_count": 0,
+                "buy_percent": 0
+              }
+            }
+          ],
+          "income_band": [
+            {
+              "label": "₹35,000–₹40,000/month",
+              "total": 1,
+              "before": {
+                "buy_count": 0,
+                "buy_percent": 0
+              },
+              "after": {
+                "buy_count": 0,
+                "buy_percent": 0
+              }
+            },
+            {
+              "label": "₹20,000–₹25,000/month",
+              "total": 2,
+              "before": {
+                "buy_count": 0,
+                "buy_percent": 0
+              },
+              "after": {
+                "buy_count": 0,
+                "buy_percent": 0
+              }
+            },
+            {
+              "label": "₹15,000–₹20,000/month",
+              "total": 1,
+              "before": {
+                "buy_count": 0,
+                "buy_percent": 0
+              },
+              "after": {
+                "buy_count": 0,
+                "buy_percent": 0
+              }
+            },
+            {
+              "label": "₹25,000–₹30,000/month",
+              "total": 1,
+              "before": {
+                "buy_count": 0,
+                "buy_percent": 0
+              },
+              "after": {
+                "buy_count": 0,
+                "buy_percent": 0
+              }
+            }
+          ],
+          "age_band": [
+            {
+              "label": "75–79",
+              "total": 1,
+              "before": {
+                "buy_count": 0,
+                "buy_percent": 0
+              },
+              "after": {
+                "buy_count": 0,
+                "buy_percent": 0
+              }
+            },
+            {
+              "label": "70–74",
+              "total": 1,
+              "before": {
+                "buy_count": 0,
+                "buy_percent": 0
+              },
+              "after": {
+                "buy_count": 0,
+                "buy_percent": 0
+              }
+            },
+            {
+              "label": "35–39",
+              "total": 1,
+              "before": {
+                "buy_count": 0,
+                "buy_percent": 0
+              },
+              "after": {
+                "buy_count": 0,
+                "buy_percent": 0
+              }
+            },
+            {
+              "label": "30–34",
+              "total": 2,
+              "before": {
+                "buy_count": 0,
+                "buy_percent": 0
+              },
+              "after": {
+                "buy_count": 0,
+                "buy_percent": 0
+              }
+            }
+          ]
+        },
+        "quality_check": {
+          "reason_support": {
+            "score": 1,
+            "note": "Mock check uses shared words."
+          },
+          "objection_alignment": {
+            "score": 5,
+            "note": "Mock objections come from the debate turns."
+          },
+          "offer_fit": {
+            "score": 3,
+            "note": "Mock offer tests an introductory discount."
+          },
+          "unsupported_persona_ids": [
+            2,
+            3,
+            4,
+            5
+          ]
+        }
+      }
+    },
+    "error": null,
+    "events": [
+      {
+        "seq": 1,
+        "kind": "progress",
+        "step": "research",
+        "progress": 0
+      },
+      {
+        "seq": 2,
+        "kind": "progress",
+        "step": "personas",
+        "progress": 33
+      },
+      {
+        "seq": 3,
+        "kind": "progress",
+        "step": "initial_votes",
+        "progress": 66
+      },
+      {
+        "seq": 4,
+        "kind": "reaction",
+        "persona_id": 1,
+        "name": "Anika",
+        "decision": "NO",
+        "text": "The original price is above my ₹5,300 budget."
+      },
+      {
+        "seq": 5,
+        "kind": "reaction",
+        "persona_id": 2,
+        "name": "Dev",
+        "decision": "NO",
+        "text": "The original price is above my ₹3,400 budget."
+      },
+      {
+        "seq": 6,
+        "kind": "reaction",
+        "persona_id": 3,
+        "name": "Leena",
+        "decision": "NO",
+        "text": "The original price is above my ₹3,400 budget."
+      },
+      {
+        "seq": 7,
+        "kind": "reaction",
+        "persona_id": 4,
+        "name": "Ravi",
+        "decision": "NO",
+        "text": "The original price is above my ₹1,700 budget."
+      },
+      {
+        "seq": 8,
+        "kind": "reaction",
+        "persona_id": 5,
+        "name": "Sara",
+        "decision": "NO",
+        "text": "The original price is above my ₹3,900 budget."
+      },
+      {
+        "seq": 9,
+        "kind": "progress",
+        "step": "debate",
+        "progress": 78
+      },
+      {
+        "seq": 10,
+        "kind": "debate_turn",
+        "round": 1,
+        "persona_id": 1,
+        "decision": "NO",
+        "name": "Anika",
+        "text": "The original price is above my ₹5,300 budget."
+      },
+      {
+        "seq": 11,
+        "kind": "debate_turn",
+        "round": 1,
+        "persona_id": 2,
+        "decision": "NO",
+        "name": "Dev",
+        "text": "The original price is above my ₹3,400 budget."
+      },
+      {
+        "seq": 12,
+        "kind": "debate_turn",
+        "round": 1,
+        "persona_id": 3,
+        "decision": "NO",
+        "name": "Leena",
+        "text": "The original price is above my ₹3,400 budget."
+      },
+      {
+        "seq": 13,
+        "kind": "debate_turn",
+        "round": 1,
+        "persona_id": 4,
+        "decision": "NO",
+        "name": "Ravi",
+        "text": "The original price is above my ₹1,700 budget."
+      },
+      {
+        "seq": 14,
+        "kind": "debate_turn",
+        "round": 1,
+        "persona_id": 5,
+        "decision": "NO",
+        "name": "Sara",
+        "text": "The original price is above my ₹3,900 budget."
+      },
+      {
+        "seq": 15,
+        "kind": "progress",
+        "step": "debate",
+        "progress": 83
+      },
+      {
+        "seq": 16,
+        "kind": "debate_turn",
+        "round": 2,
+        "persona_id": 1,
+        "decision": "NO",
+        "name": "Anika",
+        "text": "The original price is above my ₹5,300 budget."
+      },
+      {
+        "seq": 17,
+        "kind": "debate_turn",
+        "round": 2,
+        "persona_id": 2,
+        "decision": "NO",
+        "name": "Dev",
+        "text": "The original price is above my ₹3,400 budget."
+      },
+      {
+        "seq": 18,
+        "kind": "debate_turn",
+        "round": 2,
+        "persona_id": 3,
+        "decision": "NO",
+        "name": "Leena",
+        "text": "The original price is above my ₹3,400 budget."
+      },
+      {
+        "seq": 19,
+        "kind": "debate_turn",
+        "round": 2,
+        "persona_id": 4,
+        "decision": "NO",
+        "name": "Ravi",
+        "text": "The original price is above my ₹1,700 budget."
+      },
+      {
+        "seq": 20,
+        "kind": "debate_turn",
+        "round": 2,
+        "persona_id": 5,
+        "decision": "NO",
+        "name": "Sara",
+        "text": "The original price is above my ₹3,900 budget."
+      },
+      {
+        "seq": 21,
+        "kind": "progress",
+        "step": "report",
+        "progress": 95
+      }
+    ],
+    "comparison": null
+  },
+  "fitness-failure": {
+    "idea": {
+      "name": "Morning Move",
+      "description": "Short guided fitness sessions with progress tracking",
+      "target_customer": "Busy professionals who exercise at home",
+      "price_inr": "699.00",
+      "category": "fitness app subscription"
+    },
+    "result": null,
+    "error": {
+      "code": "INSUFFICIENT_EVIDENCE",
+      "message": "Not enough relevant comments. Try adding a category."
+    },
+    "events": [
+      {
+        "seq": 1,
+        "kind": "progress",
+        "step": "research",
+        "progress": 0
+      }
+    ],
+    "comparison": null
+  },
+  "fitness-csv": {
+    "idea": {
+      "name": "Morning Move",
+      "description": "Short guided fitness sessions with progress tracking",
+      "target_customer": "Busy professionals who exercise at home",
+      "price_inr": "699.00",
+      "category": "fitness app subscription"
+    },
+    "file": {
+      "filename": "fitness-feedback.csv",
+      "content": "Feedback,Date\nShort sessions fit my mornings,2026-12-01\nI want progress tracking without extra videos,2026-12-01\nI would pay for clear coaching,2026-12-02\nTravel makes a pause option important,2026-12-03\nI compare subscriptions with my gym membership,2026-12-04",
+      "text_column": 0,
+      "date_column": 1
+    },
+    "result": {
+      "customers": [
+        {
+          "name": "Anika",
+          "decision": "BUY",
+          "reason": "The offer fits my ₹2200 budget. My main consideration is price.",
+          "evidence_ref": null,
+          "citation": {
+            "quote": "Short sessions fit my mornings",
+            "video_url": "",
+            "source": "founder",
+            "rating": null,
+            "author": null,
+            "license_name": null,
+            "date": "2026-12-01",
+            "is_fixture": true
+          },
+          "profile": {
+            "age": 61,
+            "age_band": "60–64",
+            "income_min_inr": 10000,
+            "income_max_inr": 15000,
+            "city_tier": "Tier-1 city",
+            "work_status": "Self-employed",
+            "occupation": "Trades worker",
+            "budget_inr": 2200
+          }
+        },
+        {
+          "name": "Dev",
+          "decision": "BUY",
+          "reason": "The offer fits my ₹1300 budget. My main consideration is convenience.",
+          "evidence_ref": null,
+          "citation": {
+            "quote": "Reliable progress tracking is more useful to me than extra videos.",
+            "video_url": "https://play.google.com/store/apps/details?id=example.demo",
+            "source": "play_store",
+            "rating": null,
+            "author": null,
+            "license_name": null,
+            "date": null,
+            "is_fixture": true
+          },
+          "profile": {
+            "age": 34,
+            "age_band": "30–34",
+            "income_min_inr": 25000,
+            "income_max_inr": 30000,
+            "city_tier": "Tier-1 city",
+            "work_status": "Salaried",
+            "occupation": "Service or sales worker",
+            "budget_inr": 1300
+          }
+        },
+        {
+          "name": "Leena",
+          "decision": "BUY",
+          "reason": "The offer fits my ₹3100 budget. My main consideration is quality.",
+          "evidence_ref": null,
+          "citation": {
+            "quote": "Short sessions fit my mornings",
+            "video_url": "",
+            "source": "founder",
+            "rating": null,
+            "author": null,
+            "license_name": null,
+            "date": "2026-12-01",
+            "is_fixture": true
+          },
+          "profile": {
+            "age": 24,
+            "age_band": "20–24",
+            "income_min_inr": 30000,
+            "income_max_inr": 35000,
+            "city_tier": "Tier-1 city",
+            "work_status": "Self-employed",
+            "occupation": "Technician or associate professional",
+            "budget_inr": 3100
+          }
+        },
+        {
+          "name": "Ravi",
+          "decision": "BUY",
+          "reason": "The offer fits my ₹2600 budget. My main consideration is flexibility.",
+          "evidence_ref": null,
+          "citation": {
+            "quote": "Short sessions fit my mornings",
+            "video_url": "",
+            "source": "founder",
+            "rating": null,
+            "author": null,
+            "license_name": null,
+            "date": "2026-12-01",
+            "is_fixture": true
+          },
+          "profile": {
+            "age": 73,
+            "age_band": "70–74",
+            "income_min_inr": 25000,
+            "income_max_inr": 30000,
+            "city_tier": "Tier-2 city",
+            "work_status": "Salaried",
+            "occupation": "Service or sales worker",
+            "budget_inr": 2600
+          }
+        },
+        {
+          "name": "Sara",
+          "decision": "BUY",
+          "reason": "The offer fits my ₹5300 budget. My main consideration is reliability.",
+          "evidence_ref": null,
+          "citation": {
+            "quote": "Short sessions fit my mornings",
+            "video_url": "",
+            "source": "founder",
+            "rating": null,
+            "author": null,
+            "license_name": null,
+            "date": "2026-12-01",
+            "is_fixture": true
+          },
+          "profile": {
+            "age": 40,
+            "age_band": "40–44",
+            "income_min_inr": 35000,
+            "income_max_inr": 40000,
+            "city_tier": "Tier-1 city",
+            "work_status": "Salaried",
+            "occupation": "Trades worker",
+            "budget_inr": 5300
+          }
+        }
+      ],
+      "buyPercent": 100,
+      "confidence_range": {
+        "low_percent": 56.55,
+        "high_percent": 100.0
+      },
+      "evidence": {
+        "search_phrase": "fitness app subscription",
+        "city": null,
+        "city_search_used": false,
+        "has_hacker_news": true,
+        "has_app_store": false,
+        "has_stack_exchange": false,
+        "has_bluesky": false,
+        "has_mastodon": false,
+        "has_play_store": true,
+        "has_dataset": true,
+        "has_founder_evidence": true,
+        "video_count": 2,
+        "comment_count": 10,
+        "city_mentions": 0
+      },
+      "report": {
+        "before": {
+          "buy_count": 5,
+          "buy_percent": 100
+        },
+        "after": {
+          "buy_count": 5,
+          "buy_percent": 100
+        },
+        "initial_votes": [
+          "BUY",
+          "BUY",
+          "BUY",
+          "BUY",
+          "BUY"
+        ],
+        "objections": [],
+        "better_offer": {
+          "kind": "price",
+          "summary": "Keep the original terms and offer a lower introductory price.",
+          "price_inr": "629.10"
+        },
+        "debate": [
+          {
+            "turns": [
+              {
+                "persona_id": 1,
+                "text": "The offer fits my ₹2200 budget. My main consideration is price.",
+                "decision": "BUY",
+                "objection": null
+              },
+              {
+                "persona_id": 2,
+                "text": "The offer fits my ₹1300 budget. My main consideration is convenience.",
+                "decision": "BUY",
+                "objection": null
+              },
+              {
+                "persona_id": 3,
+                "text": "The offer fits my ₹3100 budget. My main consideration is quality.",
+                "decision": "BUY",
+                "objection": null
+              },
+              {
+                "persona_id": 4,
+                "text": "The offer fits my ₹2600 budget. My main consideration is flexibility.",
+                "decision": "BUY",
+                "objection": null
+              },
+              {
+                "persona_id": 5,
+                "text": "The offer fits my ₹5300 budget. My main consideration is reliability.",
+                "decision": "BUY",
+                "objection": null
+              }
+            ],
+            "better_offer": {
+              "kind": "price",
+              "summary": "Keep the original terms and offer a lower introductory price.",
+              "price_inr": "629.10"
+            }
+          },
+          {
+            "turns": [
+              {
+                "persona_id": 1,
+                "text": "My vote stays the same after hearing the panel. The offer fits my ₹2200 budget. My main consideration is price.",
+                "decision": "BUY",
+                "objection": null
+              },
+              {
+                "persona_id": 2,
+                "text": "My vote stays the same after hearing the panel. The offer fits my ₹1300 budget. My main consideration is convenience.",
+                "decision": "BUY",
+                "objection": null
+              },
+              {
+                "persona_id": 3,
+                "text": "My vote stays the same after hearing the panel. The offer fits my ₹3100 budget. My main consideration is quality.",
+                "decision": "BUY",
+                "objection": null
+              },
+              {
+                "persona_id": 4,
+                "text": "My vote stays the same after hearing the panel. The offer fits my ₹2600 budget. My main consideration is flexibility.",
+                "decision": "BUY",
+                "objection": null
+              },
+              {
+                "persona_id": 5,
+                "text": "My vote stays the same after hearing the panel. The offer fits my ₹5300 budget. My main consideration is reliability.",
+                "decision": "BUY",
+                "objection": null
+              }
+            ],
+            "better_offer": {
+              "kind": "price",
+              "summary": "Keep the original terms and offer a lower introductory price.",
+              "price_inr": "629.10"
+            }
+          }
+        ],
+        "stop_reason": "stable_votes",
+        "bias_flags": [],
+        "segmentation": {
+          "city_tier": [
+            {
+              "label": "Tier-1 city",
+              "total": 4,
+              "before": {
+                "buy_count": 4,
+                "buy_percent": 100
+              },
+              "after": {
+                "buy_count": 4,
+                "buy_percent": 100
+              }
+            },
+            {
+              "label": "Tier-2 city",
+              "total": 1,
+              "before": {
+                "buy_count": 1,
+                "buy_percent": 100
+              },
+              "after": {
+                "buy_count": 1,
+                "buy_percent": 100
+              }
+            }
+          ],
+          "income_band": [
+            {
+              "label": "₹10,000–₹15,000/month",
+              "total": 1,
+              "before": {
+                "buy_count": 1,
+                "buy_percent": 100
+              },
+              "after": {
+                "buy_count": 1,
+                "buy_percent": 100
+              }
+            },
+            {
+              "label": "₹25,000–₹30,000/month",
+              "total": 2,
+              "before": {
+                "buy_count": 2,
+                "buy_percent": 100
+              },
+              "after": {
+                "buy_count": 2,
+                "buy_percent": 100
+              }
+            },
+            {
+              "label": "₹30,000–₹35,000/month",
+              "total": 1,
+              "before": {
+                "buy_count": 1,
+                "buy_percent": 100
+              },
+              "after": {
+                "buy_count": 1,
+                "buy_percent": 100
+              }
+            },
+            {
+              "label": "₹35,000–₹40,000/month",
+              "total": 1,
+              "before": {
+                "buy_count": 1,
+                "buy_percent": 100
+              },
+              "after": {
+                "buy_count": 1,
+                "buy_percent": 100
+              }
+            }
+          ],
+          "age_band": [
+            {
+              "label": "60–64",
+              "total": 1,
+              "before": {
+                "buy_count": 1,
+                "buy_percent": 100
+              },
+              "after": {
+                "buy_count": 1,
+                "buy_percent": 100
+              }
+            },
+            {
+              "label": "30–34",
+              "total": 1,
+              "before": {
+                "buy_count": 1,
+                "buy_percent": 100
+              },
+              "after": {
+                "buy_count": 1,
+                "buy_percent": 100
+              }
+            },
+            {
+              "label": "20–24",
+              "total": 1,
+              "before": {
+                "buy_count": 1,
+                "buy_percent": 100
+              },
+              "after": {
+                "buy_count": 1,
+                "buy_percent": 100
+              }
+            },
+            {
+              "label": "70–74",
+              "total": 1,
+              "before": {
+                "buy_count": 1,
+                "buy_percent": 100
+              },
+              "after": {
+                "buy_count": 1,
+                "buy_percent": 100
+              }
+            },
+            {
+              "label": "40–44",
+              "total": 1,
+              "before": {
+                "buy_count": 1,
+                "buy_percent": 100
+              },
+              "after": {
+                "buy_count": 1,
+                "buy_percent": 100
+              }
+            }
+          ]
+        },
+        "quality_check": {
+          "reason_support": {
+            "score": 1,
+            "note": "Mock check uses shared words."
+          },
+          "objection_alignment": {
+            "score": 5,
+            "note": "Mock objections come from the debate turns."
+          },
+          "offer_fit": {
+            "score": 3,
+            "note": "Mock offer tests an introductory discount."
+          },
+          "unsupported_persona_ids": [
+            1,
+            2,
+            3,
+            4,
+            5
+          ]
+        }
+      }
+    },
+    "error": null,
+    "events": [
+      {
+        "seq": 1,
+        "kind": "progress",
+        "step": "research",
+        "progress": 0
+      },
+      {
+        "seq": 2,
+        "kind": "progress",
+        "step": "personas",
+        "progress": 33
+      },
+      {
+        "seq": 3,
+        "kind": "progress",
+        "step": "initial_votes",
+        "progress": 66
+      },
+      {
+        "seq": 4,
+        "kind": "reaction",
+        "persona_id": 1,
+        "name": "Anika",
+        "decision": "BUY",
+        "text": "The offer fits my ₹2200 budget. My main consideration is price."
+      },
+      {
+        "seq": 5,
+        "kind": "reaction",
+        "persona_id": 2,
+        "name": "Dev",
+        "decision": "BUY",
+        "text": "The offer fits my ₹1300 budget. My main consideration is convenience."
+      },
+      {
+        "seq": 6,
+        "kind": "reaction",
+        "persona_id": 3,
+        "name": "Leena",
+        "decision": "BUY",
+        "text": "The offer fits my ₹3100 budget. My main consideration is quality."
+      },
+      {
+        "seq": 7,
+        "kind": "reaction",
+        "persona_id": 4,
+        "name": "Ravi",
+        "decision": "BUY",
+        "text": "The offer fits my ₹2600 budget. My main consideration is flexibility."
+      },
+      {
+        "seq": 8,
+        "kind": "reaction",
+        "persona_id": 5,
+        "name": "Sara",
+        "decision": "BUY",
+        "text": "The offer fits my ₹5300 budget. My main consideration is reliability."
+      },
+      {
+        "seq": 9,
+        "kind": "progress",
+        "step": "debate",
+        "progress": 78
+      },
+      {
+        "seq": 10,
+        "kind": "debate_turn",
+        "round": 1,
+        "persona_id": 1,
+        "decision": "BUY",
+        "name": "Anika",
+        "text": "The offer fits my ₹2200 budget. My main consideration is price."
+      },
+      {
+        "seq": 11,
+        "kind": "debate_turn",
+        "round": 1,
+        "persona_id": 2,
+        "decision": "BUY",
+        "name": "Dev",
+        "text": "The offer fits my ₹1300 budget. My main consideration is convenience."
+      },
+      {
+        "seq": 12,
+        "kind": "debate_turn",
+        "round": 1,
+        "persona_id": 3,
+        "decision": "BUY",
+        "name": "Leena",
+        "text": "The offer fits my ₹3100 budget. My main consideration is quality."
+      },
+      {
+        "seq": 13,
+        "kind": "debate_turn",
+        "round": 1,
+        "persona_id": 4,
+        "decision": "BUY",
+        "name": "Ravi",
+        "text": "The offer fits my ₹2600 budget. My main consideration is flexibility."
+      },
+      {
+        "seq": 14,
+        "kind": "debate_turn",
+        "round": 1,
+        "persona_id": 5,
+        "decision": "BUY",
+        "name": "Sara",
+        "text": "The offer fits my ₹5300 budget. My main consideration is reliability."
+      },
+      {
+        "seq": 15,
+        "kind": "progress",
+        "step": "debate",
+        "progress": 83
+      },
+      {
+        "seq": 16,
+        "kind": "debate_turn",
+        "round": 2,
+        "persona_id": 1,
+        "decision": "BUY",
+        "name": "Anika",
+        "text": "My vote stays the same after hearing the panel. The offer fits my ₹2200 budget. My main consideration is price."
+      },
+      {
+        "seq": 17,
+        "kind": "debate_turn",
+        "round": 2,
+        "persona_id": 2,
+        "decision": "BUY",
+        "name": "Dev",
+        "text": "My vote stays the same after hearing the panel. The offer fits my ₹1300 budget. My main consideration is convenience."
+      },
+      {
+        "seq": 18,
+        "kind": "debate_turn",
+        "round": 2,
+        "persona_id": 3,
+        "decision": "BUY",
+        "name": "Leena",
+        "text": "My vote stays the same after hearing the panel. The offer fits my ₹3100 budget. My main consideration is quality."
+      },
+      {
+        "seq": 19,
+        "kind": "debate_turn",
+        "round": 2,
+        "persona_id": 4,
+        "decision": "BUY",
+        "name": "Ravi",
+        "text": "My vote stays the same after hearing the panel. The offer fits my ₹2600 budget. My main consideration is flexibility."
+      },
+      {
+        "seq": 20,
+        "kind": "debate_turn",
+        "round": 2,
+        "persona_id": 5,
+        "decision": "BUY",
+        "name": "Sara",
+        "text": "My vote stays the same after hearing the panel. The offer fits my ₹5300 budget. My main consideration is reliability."
+      },
+      {
+        "seq": 21,
+        "kind": "progress",
+        "step": "report",
+        "progress": 95
+      }
+    ],
+    "comparison": null
+  },
+  "learner": {
+    "lesson": {
+      "article": "An emergency fund is money saved for unexpected expenses. Keep it in an account you can access quickly. Start by setting aside a small amount each month.",
+      "level": "beginner"
+    },
+    "result": {
+      "mode": "learners",
+      "level": "beginner",
+      "learners": [
+        {
+          "name": "Mira",
+          "level": "beginner",
+          "before": {
+            "decision": "PARTIAL",
+            "reason": "I follow the main idea, but this sentence needs a simpler example.",
+            "confused_sentence": "An emergency fund is money saved for unexpected expenses."
+          },
+          "after": {
+            "decision": "UNDERSTOOD",
+            "reason": "I can follow the steps in this explanation.",
+            "confused_sentence": null
+          }
+        },
+        {
+          "name": "Kabir",
+          "level": "beginner",
+          "before": {
+            "decision": "UNDERSTOOD",
+            "reason": "I can follow the steps in this explanation.",
+            "confused_sentence": null
+          },
+          "after": {
+            "decision": "UNDERSTOOD",
+            "reason": "I can follow the steps in this explanation.",
+            "confused_sentence": null
+          }
+        },
+        {
+          "name": "Isha",
+          "level": "intermediate",
+          "before": {
+            "decision": "UNDERSTOOD",
+            "reason": "I can follow the steps in this explanation.",
+            "confused_sentence": null
+          },
+          "after": {
+            "decision": "UNDERSTOOD",
+            "reason": "I can follow the steps in this explanation.",
+            "confused_sentence": null
+          }
+        },
+        {
+          "name": "Neel",
+          "level": "intermediate",
+          "before": {
+            "decision": "UNDERSTOOD",
+            "reason": "I can follow the steps in this explanation.",
+            "confused_sentence": null
+          },
+          "after": {
+            "decision": "UNDERSTOOD",
+            "reason": "I can follow the steps in this explanation.",
+            "confused_sentence": null
+          }
+        },
+        {
+          "name": "Tara",
+          "level": "advanced",
+          "before": {
+            "decision": "UNDERSTOOD",
+            "reason": "I can follow the steps in this explanation.",
+            "confused_sentence": null
+          },
+          "after": {
+            "decision": "UNDERSTOOD",
+            "reason": "I can follow the steps in this explanation.",
+            "confused_sentence": null
+          }
+        }
+      ],
+      "debate": [
+        [
+          {
+            "decision": "UNDERSTOOD",
+            "reason": "I can follow the steps in this explanation.",
+            "confused_sentence": null
+          },
+          {
+            "decision": "UNDERSTOOD",
+            "reason": "I can follow the steps in this explanation.",
+            "confused_sentence": null
+          },
+          {
+            "decision": "UNDERSTOOD",
+            "reason": "I can follow the steps in this explanation.",
+            "confused_sentence": null
+          },
+          {
+            "decision": "UNDERSTOOD",
+            "reason": "I can follow the steps in this explanation.",
+            "confused_sentence": null
+          },
+          {
+            "decision": "UNDERSTOOD",
+            "reason": "I can follow the steps in this explanation.",
+            "confused_sentence": null
+          }
+        ],
+        [
+          {
+            "decision": "UNDERSTOOD",
+            "reason": "I can follow the steps in this explanation.",
+            "confused_sentence": null
+          },
+          {
+            "decision": "UNDERSTOOD",
+            "reason": "I can follow the steps in this explanation.",
+            "confused_sentence": null
+          },
+          {
+            "decision": "UNDERSTOOD",
+            "reason": "I can follow the steps in this explanation.",
+            "confused_sentence": null
+          },
+          {
+            "decision": "UNDERSTOOD",
+            "reason": "I can follow the steps in this explanation.",
+            "confused_sentence": null
+          },
+          {
+            "decision": "UNDERSTOOD",
+            "reason": "I can follow the steps in this explanation.",
+            "confused_sentence": null
+          }
+        ]
+      ],
+      "rewrite": {
+        "original": "An emergency fund is money saved for unexpected expenses.",
+        "replacement": "Here is the main point: An emergency fund is money saved for unexpected expenses.",
+        "rationale": "Introduce one idea at a time before giving the supporting detail."
+      }
+    },
+    "error": null,
+    "events": [
+      {
+        "seq": 1,
+        "kind": "progress",
+        "step": "research",
+        "progress": 0
+      },
+      {
+        "seq": 2,
+        "kind": "progress",
+        "step": "personas",
+        "progress": 33
+      },
+      {
+        "seq": 3,
+        "kind": "progress",
+        "step": "initial_votes",
+        "progress": 66
+      },
+      {
+        "seq": 4,
+        "kind": "reaction",
+        "persona_id": 1,
+        "name": "Mira",
+        "decision": "PARTIAL",
+        "text": "I follow the main idea, but this sentence needs a simpler example."
+      },
+      {
+        "seq": 5,
+        "kind": "reaction",
+        "persona_id": 2,
+        "name": "Kabir",
+        "decision": "UNDERSTOOD",
+        "text": "I can follow the steps in this explanation."
+      },
+      {
+        "seq": 6,
+        "kind": "reaction",
+        "persona_id": 3,
+        "name": "Isha",
+        "decision": "UNDERSTOOD",
+        "text": "I can follow the steps in this explanation."
+      },
+      {
+        "seq": 7,
+        "kind": "reaction",
+        "persona_id": 4,
+        "name": "Neel",
+        "decision": "UNDERSTOOD",
+        "text": "I can follow the steps in this explanation."
+      },
+      {
+        "seq": 8,
+        "kind": "reaction",
+        "persona_id": 5,
+        "name": "Tara",
+        "decision": "UNDERSTOOD",
+        "text": "I can follow the steps in this explanation."
+      },
+      {
+        "seq": 9,
+        "kind": "progress",
+        "step": "debate",
+        "progress": 78
+      },
+      {
+        "seq": 10,
+        "kind": "debate_turn",
+        "round": 1,
+        "persona_id": 1,
+        "name": "Mira",
+        "decision": "UNDERSTOOD",
+        "text": "I can follow the steps in this explanation."
+      },
+      {
+        "seq": 11,
+        "kind": "debate_turn",
+        "round": 1,
+        "persona_id": 2,
+        "name": "Kabir",
+        "decision": "UNDERSTOOD",
+        "text": "I can follow the steps in this explanation."
+      },
+      {
+        "seq": 12,
+        "kind": "debate_turn",
+        "round": 1,
+        "persona_id": 3,
+        "name": "Isha",
+        "decision": "UNDERSTOOD",
+        "text": "I can follow the steps in this explanation."
+      },
+      {
+        "seq": 13,
+        "kind": "debate_turn",
+        "round": 1,
+        "persona_id": 4,
+        "name": "Neel",
+        "decision": "UNDERSTOOD",
+        "text": "I can follow the steps in this explanation."
+      },
+      {
+        "seq": 14,
+        "kind": "debate_turn",
+        "round": 1,
+        "persona_id": 5,
+        "name": "Tara",
+        "decision": "UNDERSTOOD",
+        "text": "I can follow the steps in this explanation."
+      },
+      {
+        "seq": 15,
+        "kind": "progress",
+        "step": "debate",
+        "progress": 83
+      },
+      {
+        "seq": 16,
+        "kind": "debate_turn",
+        "round": 2,
+        "persona_id": 1,
+        "name": "Mira",
+        "decision": "UNDERSTOOD",
+        "text": "I can follow the steps in this explanation."
+      },
+      {
+        "seq": 17,
+        "kind": "debate_turn",
+        "round": 2,
+        "persona_id": 2,
+        "name": "Kabir",
+        "decision": "UNDERSTOOD",
+        "text": "I can follow the steps in this explanation."
+      },
+      {
+        "seq": 18,
+        "kind": "debate_turn",
+        "round": 2,
+        "persona_id": 3,
+        "name": "Isha",
+        "decision": "UNDERSTOOD",
+        "text": "I can follow the steps in this explanation."
+      },
+      {
+        "seq": 19,
+        "kind": "debate_turn",
+        "round": 2,
+        "persona_id": 4,
+        "name": "Neel",
+        "decision": "UNDERSTOOD",
+        "text": "I can follow the steps in this explanation."
+      },
+      {
+        "seq": 20,
+        "kind": "debate_turn",
+        "round": 2,
+        "persona_id": 5,
+        "name": "Tara",
+        "decision": "UNDERSTOOD",
+        "text": "I can follow the steps in this explanation."
+      },
+      {
+        "seq": 21,
+        "kind": "progress",
+        "step": "report",
+        "progress": 95
+      }
+    ],
+    "comparison": null
+  }
+}

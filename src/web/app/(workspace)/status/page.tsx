@@ -1,11 +1,11 @@
 "use client";
 
 /** Server route for the public status snapshot. */
-import { log } from "../../lib/telemetry";
-import { ResponseFailure } from "../../lib/failure-details";
+import { log } from "../../../lib/telemetry";
+import { ResponseFailure } from "../../../lib/failure-details";
 import { useEffect, useState } from "react";
 
-import { StatusView, type StatusSnapshot } from "../../components/status-view";
+import { StatusView, type StatusSnapshot } from "../../../components/status-view";
 
 /** Load and display the public API status. */
 export default function StatusPage() {

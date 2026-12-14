@@ -6,7 +6,7 @@ Founders can spend weeks building something customers won’t buy. Surveys take 
 
 A five-person simulated panel reacts, debates, and produces purchase intent before and after the debate, a confidence range, ranked objections, and one revised offer. Live runs include a source quote and video link for each persona. The confidence range describes uncertainty within the simulated panel. Use the report to decide what to test next with real customers.
 
-**Demo** · [Hosted Crowd Mind preview](https://crowdmind-ruby.vercel.app) · [Keyless local demo](http://127.0.0.1:3000) after setup below. The hosted page was reachable on 30 November 2026. End-to-end hosted checks are tracked in the [deployment evidence](codex/07-deployment.md).
+**[See a demo without signing in](https://crowdmind-ruby.vercel.app/demo)** · Pick a recorded example and replay it in your browser. Try a tiffin report, a low-intent or failed fitness run, the sample CSV, or a learner panel. The replay uses bundled synthetic fixtures and keeps no run history. [Hosted app](https://crowdmind-ruby.vercel.app) · [Local keyless mock](#local-keyless-mock)
 
 ## Screenshots
 
@@ -101,6 +101,8 @@ npm ci --prefix tests/web/automation
 npm --prefix tests/web/automation exec -- playwright install chromium firefox webkit
 npm --prefix tests/web/automation run test:compat
 ```
+
+To verify the static replay against a running production web build, run `npm --prefix tests/web/automation run test:demo`. It checks the 1440 px and 390 px layouts and blocks or detects network calls.
 
 The compatibility suite covers Chrome for Testing, Firefox, WebKit, and locally installed Edge. Restart the mock API before the quota suite (`npm --prefix tests/web/automation run test:quota`) or native Safari suite so each has all three runs available. For native Safari on macOS, run `safaridriver --enable`, start `safaridriver -p 43517` in another terminal, and run `.venv/bin/python tests/web/automation/native-safari-quota.py`. The [testing evidence](codex/05-testing.md) covers regression checks and [the code review](codex/06-code-review.md) records browser verification.
 

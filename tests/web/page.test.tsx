@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import Home from "../../src/web/app/page";
+import Home from "../../src/web/app/(workspace)/page";
 import type { Simulation } from "../../src/web/types/reports";
 
 type TestSession = { access_token: string; user: { id: string; email: string } };

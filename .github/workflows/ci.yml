@@ -106,6 +106,7 @@ jobs:
           cache-dependency-path: |
             src/web/package-lock.json
             tests/web/package-lock.json
+            tests/web/automation/package-lock.json
       - name: Audit npm lockfiles
         run: |
           audit_status=0
@@ -124,4 +125,20 @@ jobs:
       - name: Vitest
         run: npm --prefix tests/web test
       - name: Build
+        env:
+          NEXT_PUBLIC_API_URL: https://demo-api.invalid
         run: npm --prefix src/web run build
+      - name: Install Chromium for demo verification
+        run: |
+          npm ci --prefix tests/web/automation
+          npm --prefix tests/web/automation exec -- playwright install --with-deps chromium
+      - name: Replay demo at desktop and mobile widths
+        env:
+          CROWDMIND_WEB_URL: http://127.0.0.1:3118
+          NEXT_PUBLIC_API_URL: https://demo-api.invalid
+        run: |
+          npm --prefix src/web run start -- --hostname 127.0.0.1 --port 3118 > "$RUNNER_TEMP/crowdmind-web.log" 2>&1 &
+          web_pid=$!
+          trap 'kill "$web_pid" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 15 --retry-connrefused --retry-delay 1 "$CROWDMIND_WEB_URL/demo" -o /dev/null
+          npm --prefix tests/web/automation run test:demo

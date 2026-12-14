@@ -310,3 +310,7 @@ textarea { resize: vertical; }
 .learner-level-field select { appearance: none; padding-inline-end: 2.25rem; }
 .learner-level-field svg { position: absolute; inset-inline-end: var(--s3); color: var(--muted); pointer-events: none; }
 .learner-rewrite blockquote, .learner-rewrite p { margin: var(--s2) 0 0; }
+
+.demo-banner { padding: 0.85rem 1rem; margin: 1rem 0; }
+.demo-evidence { min-width: 0; }
+.demo-evidence pre { white-space: pre-wrap; overflow-wrap: anywhere; }
