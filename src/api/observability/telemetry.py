@@ -73,8 +73,8 @@ def exception_fields(error: BaseException) -> list[str]:
         while tb is not None:
             frame = tb.tb_frame.f_code
             path = Path(frame.co_filename)
-            if path.parent == API_ROOT and IDENTIFIER.fullmatch(frame.co_name):
-                location = f"src/api/{path.name}:{tb.tb_lineno}:{frame.co_name}"
+            if path.is_relative_to(API_ROOT) and IDENTIFIER.fullmatch(frame.co_name):
+                location = f"src/api/{path.relative_to(API_ROOT).as_posix()}:{tb.tb_lineno}:{frame.co_name}"
             tb = tb.tb_next
         if location:
             fields.append(f"{prefix}_at={location}")

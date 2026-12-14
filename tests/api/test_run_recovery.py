@@ -6,7 +6,7 @@ import psycopg
 import pytest
 from fastapi import FastAPI
 
-from src.api import main
+from src.api.simulation import execution
 from src.api.observability.model_usage import AIUsage
 from src.api.storage.run_checkpoint import CheckpointSaver
 from src.api.core.run_capacity import RunCapacity
@@ -63,7 +63,7 @@ def test_startup_resumes_after_debate_without_repeating_it(postgres_user, monkey
     monkeypatch.setattr("src.api.simulation.simulation_graph.mock_debate_round", never_repeat)
     resume_app = FastAPI()
     resume_app.state = SimpleNamespace(run_capacity=RunCapacity(5), simulations=set(), gemini_provider=None)
-    asyncio.run(main.recover_at_startup(resume_app))
+    asyncio.run(execution.recover_at_startup(resume_app))
     result = store.get(user, original)
     assert result is not None and result.status == "succeeded" and result.result is not None
     assert result.result == expected

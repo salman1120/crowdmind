@@ -7,7 +7,7 @@ from tests.api.test_auth_runs import auth_client, postgres_user  # noqa: F401
 
 def test_public_status_is_a_cached_allowlisted_snapshot(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "secret-gemini-token")
-    monkeypatch.setattr("src.api.main.check_gemini_startup", lambda: None)
+    monkeypatch.setattr("src.api.core.lifecycle.check_gemini_startup", lambda: None)
     monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "secret-account")
     monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "secret-cloudflare-token")
     monkeypatch.setenv("GROQ_API_KEY", "secret-groq-token")

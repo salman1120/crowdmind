@@ -11,6 +11,7 @@ from langchain_core.output_parsers import PydanticOutputParser
 from langchain_core.runnables import RunnableLambda
 
 from src.api import main
+from src.api.simulation import execution
 from src.api.schemas.product import DebateRound, IdeaInput, PersonaPanel, SimulationResult, mock_panel, wilson_confidence_range
 from src.api.simulation.simulation_graph import InvalidPanelOutput, mock_chat, run_simulation
 from tests.api.test_simulate import wait_for_run
@@ -133,7 +134,7 @@ def test_background_run_records_failure_after_two_invalid_outputs(
     fake = FakeListChatModel(responses=["invalid", "still invalid", "unexpected third call"])
     parser = PydanticOutputParser(pydantic_object=PersonaPanel)
     monkeypatch.setenv("AI_MODE", "mock")
-    monkeypatch.setattr(main, "mock_chat", lambda _idea, **_options: fake | parser)
+    monkeypatch.setattr(execution, "mock_chat", lambda _idea, **_options: fake | parser)
     with TestClient(main.app) as client:
         response = client.post("/simulate", json=IDEA.model_dump())
         assert response.status_code == 202
@@ -165,7 +166,7 @@ def test_submit_returns_before_graph_completes_and_records_each_node(
 
         return run_simulation(idea, chat, observe, **kwargs)
 
-    monkeypatch.setattr(main, "run_simulation", blocked_graph)
+    monkeypatch.setattr(execution, "run_simulation", blocked_graph)
     with TestClient(main.app) as client:
         try:
             response = client.post("/simulate", json=IDEA.model_dump())
@@ -198,7 +199,7 @@ def test_insufficient_evidence_is_saved_with_category_guidance(
         raise InsufficientEvidence()
 
     monkeypatch.setenv("AI_MODE", "mock")
-    monkeypatch.setattr(main, "run_simulation", no_evidence)
+    monkeypatch.setattr(execution, "run_simulation", no_evidence)
     with TestClient(main.app) as client:
         accepted = client.post("/simulate", json=IDEA.model_dump())
         run = wait_for_run(client, accepted.json()["runId"])

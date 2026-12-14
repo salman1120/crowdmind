@@ -10,8 +10,8 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from src.api.research.evidence import research_http
-from src.api.research.evidence import research_providers
+from src.api.research import research_http
+from src.api.research import research_providers
 from src.api.storage.category_cache import CategoryBatch
 from src.api.research.evidence import Comment, InsufficientEvidence, MockResearch, clean_comment, reason_query, resolve_category
 from src.api.schemas.product import IdeaInput, PersonaPanel, SearchPhrase, mock_panel
@@ -422,7 +422,7 @@ def test_query_embeddings_coalesce_scoped_entries_and_expire(monkeypatch: pytest
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier
 
-    from src.api.research.evidence import query_embeddings
+    from src.api.research import query_embeddings
 
     clock = [0.0]
     monkeypatch.setattr(query_embeddings, "monotonic", lambda: clock[0])

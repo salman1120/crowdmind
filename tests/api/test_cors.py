@@ -3,7 +3,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.testclient import TestClient
 
-from src.api.main import frontend_origins
+from src.api.core.config import frontend_origins
 
 
 @pytest.mark.parametrize(

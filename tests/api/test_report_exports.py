@@ -8,6 +8,8 @@ import pytest
 from pypdf import PdfReader
 
 from src.api import main
+from src.api.core import rate_limit
+from src.api.simulation import execution
 from src.api.storage.migrate import migrate
 from src.api.storage.report_exports import report_csv, report_pdf, source_url
 from src.api.storage.runs import get_store
@@ -73,13 +75,13 @@ def test_export_is_owner_only_and_public_report_omits_founder_quotes(auth_client
     owner = keys.bearer_headers(owner_id)
     other = keys.bearer_headers(other_id)
     monkeypatch.setenv("REPORT_SHARE_SECRET", "test-signing-key-for-private-vs-shared-exports")
-    monkeypatch.setattr(main.UpstashRateLimiter, "check_share", lambda *_a, **_kw: None)
+    monkeypatch.setattr(rate_limit.UpstashRateLimiter, "check_share", lambda *_a, **_kw: None)
 
     def finish_with_founder_quote(idea, chat, on_node, **kwargs):
         on_node("research", 0)
         return product_fixture()
 
-    monkeypatch.setattr(main, "run_simulation", finish_with_founder_quote)
+    monkeypatch.setattr(execution, "run_simulation", finish_with_founder_quote)
     request = {"idea": IDEA, "evidence": {"filename": "research.csv", "text_column": 0,
                                          "content": f"comment\n{FOUNDER_QUOTE}\n"}}
     created = client.post("/simulate/with-evidence", json=request, headers=owner)

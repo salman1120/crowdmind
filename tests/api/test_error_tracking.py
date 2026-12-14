@@ -8,6 +8,7 @@ from sentry_sdk.envelope import Envelope
 from sentry_sdk.transport import Transport
 
 from src.api import main
+from src.api.simulation import execution
 from src.api.observability import error_tracking
 from src.api.storage.runs import get_store
 from tests.api.local_mock import LOCAL_USER, MemoryRunStore
@@ -59,7 +60,7 @@ def test_capture_allowlists_error_and_span_envelopes(
 
     store = MemoryRunStore()
     monkeypatch.setitem(main.app.dependency_overrides, get_store, lambda: store)
-    monkeypatch.setattr(main, "run_simulation", fail_simulation)
+    monkeypatch.setattr(execution, "run_simulation", fail_simulation)
     with TestClient(main.app) as client:
         assert client.get(f"/runs/{LOCAL_USER}").status_code == 404
         response = client.post("/simulate", headers={"Authorization": f"Bearer {TOKEN}"},

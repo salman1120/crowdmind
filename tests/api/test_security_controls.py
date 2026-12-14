@@ -7,7 +7,7 @@ from jwt import PyJWKClient
 from jwt.exceptions import PyJWKClientConnectionError
 
 from src.api.core import auth
-from src.api.main import require_https_origin
+from src.api.core.config import require_https_origin
 from src.api.storage.migrate import migrate
 
 

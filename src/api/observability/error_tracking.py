@@ -106,9 +106,9 @@ def scrub_error(event: Event, _hint: Hint) -> Event | None:
             path = frame.get("abs_path") or filename
             if isinstance(path, str) and Path(path).is_absolute():
                 source = Path(path).resolve()
-                if source.parent != API_ROOT:
+                if not source.is_relative_to(API_ROOT):
                     continue
-                filename = source.name
+                filename = source.relative_to(API_ROOT).as_posix()
             match = SOURCE.fullmatch(filename) if isinstance(filename, str) else None
             if not match or match[1] not in API_FILES or type(line) is not int or line < 1:
                 continue

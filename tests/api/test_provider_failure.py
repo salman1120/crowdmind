@@ -15,6 +15,8 @@ from groq import APIStatusError
 from langchain_groq import ChatGroq
 
 from src.api import main
+from src.api.simulation import execution
+from src.api.core import lifecycle
 from src.api.providers import groq_routing
 from src.api.providers import model_providers
 from src.api.core.auth import require_user
@@ -66,13 +68,13 @@ def test_invalid_groq_key_fails_cleanly_and_releases_live_slot(monkeypatch: pyte
     for dependency, replacement in ((require_user, identity), (get_store, lambda: store),
                                     (get_rate_limiter, FakeLimiter)):
         monkeypatch.setitem(main.app.dependency_overrides, dependency, replacement)
-    monkeypatch.setattr(main, "GroqBudget", FakeBudget)
+    monkeypatch.setattr(execution, "GroqBudget", FakeBudget)
     monkeypatch.setattr(groq_routing.tiktoken, "get_encoding",
                         lambda _: SimpleNamespace(encode_ordinary=lambda _text: [1] * 200))
     lesson = {"article": "Evaporation transfers heat from a surface. This can cool the surface.", "level": "beginner"}
     identities = [{"X-Test-User": str(UUID(int=n))} for n in range(1, 7)]
     with httpx.Client(transport=httpx.MockTransport(reject), trust_env=False) as provider:
-        monkeypatch.setattr(main, "live_model", lambda model: ChatGroq(
+        monkeypatch.setattr(execution, "live_model", lambda model: ChatGroq(
             model=model, base_url="https://groq.example.test", http_client=provider, max_retries=0,
         ))
         with TestClient(main.app) as client:
@@ -155,10 +157,10 @@ def test_gemini_400_at_debate_preserves_verified_groq_capacity(
     monkeypatch.setenv("GROQ_FAST_MODEL", groq_routing.FAST_MODEL)
     monkeypatch.setenv("GROQ_REASONING_MODEL", groq_routing.REASONING_MODEL)
     monkeypatch.setenv("GEMINI_API_KEY", "fake-gemini")
-    monkeypatch.setattr(main, "check_gemini_startup", lambda: main.GeminiProvider("fake-gemini"))
-    monkeypatch.setattr(main, "GroqBudget", Budget)
-    monkeypatch.setattr(main, "LiveResearch", lambda _run_id, **_kwargs: MockResearch())
-    monkeypatch.setattr(main, "live_model", lambda model: ChatGroq(
+    monkeypatch.setattr(lifecycle, "check_gemini_startup", lambda: execution.GeminiProvider("fake-gemini"))
+    monkeypatch.setattr(execution, "GroqBudget", Budget)
+    monkeypatch.setattr(execution, "LiveResearch", lambda _run_id, **_kwargs: MockResearch())
+    monkeypatch.setattr(execution, "live_model", lambda model: ChatGroq(
         model=model, api_key="fake", client=SimpleNamespace(create=create), max_retries=0,
     ))
     monkeypatch.setattr(LocalRateLimiter, "reserve_live_run", lambda *_: None)

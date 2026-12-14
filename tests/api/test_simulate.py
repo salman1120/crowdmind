@@ -5,7 +5,8 @@ from typing import Any
 from fastapi.testclient import TestClient
 import pytest
 
-from src.api import main
+from src.api.simulation import execution
+from src.api.core import lifecycle
 from src.api.main import app
 
 IDEA = {
@@ -30,14 +31,14 @@ def test_capacity_stays_reserved_while_timed_out_worker_exits(
 ) -> None:
     started, release = Event(), Event()
     monkeypatch.setenv("AI_MODE", "mock")
-    monkeypatch.setattr(main, "MAX_ACTIVE_SIMULATIONS", 1)
-    monkeypatch.setattr(main, "SIMULATION_TIMEOUT_SECONDS", 0.05)
+    monkeypatch.setattr(lifecycle, "MAX_ACTIVE_SIMULATIONS", 1)
+    monkeypatch.setattr(execution, "SIMULATION_TIMEOUT_SECONDS", 0.05)
 
     def blocked_graph(*args: object, **kwargs: object) -> None:
         started.set()
         release.wait(3)
 
-    monkeypatch.setattr(main, "run_simulation", blocked_graph)
+    monkeypatch.setattr(execution, "run_simulation", blocked_graph)
     with TestClient(app) as client:
         try:
             first = client.post("/simulate", json=IDEA)
@@ -188,7 +189,7 @@ def test_five_runs_overlap_and_sixth_is_rejected(monkeypatch: pytest.MonkeyPatch
     from src.api.core.auth import require_user
 
     ready, release = Barrier(6), Event()
-    original = main.run_simulation
+    original = execution.run_simulation
     monkeypatch.setenv("AI_MODE", "mock")
 
     def require_test_user(request: Request) -> UUID:
@@ -200,7 +201,7 @@ def test_five_runs_overlap_and_sixth_is_rejected(monkeypatch: pytest.MonkeyPatch
         return original(idea, chat, on_node, **kwargs)
 
     monkeypatch.setitem(app.dependency_overrides, require_user, require_test_user)
-    monkeypatch.setattr(main, "run_simulation", blocked_graph)
+    monkeypatch.setattr(execution, "run_simulation", blocked_graph)
     with TestClient(app) as client:
         try:
             submissions = []

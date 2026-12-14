@@ -1,6 +1,6 @@
 from time import time
 
-from src.api import main
+from src.api.core import rate_limit
 from src.api.storage.report_shares import SHARE_LIFETIME_SECONDS, ShareKey, share_secret, sign_share, verify_share
 from tests.api.test_auth_runs import IDEA
 from tests.api.test_auth_runs import auth_client, postgres_user  # noqa: F401
@@ -10,7 +10,7 @@ from tests.api.test_simulate import wait_for_run
 def test_share_lifecycle_and_token_privacy(auth_client, postgres_user, monkeypatch):  # noqa: F811
     client, keys = auth_client
     monkeypatch.setenv("REPORT_SHARE_SECRET", "test-secret-for-signing-only-123456789")
-    monkeypatch.setattr(main.UpstashRateLimiter, "check_share", lambda *_a, **_kw: None)
+    monkeypatch.setattr(rate_limit.UpstashRateLimiter, "check_share", lambda *_a, **_kw: None)
     owner = keys.bearer_headers(postgres_user)
     started = client.post("/simulate", json=IDEA, headers=owner)
     run_id = started.json()["runId"]

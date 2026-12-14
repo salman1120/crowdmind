@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from urllib.parse import parse_qs, urlsplit
 
-from src.api.research.evidence import mastodon_source
+from src.api.research import mastodon_source
 from src.api.research.bluesky_source import BlueskySource
 from src.api.research.mastodon_source import InstanceRateLimit, MastodonSource, mastodon_instances
 from src.api.research.evidence import clean_source_items

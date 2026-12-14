@@ -5,7 +5,7 @@ from uuid import uuid4
 import psycopg
 import pytest
 
-from src.api.research.evidence import research_providers
+from src.api.research import research_providers
 from src.api.simulation.demographics import sample_profiles
 from src.api.research.founder_evidence import FounderCSV, founder_filter
 from src.api.research.evidence import ResearchUnavailable

@@ -55,7 +55,7 @@ def test_api_log_writes_to_terminal_and_file(tmp_path, monkeypatch, capsys) -> N
 def test_background_exception_reports_safe_details_only(caplog) -> None:
     import asyncio
 
-    from src.api.main import supervise_task
+    from src.api.core.lifecycle import supervise_task
 
     async def fail() -> None:
         try:

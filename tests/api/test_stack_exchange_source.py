@@ -3,8 +3,8 @@ from io import BytesIO
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
-from src.api.research.evidence import research_http
-from src.api.research.evidence import stack_exchange_source
+from src.api.research import research_http
+from src.api.research import stack_exchange_source
 from src.api.research.evidence import clean_source_items
 from src.api.research.stack_exchange_source import FakeStackExchangeSource, MethodBackoff, StackExchangeSource
 
