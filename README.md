@@ -127,6 +127,12 @@ In another terminal, run `npm --prefix tests/web/automation run test:keyboard`.
 | Structured generation and orchestration | LangChain requests Pydantic-shaped replies from Groq. LangGraph coordinates research, personas, parallel citation binding with `Send`, debate, and report assembly. |
 | Aggregation and uncertainty | Application code tallies the before and after votes, deduplicates objections per persona, and computes a Wilson confidence range from the final simulated votes. |
 
+## Limits
+
+Live runs use free-tier AI models, including Groq GPT-OSS and Cloudflare Workers AI. Five simulated personas can surface objections and suggest what to test. Treat their results as directional and validate important decisions with real customers. The product report’s 95% Wilson confidence range describes uncertainty within those five simulated votes.
+
+On 30 blinded historical launches, Crowd Mind classified 17 correctly (56.7%, Brier 0.4227), compared with 18 for a plain LLM prompt (60.0%, Brier 0.2201) and 15 for a majority guess (50.0%, Brier 0.2500). Offline recalibration improved Crowd Mind’s Brier score to 0.2753 and left accuracy unchanged. [About accuracy](https://crowdmind-ruby.vercel.app/status#accuracy) · [Backtest methods and results](data/launch_backtest/README.md#live-results)
+
 ## Privacy
 
 Signed-in runs store the submitted idea, audience, INR price, run status, and generated report so the account owner can reopen their history. Supabase Auth handles the sign-in email. The app scopes run reads to the signed-in owner, and authorized operators manage the service and storage. The keyless local demo keeps its runs in memory until the process stops.

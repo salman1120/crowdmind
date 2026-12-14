@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { Report } from "../../src/web/components/reports/report";
 
@@ -116,7 +116,7 @@ it("renders a sampled persona profile and private citation with no external link
   expect(screen.getByText("Salaried · Manufacturing")).toBeTruthy();
   expect(screen.getByText("Your data")).toBeTruthy();
   expect(screen.getByText("The lunch arrived on time.")).toBeTruthy();
-  expect(screen.queryByRole("link")).toBeNull();
+  expect(within(screen.getByRole("region", { name: "Customer panel" })).queryByRole("link")).toBeNull();
 });
 
 it("shows the offer budget and identifies a vote changed by the bias recheck", () => {

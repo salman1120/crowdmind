@@ -1,4 +1,5 @@
 /** Product and learner forms with run allowance and final-run confirmation. */
+import { AccuracyNotice } from "./accuracy-notice";
 import { ArrowRight, ChevronDown, FlaskConical, Play } from "lucide-react";
 import type { Workspace } from "../hooks/use-workspace";
 import { FounderEvidenceFields } from "./founder-evidence-fields";
@@ -40,6 +41,7 @@ export function SimulationForm({
           <label><span>Category <span className="muted">(optional)</span></span>
             <input name="category" placeholder="Auto-detect from your idea" maxLength={500} /></label>
           {session && <FounderEvidenceFields />}
+          <AccuracyNotice />
           <button ref={productRunButton} className="button primary run-button" type="submit" disabled={!canSubmit || signingOut}
             data-pending={simulationPending} aria-describedby="run-allowance">
             <Play size={16} />{simulationLabel}<ArrowRight size={17} />
@@ -65,6 +67,7 @@ export function SimulationForm({
               <ChevronDown size={17} aria-hidden="true" />
             </span>
           </label>
+          <AccuracyNotice />
           <button className="button primary run-button" type="submit" disabled={!canSubmit || signingOut}
             data-pending={simulationPending} aria-describedby="run-allowance">
             <Play size={16} />{simulationPending ? simulationLabel : "Run learner panel"}<ArrowRight size={17} />

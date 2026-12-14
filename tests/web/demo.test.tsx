@@ -41,6 +41,8 @@ test("replays each fixed example without network or persistent storage writes", 
   expect(screen.queryByText(/Recorded from a real live run on/)).toBeNull();
   expect(screen.getByLabelText("Idea name")).toHaveProperty("readOnly", true);
   expect(screen.getAllByRole("radio")).toHaveLength(5);
+  const formNotice = screen.getByRole("note", { name: "Simulation accuracy" });
+  expect(formNotice.nextElementSibling).toBe(screen.getByRole("button", { name: "Run simulation" }));
   const pick = (label: RegExp) => fireEvent.click(screen.getByRole("radio", { name: label }));
   const finish = async () => {
     // Each timer schedules the next frame after React renders.
@@ -52,6 +54,9 @@ test("replays each fixed example without network or persistent storage writes", 
   await act(() => vi.advanceTimersByTimeAsync(460));
   expect(screen.getByText(/Queued, 2 of 5/)).toBeTruthy();
   await finish();
+  const reportNotice = screen.getByRole("heading", { name: "Purchase intent" }).closest(".report")?.firstElementChild;
+  expect(reportNotice?.textContent).toBe(formNotice.textContent);
+  expect(screen.getByText("This range reflects uncertainty within the simulated panel. Real customers may respond differently.")).toBeTruthy();
   const report = screen.getByRole("region", { name: "Customer panel" });
   expect(within(report).getAllByRole("article")).toHaveLength(5);
   expect(within(report).queryAllByText("Demo fixture")).toHaveLength(0);
@@ -91,6 +96,7 @@ test("replays each fixed example without network or persistent storage writes", 
   fireEvent.click(screen.getByRole("button", { name: "Run learner panel" }));
   await finish();
   expect(screen.getByRole("heading", { name: "Comprehension" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Comprehension" }).closest(".report")?.firstElementChild?.textContent).toBe(formNotice.textContent);
   const history = within(screen.getByRole("region", { name: "Run history" }));
   const expectedHistory = recordings.tiffin.revised ? 6 : 5;
   expect(history.getAllByRole("listitem")).toHaveLength(expectedHistory);

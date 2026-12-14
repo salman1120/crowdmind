@@ -82,6 +82,16 @@ async function renderWorkspace() {
   return view;
 }
 
+it("places the accuracy notice directly above the run controls", async () => {
+  stubFetch(() => undefined);
+  await renderWorkspace();
+  const notice = screen.getByRole("note", { name: "Simulation accuracy" });
+  expect(notice.nextElementSibling).toBe(screen.getByRole("button", { name: "Run simulation" }));
+  expect(notice.getAttribute("aria-live")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Learners" }));
+  expect(screen.getByRole("note").nextElementSibling).toBe(screen.getByRole("button", { name: "Run learner panel" }));
+});
+
 async function submitIdea() {
   fireEvent.change(screen.getByLabelText("Idea name"), { target: { value: `  ${idea.name}  ` } });
   fireEvent.change(screen.getByLabelText("Description"), { target: { value: idea.description } });
