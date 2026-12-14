@@ -18,6 +18,7 @@ from src.api.core.rate_limit import RateLimitUnavailable
 from src.api.observability.model_usage import current_usage
 from src.api.observability.telemetry import event, model_call_context
 from src.api.providers.groq_budget import (
+    MINUTE_LIMIT,
     GroqBudget,
     ModelCapacityError,
     ModelRequestTooLarge,
@@ -56,7 +57,9 @@ LIVE_RUN_STEPS = {
 
 def live_run_budget(kind: str, fast: str, reasoning: str) -> dict[str, int]:
     """Return the estimated token allocations per model for one live graph run."""
-    return {model: sum(STEP_LIMITS[step][0] for step in steps)
+    # A long graph can cross a token-window boundary. Admission can wait for
+    # an empty window, while each dispatch still reserves against the ledger.
+    return {model: min(MINUTE_LIMIT, sum(STEP_LIMITS[step][0] for step in steps))
             for model, steps in zip((fast, reasoning), LIVE_RUN_STEPS[kind], strict=True)}
 
 
