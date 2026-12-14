@@ -22,7 +22,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from src.api.core.auth import AuthFailure, require_user
 from src.api.cleanup import cleanup_enabled, cleanup_loop
-from src.api.error_tracking import ErrorRoute, configure_error_tracking, matched_route, performance_span, report_failure
+from src.api.observability.error_tracking import ErrorRoute, configure_error_tracking, matched_route, performance_span, report_failure
 from src.api.providers.gemini_startup import check_gemini_startup
 from src.api.providers.groq_budget import GroqBudget, ModelCapacityError, ModelRequestTooLarge
 from src.api.providers.groq_routing import FAST_MODEL, REASONING_MODEL, GroqRouting, live_run_budget
@@ -34,7 +34,7 @@ from src.api.providers.model_providers import (
     FallbackRequestError, GeminiProvider, ProviderFailureCode, RoutedCapacityError,
     busy_retry_seconds, provider_failure_code, retry_after_seconds,
 )
-from src.api.model_usage import AIUsage, RunModelUsage
+from src.api.observability.model_usage import AIUsage, RunModelUsage
 from src.api.offer_replay import OfferEvidence, OfferPersona, OfferReplay, SavedOfferEvidence, revised_idea
 from src.api.core.platform_status import PublicStatus, StatusCache
 from src.api.core.rate_limit import (
@@ -64,7 +64,7 @@ from src.api.simulation_graph import (
     InvalidCitationOutput, InvalidPanelOutput, live_model, mock_chat, run_simulation,
 )
 
-from src.api.telemetry import configure_logging, event, run_context
+from src.api.observability.telemetry import configure_logging, event, run_context
 from src.api.providers.workers_ai import WorkersAIProvider
 
 is_local_dev = os.environ.get("APP_ENV", "development") == "development" and not os.environ.get("RENDER")

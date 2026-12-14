@@ -17,8 +17,8 @@ from pydantic_core import ErrorType
 run_context: ContextVar[UUID | None] = ContextVar("log_run_id", default=None)
 model_call_context: ContextVar[tuple[str, int] | None] = ContextVar("model_call_context", default=None)
 logger = logging.getLogger("src.api")
-ROOT = Path(__file__).resolve().parents[2]
-API_ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[3]
+API_ROOT = Path(__file__).resolve().parents[1]
 IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_.]{0,159}")
 VALIDATION_RULES = frozenset(get_args(ErrorType))
 FORMAT = logging.Formatter("%(asctime)s %(levelname)s %(message)s")

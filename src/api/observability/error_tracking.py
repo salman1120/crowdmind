@@ -16,7 +16,7 @@ from fastapi.routing import APIRoute
 from sentry_sdk.traces import Span
 from sentry_sdk.types import Attributes, Event, Hint, SpanJSON
 
-from src.api.telemetry import event as log_event
+from src.api.observability.telemetry import event as log_event
 
 ERROR_CODES = frozenset({
     "STARTUP_FAILED", "INTERNAL_ERROR", "STORAGE_UNAVAILABLE", "PROVIDER_UNAVAILABLE",
@@ -26,9 +26,9 @@ ERROR_CODES = frozenset({
 PERFORMANCE_SPANS = frozenset({"api.request", "api.simulation"})
 COMMIT = re.compile(r"[a-f0-9]{40}")
 RUN_ID = re.compile(r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", re.IGNORECASE)
-API_ROOT = Path(__file__).resolve().parent
-SOURCE = re.compile(r"(?:(?:src/)?api/)?([a-z_][a-z_0-9]*\.py)")
-API_FILES = frozenset(path.name for path in API_ROOT.glob("*.py"))
+API_ROOT = Path(__file__).resolve().parents[1]
+SOURCE = re.compile(r"(?:(?:src/)?api/)?((?:[a-z_]+/)?[a-z_][a-z_0-9]*\.py)")
+API_FILES = frozenset(path.relative_to(API_ROOT).as_posix() for path in API_ROOT.rglob("*.py"))
 IDENTIFIER = r"[a-zA-Z_][a-zA-Z_0-9]*"
 EXCEPTION_NAME = re.compile(rf"{IDENTIFIER}(?:\.{IDENTIFIER})*")
 FUNCTION_NAME = re.compile(rf"{IDENTIFIER}(?:\.{IDENTIFIER})*|<(?:module|lambda|listcomp|dictcomp|setcomp|genexpr)>")
@@ -60,7 +60,7 @@ def release_sha() -> str:
         return release
     with suppress(OSError, SubprocessError, UnicodeError):
         return safe_release(check_output(
-            ["git", "rev-parse", "HEAD"], cwd=Path(__file__).resolve().parents[2],
+            ["git", "rev-parse", "HEAD"], cwd=Path(__file__).resolve().parents[3],
             text=True, timeout=1, stderr=DEVNULL,
         ).strip())
     return ""

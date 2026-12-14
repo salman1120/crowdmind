@@ -2,7 +2,7 @@ from urllib.parse import urlencode
 
 from src.api.research import MAX_COMMENT_BYTES, ResearchUnavailable, SourceItem, normalize_source_date
 from src.api.research_http import ProviderHttpError, RequestJson, request_json
-from src.api.telemetry import timed_step
+from src.api.observability.telemetry import timed_step
 
 ITUNES = "https://itunes.apple.com"
 MAX_APPS = 3

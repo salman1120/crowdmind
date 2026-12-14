@@ -16,7 +16,7 @@ from src.api.providers import model_providers
 from src.api.providers.groq_routing import STEP_LIMITS
 from src.api.providers.model_providers import FakeProvider, GeminiProvider, GeminiRequestError, LiveProvider, StructuredProvider
 from src.api.simulation import SearchPhrase
-from src.api.telemetry import model_call_context
+from src.api.observability.telemetry import model_call_context
 
 
 @pytest.mark.parametrize("status", [429, 502, 503])

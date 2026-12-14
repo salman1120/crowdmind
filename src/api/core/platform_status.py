@@ -14,7 +14,7 @@ from src.api.providers.groq_budget import PUBLISHED_DAY_LIMIT, GroqBudget
 from src.api.providers.groq_routing import FAST_MODEL, REASONING_MODEL
 from src.api.core.rate_limit import RateLimitUnavailable, UpstashRateLimiter
 
-from src.api.telemetry import event
+from src.api.observability.telemetry import event
 
 CACHE_SECONDS = 30
 

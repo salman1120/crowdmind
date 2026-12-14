@@ -16,7 +16,7 @@ from time import time_ns
 from typing import Literal, ParamSpec, TypeVar
 from urllib.parse import urlsplit
 
-from src.api.telemetry import event
+from src.api.observability.telemetry import event
 
 P = ParamSpec("P")
 T = TypeVar("T")

@@ -9,7 +9,7 @@ from urllib.error import HTTPError
 from urllib.request import urlopen
 
 from src.api.providers.model_providers import DEFAULT_GEMINI_MODEL, GeminiProvider, gemini_error_details, gemini_generate_request
-from src.api.telemetry import logger
+from src.api.observability.telemetry import logger
 
 PROBE_TIMEOUT_SECONDS = 5
 IP_INFO_URL = "https://ipinfo.io/json"

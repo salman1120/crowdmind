@@ -31,7 +31,7 @@ def test_logs_correlate_runs_without_request_data(
 
 
 def test_api_log_writes_to_terminal_and_file(tmp_path, monkeypatch, capsys) -> None:
-    from src.api import telemetry
+    from src.api.observability import telemetry
 
     path = tmp_path / "api.log"
     logger = logging.Logger("test-telemetry")
@@ -80,7 +80,7 @@ def test_validation_diagnostics_exclude_untrusted_field_names_and_values(caplog)
     import pytest
     from pydantic import TypeAdapter, ValidationError
 
-    from src.api.telemetry import timed_step
+    from src.api.observability.telemetry import timed_step
 
     with pytest.raises(ValidationError), timed_step("test.structured_output"):
         TypeAdapter(dict[str, int]).validate_python({"private-field": "private-value"})

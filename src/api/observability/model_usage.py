@@ -12,7 +12,7 @@ from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, LLMResult
 from pydantic import BaseModel, Field
 
-from src.api.langfuse_tracing import node_tokens
+from src.api.observability.langfuse_tracing import node_tokens
 
 
 class RunModelUsage(BaseCallbackHandler):

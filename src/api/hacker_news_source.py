@@ -3,7 +3,7 @@ from urllib.parse import urlencode
 
 from src.api.research import ResearchUnavailable, SourceItem, normalize_source_date
 from src.api.research_http import RequestJson, request_json
-from src.api.telemetry import timed_step
+from src.api.observability.telemetry import timed_step
 
 SEARCH = "https://hn.algolia.com/api/v1/search"
 ITEM_ID = re.compile(r"[0-9]{1,16}")

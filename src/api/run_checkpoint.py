@@ -13,7 +13,7 @@ from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from pydantic import BaseModel, Field
 
 from src.api.learner_models import LearnerInput
-from src.api.model_usage import AIUsage
+from src.api.observability.model_usage import AIUsage
 from src.api.offer_replay import OfferReplay
 from src.api.research import Comment
 from src.api.run_events import EventDraft

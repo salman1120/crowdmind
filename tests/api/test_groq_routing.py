@@ -13,7 +13,7 @@ from src.api.providers import model_providers
 from src.api.providers.groq_budget import GroqBudget, reset_ms
 from src.api.providers.groq_routing import FAST_MODEL, REASONING_MODEL, GroqRouting
 from src.api.providers.model_providers import GeminiProvider
-from src.api.model_usage import RunModelUsage, current_usage
+from src.api.observability.model_usage import RunModelUsage, current_usage
 from src.api.simulation import SearchPhrase
 
 

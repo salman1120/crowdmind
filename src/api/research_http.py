@@ -9,7 +9,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
 from src.api.research import ResearchUnavailable
 
-from src.api.telemetry import event
+from src.api.observability.telemetry import event
 
 
 class RequestJson(Protocol):

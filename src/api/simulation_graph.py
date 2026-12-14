@@ -23,11 +23,11 @@ from pydantic import ValidationError
 
 from src.api.demographics import PersonaProfile, sample_profiles
 from src.api.providers.groq_budget import ModelCapacityError, ModelRequestTooLarge
-from src.api.langfuse_tracing import graph_trace
+from src.api.observability.langfuse_tracing import graph_trace
 from src.api.providers.model_providers import (
     MODEL_TIMEOUT_SECONDS, FakeProvider, GeminiRequestError, Messages, Model, provider_failure_code,
 )
-from src.api.model_usage import RunModelUsage, current_usage
+from src.api.observability.model_usage import RunModelUsage, current_usage
 from src.api.hybrid_search import EVIDENCE_LIMIT, MIN_RELEVANT_SOURCES, source_ref
 from src.api.objections import group_objections, summarize_groups
 from src.api.offer_replay import OfferEvidence, OfferReplay
@@ -72,7 +72,7 @@ from src.api.simulation import (
     build_result,
     mock_panel,
 )
-from src.api.telemetry import event, timed_step
+from src.api.observability.telemetry import event, timed_step
 
 logger = logging.getLogger(__name__)
 

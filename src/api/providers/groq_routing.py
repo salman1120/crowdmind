@@ -18,9 +18,9 @@ from src.api.providers.groq_budget import GroqBudget, ModelCapacityError, ModelR
 from src.api.providers.model_providers import (
     GroqProvider, LiveProvider, Messages, Model, StructuredProvider, provider_failure_code, sampling_temperature,
 )
-from src.api.model_usage import current_usage
+from src.api.observability.model_usage import current_usage
 from src.api.core.rate_limit import RateLimitUnavailable
-from src.api.telemetry import event, model_call_context
+from src.api.observability.telemetry import event, model_call_context
 
 FAST_MODEL = "openai/gpt-oss-20b"
 REASONING_MODEL = "openai/gpt-oss-120b"

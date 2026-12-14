@@ -16,8 +16,8 @@ from langchain_core.runnables import Runnable, RunnableLambda
 from src.api.providers.model_providers import (
     WORKERS_AI_TIMEOUT_SECONDS, Messages, Model, ProviderFailureCode, WorkersAIRequestError, retry_after_seconds,
 )
-from src.api.model_usage import current_usage
-from src.api.telemetry import event, model_call_context
+from src.api.observability.model_usage import current_usage
+from src.api.observability.telemetry import event, model_call_context
 
 WORKERS_AI_MODEL = "@cf/openai/gpt-oss-20b"
 

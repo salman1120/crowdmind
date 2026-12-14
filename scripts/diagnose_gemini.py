@@ -20,7 +20,7 @@ from src.api.providers.model_providers import DEFAULT_GEMINI_MODEL, GeminiProvid
 from src.api.simulation import (
     BiasFlags, DebateRound, ObjectionNames, PersonaAnswers, PersonaPanel, QualityCheck, SearchPhrase,
 )
-from src.api.telemetry import model_call_context
+from src.api.observability.telemetry import model_call_context
 
 
 def examples() -> list[tuple[str, type[BaseModel], dict]]:

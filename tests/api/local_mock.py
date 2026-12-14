@@ -11,7 +11,7 @@ from src.api.core.auth import require_user
 from src.api.main import app
 from src.api.providers.model_providers import ProviderFailureCode
 from src.api.learner_models import LearnerInput, LearnerResult
-from src.api.model_usage import AIUsage
+from src.api.observability.model_usage import AIUsage
 from src.api.offer_replay import SavedOfferEvidence, compare_offers
 from src.api.core.rate_limit import RunQuota, UpstashRateLimiter, UserRateLimited, get_rate_limiter, summarize_quota
 from src.api.report_shares import ShareKey, SharedReport, public_report

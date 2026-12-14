@@ -31,7 +31,7 @@ from src.api.research_agent import ResearchAgent, select_tools
 from src.api.research_http import ProviderHttpError, request_json, request_private_json
 from src.api.stack_exchange_source import StackExchangeSource, site_for_category
 from src.api.youtube_source import YouTubeSource
-from src.api.telemetry import event, timed_step
+from src.api.observability.telemetry import event, timed_step
 
 EMBEDDING_MODEL = "@cf/baai/bge-small-en-v1.5"
 RERANK_MODEL = "@cf/baai/bge-reranker-base"

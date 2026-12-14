@@ -7,16 +7,16 @@ from uuid import UUID
 import pytest
 from langchain_core.runnables import RunnableLambda
 
-from src.api import langfuse_tracing
-from src.api.langfuse_tracing import Export
+from src.api.observability import langfuse_tracing
+from src.api.observability.langfuse_tracing import Export
 from src.api.learner_graph import run_learner_simulation
 from src.api.learner_models import LearnerInput
 from src.api.providers.model_providers import Messages
-from src.api.model_usage import RunModelUsage, current_usage
+from src.api.observability.model_usage import RunModelUsage, current_usage
 from src.api.research import Comment, MockResearch
 from src.api.simulation import IdeaInput, PersonaPanel, mock_panel
 from src.api.simulation_graph import mock_chat, run_simulation
-from src.api.telemetry import run_context
+from src.api.observability.telemetry import run_context
 
 IDEA = IdeaInput(name="Secret lunch club", description="Contact founder@example.test for a trial.",
                  target_customer="Office workers", price_inr="1799.00")
