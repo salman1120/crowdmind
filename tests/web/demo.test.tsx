@@ -39,7 +39,8 @@ test("replays each fixed example without network or persistent storage writes", 
   const storage = vi.spyOn(Storage.prototype, "setItem");
   render(<DemoPage />);
   expect(screen.queryByText(/Recorded from a real live run on/)).toBeNull();
-  expect(screen.getByLabelText("Idea name")).toHaveProperty("readOnly", true);
+  expect(screen.getByText(recordings.tiffin.idea.name).tagName).toBe("DD");
+  expect(screen.queryByRole("textbox")).toBeNull();
   expect(screen.getAllByRole("radio")).toHaveLength(5);
   const formNotice = screen.getByRole("note", { name: "Simulation accuracy" });
   expect(formNotice.nextElementSibling).toBe(screen.getByRole("button", { name: "Run simulation" }));
@@ -93,6 +94,8 @@ test("replays each fixed example without network or persistent storage writes", 
   expect(screen.getAllByText("Your data").length).toBeGreaterThan(0);
 
   pick(/Emergency fund tutorial/);
+  expect(screen.getByText("Tutorial or article").tagName).toBe("DT");
+  expect(screen.queryByRole("textbox")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Run learner panel" }));
   await finish();
   expect(screen.getByRole("heading", { name: "Comprehension" })).toBeTruthy();

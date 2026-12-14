@@ -44,7 +44,11 @@ async function checkDemo(browser, width) {
     const privacyBox = await privacy.boundingBox();
     const statusBox = await status.boundingBox();
     assert.ok(privacyBox && statusBox && statusBox.x - privacyBox.x - privacyBox.width >= 12);
-    assert.equal(await page.getByLabel("Idea name").evaluate((input) => input.readOnly), true);
+    const recordedValue = page.locator(".demo-inputs dd").filter({ hasText: recordings.tiffin.idea.target_customer });
+    await recordedValue.click();
+    assert.equal(await recordedValue.evaluate((value) => getComputedStyle(value).cursor), "default");
+    assert.equal(await recordedValue.evaluate((value) => value.contains(document.activeElement)), false);
+    assert.equal(await page.getByRole("textbox").count(), 0);
     const run = page.getByRole("button", { name: "Run simulation" });
     const formNotice = page.getByRole("note", { name: "Simulation accuracy" });
     await formNotice.waitFor();
@@ -93,6 +97,10 @@ async function checkDemo(browser, width) {
     assert.equal(await page.locator("input[type=file]").count(), 0);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
     await pick("Emergency fund tutorial");
+    const lessonText = page.locator(".demo-inputs dd").first();
+    await lessonText.click();
+    assert.equal(await lessonText.evaluate((value) => value.contains(document.activeElement)), false);
+    assert.equal(await page.getByRole("textbox").count(), 0);
     await page.getByRole("button", { name: "Run learner panel" }).click();
     await page.getByRole("heading", { name: "Comprehension" }).waitFor();
     const history = page.getByRole("region", { name: "Run history" });

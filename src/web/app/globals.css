@@ -386,7 +386,9 @@ textarea { resize: vertical; }
 .demo-option strong { font-size: .94rem; line-height: 1.2; }
 .demo-option-detail { color: var(--muted); font-size: .79rem; font-weight: 400; line-height: 1.35; }
 .demo-option-label { margin-top: auto; padding-top: .25rem; font-size: .73rem; color: var(--accent); font-weight: 650; }
-.demo-workspace .form-card :is(input, textarea)[readonly] { background: var(--paper, #f6f5fa); }
+.demo-inputs { display: grid; gap: var(--s4); margin: 0; }
+.demo-inputs dt { color: var(--muted); font-size: .84rem; font-weight: 650; }
+.demo-inputs dd { margin: var(--s1) 0 0; padding: var(--s2) var(--s3); background: var(--canvas); border-radius: var(--radius); white-space: pre-wrap; cursor: default; }
 .demo-sources { padding: var(--s5); }
 .demo-sources > p { margin-top: .25rem; }
 .demo-sources ul { display: grid; gap: .65rem; margin: .7rem 0 0; padding-left: 1rem; }

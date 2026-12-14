@@ -7,7 +7,7 @@ export function AccuracyNotice() {
     <div className="accuracy-notice" role="note" aria-label="Simulation accuracy">
       <Info size={16} aria-hidden="true" />
       <p>
-        Built on free-tier AI models (Groq GPT-OSS, Cloudflare Workers AI). Results are a directional signal, not a forecast — validate with real customers before big decisions.{" "}
+        Built on free-tier AI models. Results are a directional signal, not a forecast{" "}
         <a href="/status#accuracy">About accuracy</a>
       </p>
     </div>

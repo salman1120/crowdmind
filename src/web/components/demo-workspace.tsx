@@ -160,7 +160,7 @@ export function DemoWorkspace() {
         <aside className="sidebar" aria-label="Run controls">
           <section className="card form-card" aria-labelledby="new-run-heading">
             <div className="section-heading"><span className="icon-tile"><scenario.icon size={19} /></span>
-              <div><h2 id="new-run-heading">{scenario.title}</h2><p>Read-only inputs</p></div>
+              <div><h2 id="new-run-heading">{scenario.title}</h2><p>Recorded inputs</p></div>
             </div>
             <form onSubmit={(event) => { event.preventDefault(); if (!loading) start(); }}>
               <fieldset disabled={loading}>
@@ -169,18 +169,19 @@ export function DemoWorkspace() {
                   <Play size={16} />{loading ? "Simulation in progress" : mode === "learners" ? "Run learner panel" : "Run simulation"}
                   <ArrowRight size={17} />
                 </button>
-                {original.idea && <>
-                  <label>Idea name<input value={original.idea.name} readOnly /></label>
-                  <label>Description<textarea value={original.idea.description} readOnly rows={3} /></label>
-                  <label>Target customer<input value={original.idea.target_customer} readOnly /></label>
-                  <label>Price (INR)<span className="price-field"><span aria-hidden="true">₹</span>
-                    <input value={revisedPrice ?? original.idea.price_inr} readOnly /></span></label>
-                  <label>Category<input value={original.idea.category} readOnly /></label>
-                </>}
-                {original.lesson && <>
-                  <label>Tutorial or article<textarea value={original.lesson.article} readOnly rows={7} /></label>
-                  <label>Topic level<input value={original.lesson.level} readOnly /></label>
-                </>}
+                <dl className="demo-inputs">
+                  {original.idea && <>
+                    <div><dt>Idea name</dt><dd>{original.idea.name}</dd></div>
+                    <div><dt>Description</dt><dd>{original.idea.description}</dd></div>
+                    <div><dt>Target customer</dt><dd>{original.idea.target_customer}</dd></div>
+                    <div><dt>Price (INR)</dt><dd>₹ {revisedPrice ?? original.idea.price_inr}</dd></div>
+                    <div><dt>Category</dt><dd>{original.idea.category}</dd></div>
+                  </>}
+                  {original.lesson && <>
+                    <div><dt>Tutorial or article</dt><dd>{original.lesson.article}</dd></div>
+                    <div><dt>Topic level</dt><dd>{original.lesson.level}</dd></div>
+                  </>}
+                </dl>
                 {original.file && <details className="demo-evidence"><summary>Sample CSV · {original.file.filename}</summary>
                   <p>Five sample founder responses prepared for this recording. Text column: Feedback. Date column: Date.</p>
                   <pre>{original.file.content}</pre>
