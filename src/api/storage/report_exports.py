@@ -223,13 +223,20 @@ def report_footer(canvas: Canvas, _doc: SimpleDocTemplate) -> None:
     canvas.drawRightString(A4[0] - 48, 24, str(canvas.getPageNumber()))
 
 
-def report_pdf(title: str, result: ReportResult) -> bytes:
+def report_pdf(
+    title: str, result: ReportResult, *, demo_sources: list[tuple[str, str]] | None = None,
+) -> bytes:
     """Render a completed simulation report to PDF bytes."""
     output = BytesIO()
     document = SimpleDocTemplate(output, pagesize=A4, leftMargin=48, rightMargin=48,
                                  topMargin=43, bottomMargin=56, title=title, author="Crowd Mind")
     mode = "Learner panel" if isinstance(result, LearnerResult) else "Product simulation"
-    content = [paragraph(f"PRIVATE REPORT  /  {mode}", DETAIL), paragraph(title, TITLE)]
+    label = "RECORDED DEMO" if demo_sources is not None else "PRIVATE REPORT"
+    content = [paragraph(f"{label}  /  {mode}", DETAIL), paragraph(title, TITLE)]
     content.extend(learner_content(result) if isinstance(result, LearnerResult) else product_content(result))
+    if demo_sources:
+        content.append(paragraph("Source context for this recorded example", DETAIL))
+        for name, url in demo_sources:
+            content.append(Paragraph(f'<link href="{escape(url, quote=True)}">{pdf_text(name)}</link>', DETAIL))
     document.build(content, onFirstPage=report_footer, onLaterPages=report_footer)
     return output.getvalue()

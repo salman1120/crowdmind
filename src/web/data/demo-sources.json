@@ -1,0 +1,12 @@
+{
+  "tiffin": [
+    {"title": "iBites · Daily meal subscriptions", "url": "https://ibites.in/daily-meal-subscription", "detail": "The Pune provider lets subscribers select weekdays and pause or skip deliveries."},
+    {"title": "Thuso · Pune workplace tiffins", "url": "https://thuso.in/", "detail": "Rakhi’s Kitchen lists daily lunches and workplace subscriptions for Pune tech parks."}
+  ],
+  "fitness": [
+    {"title": "NHS · Home workout videos", "url": "https://www.nhs.uk/better-health/get-active/home-workout-videos/", "detail": "The NHS publishes free guided workouts, including a 10-minute cardio session."}
+  ],
+  "learner": [
+    {"title": "CFPB · Building an emergency fund", "url": "https://www.consumerfinance.gov/an-essential-guide-to-building-an-emergency-fund/", "detail": "The guide defines emergency savings, discusses where to keep them, and suggests starting with small contributions."}
+  ]
+}
