@@ -18,6 +18,7 @@ from src.api.core.rate_limit import RateLimitUnavailable
 from src.api.observability.model_usage import current_usage
 from src.api.observability.telemetry import event, model_call_context
 from src.api.providers.groq_budget import (
+    MINUTE_LIMIT,
     GroqBudget,
     ModelCapacityError,
     ModelRequestTooLarge,
@@ -39,8 +40,8 @@ REASONING_MODEL = "openai/gpt-oss-120b"
 STEP_LIMITS = {"learner_personas": (3500, 600), "learner_debate_1": (3600, 700),
                "learner_debate_2": (3600, 700), "category": (600, 160), "personas": (2200, 750), "personas_sample": (2200, 750),
                "persona_vote_2": (1550, 550), "persona_vote_3": (1550, 550), "bias_recheck": (1500, 350),
-               "objection_names": (850, 180), "quality_judge": (1900, 420), "debate_round_1": (1500, 640), "debate_round_2": (1750, 640), "debate_round_3": (1750, 640)}
-SINGLE_RESERVATION_STEPS = {"objection_names", "quality_judge", "learner_personas", "learner_debate_1", "learner_debate_2"}
+               "launch_outlook": (1800, 400), "objection_names": (850, 180), "quality_judge": (1900, 420), "debate_round_1": (1800, 800), "debate_round_2": (2100, 800), "debate_round_3": (2100, 800)}
+SINGLE_RESERVATION_STEPS = {"launch_outlook", "objection_names", "quality_judge", "learner_personas", "learner_debate_1", "learner_debate_2"}
 PROVIDER_FRAMING_ALLOWANCE = 80
 
 # Mandatory clean-path calls at their per-step ceilings. Retries and optional
@@ -56,7 +57,9 @@ LIVE_RUN_STEPS = {
 
 def live_run_budget(kind: str, fast: str, reasoning: str) -> dict[str, int]:
     """Return the estimated token allocations per model for one live graph run."""
-    return {model: sum(STEP_LIMITS[step][0] for step in steps)
+    # A long graph can cross a token-window boundary. Admission can wait for
+    # an empty window, while each dispatch still reserves against the ledger.
+    return {model: min(MINUTE_LIMIT, sum(STEP_LIMITS[step][0] for step in steps))
             for model, steps in zip((fast, reasoning), LIVE_RUN_STEPS[kind], strict=True)}
 
 

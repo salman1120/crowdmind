@@ -1,0 +1,302 @@
+[
+  {
+    "id": "H01",
+    "product": "Segway Human Transporter",
+    "launch_year": 2002,
+    "succeeded": 0,
+    "outcome": "Production ended after selling far below initial expectations",
+    "launch_source": "https://press.aboutamazon.com/2002/11/amazon-com-to-sell-first-segway-human-transporters-segway-human-transporters-now-available-to-consumers-exclusively-at-amazon-com-on-a-first-come-first-served-basis",
+    "outcome_source": "https://www.investing.com/news/technology-news/segway-to-stop-production-of-iconic-twowheeler-personal-vehicle-2211435",
+    "fx_year": 2001,
+    "inr_per_usd": "47.2200"
+  },
+  {
+    "id": "H02",
+    "product": "Ford EcoSport",
+    "launch_year": 2013,
+    "succeeded": 1,
+    "outcome": "Sustained availability and follow-on models before the maker exited Indian manufacturing",
+    "launch_source": "https://economictimes.indiatimes.com/ford-india-launches-compact-suv-ecosport-at-rs-5-59-lakh-onwards/articleshow/20789266.cms",
+    "outcome_source": "https://www.carandbike.com/articles/5-underrated-cars-discontinued-in-india-3220070"
+  },
+  {
+    "id": "H03",
+    "product": "Tata Punch",
+    "launch_year": 2021,
+    "succeeded": 1,
+    "outcome": "Manufacturer reported 400,000 sales",
+    "launch_source": "https://www.tatamotors.com/press-releases/tata-motors-leads-the-way-in-the-suv-market-with-a-new-white-space-product/",
+    "outcome_source": "https://www.tatamotors.com/wp-content/uploads/2024/08/Press-Release-Tata-Punch-becomes-the-fastest-to-cross-4-Lakh-sales-milestone-among-SUVs.pdf#page=1"
+  },
+  {
+    "id": "H04",
+    "product": "Maruti Suzuki Vitara Brezza",
+    "launch_year": 2016,
+    "succeeded": 1,
+    "outcome": "Manufacturer reported over 100,000 sales",
+    "launch_source": "https://indianexpress.com/article/auto-travel/cars/maruti-launches-vitara-brezza-at-rs-6-99-lakh-no-petrol-variant-for-now/",
+    "outcome_source": "https://www.marutisuzuki.com/corporate/media/press-releases/2017/march/maruti-suzuki-brezza-records-another-milestone-sells-over-100000-units"
+  },
+  {
+    "id": "H05",
+    "product": "Hyundai Santro relaunch",
+    "launch_year": 2018,
+    "succeeded": 0,
+    "outcome": "Discontinued after falling demand",
+    "launch_source": "https://indianexpress.com/article/auto-travel/hyundai-launches-all-new-santro-car-india-5414669/",
+    "outcome_source": "https://economictimes.indiatimes.com/industry/auto/cars-uvs/hyundai-santro-bids-adieu-yet-again-on-rising-prices-and-falling-demand/articleshow/91602674.cms"
+  },
+  {
+    "id": "H06",
+    "product": "TVS Jupiter",
+    "launch_year": 2013,
+    "succeeded": 1,
+    "outcome": "Manufacturer reported 500,000 units",
+    "launch_source": "https://economictimes.indiatimes.com/tvs-motor-company-launches-110-cc-jupiter/articleshow/22626851.cms",
+    "outcome_source": "https://www.tvsmotor.com/media/press-release/tvs-jupiter-crosses-500000-landmark"
+  },
+  {
+    "id": "H07",
+    "product": "Toyota Innova Crysta",
+    "launch_year": 2016,
+    "succeeded": 1,
+    "outcome": "Toyota reported close to 300,000 units of the Crysta since its 2016 launch.",
+    "launch_source": "https://www.toyotabharat.com/news/2016/toyota-launches-the-most-anticipated-all-new-innova-crysta-in-india.html",
+    "outcome_source": "https://www.toyotabharat.com/news/2020/tkm-launches-new-innova-crysta.html"
+  },
+  {
+    "id": "H08",
+    "product": "Apple HomePod original",
+    "launch_year": 2018,
+    "succeeded": 0,
+    "outcome": "Original model discontinued while a cheaper variant continued",
+    "launch_source": "https://www.apple.com/newsroom/2018/01/homepod-arrives-february-9-available-to-order-this-friday/",
+    "outcome_source": "https://www.macrumors.com/2021/03/12/APPLE-DISCONTINUING-HOMEPOD/",
+    "fx_year": 2017,
+    "inr_per_usd": "65.0659"
+  },
+  {
+    "id": "H09",
+    "product": "Kia Seltos",
+    "launch_year": 2019,
+    "succeeded": 1,
+    "outcome": "Achieved 50,000 bookings shortly after launch",
+    "launch_source": "https://timesofindia.indiatimes.com/auto/launches/kia-motors-launches-seltos-suv-at-starting-of-rs-9-69-lakh/articleshow/70784885.cms",
+    "outcome_source": "https://www.autocarindia.com/car-news-amp/kia-seltos-gathers-50000-bookings-414446"
+  },
+  {
+    "id": "H10",
+    "product": "Hyundai Creta",
+    "launch_year": 2015,
+    "succeeded": 1,
+    "outcome": "Reached one million cumulative sales in India",
+    "launch_source": "https://www.indiatoday.in/auto/new-launches/story/hyundai-creta-launched-for-rs-859-lakh-285151-2015-07-28",
+    "outcome_source": "https://www.navnitgroup.com/the-undisputed-segment-leader-hyundai-creta-achieves-1-million-cumulative-sales-milestone-in-india.html"
+  },
+  {
+    "id": "H11",
+    "product": "Datsun redi-GO",
+    "launch_year": 2016,
+    "succeeded": 0,
+    "outcome": "Ended with the brand’s withdrawal from the market",
+    "launch_source": "https://www.business-standard.com/article/companies/datsun-rolls-out-urban-crossover-redi-go-at-rs-2-38-lakh-116060700184_1.html",
+    "outcome_source": "https://economictimes.indiatimes.com/industry/auto/cars-uvs/nissan-pulls-the-plug-on-datsun-brand-in-india/articleshow/90960837.cms"
+  },
+  {
+    "id": "H12",
+    "product": "Juicero",
+    "launch_year": 2016,
+    "succeeded": 0,
+    "outcome": "Company ceased operations the following year",
+    "launch_source": "https://www.nsf.gov/statistics/2021/ncses21201/pdf/ncses21201-taba-010.pdf#page=1",
+    "outcome_source": "https://techcrunch.com/2017/09/01/rip-juicero-the-400-venture-backed-juice-machine/",
+    "fx_year": 2015,
+    "inr_per_usd": "64.1073"
+  },
+  {
+    "id": "H13",
+    "product": "Sony PlayStation 5",
+    "launch_year": 2020,
+    "succeeded": 1,
+    "outcome": "Manufacturer reported 50 million units sold",
+    "launch_source": "https://sonyinteractive.com/en/press-releases/2020/playstation-5-launches-this-november-at-399-for-ps5-digital-edition-and-499-for-ps5-with-ultra-hd-blu-ray-disc-drive/",
+    "outcome_source": "https://sonyinteractive.com/en/press-releases/2023/playstation-5-50-million-sold/",
+    "fx_year": 2019,
+    "inr_per_usd": "70.3777"
+  },
+  {
+    "id": "H14",
+    "product": "Toyota Urban Cruiser",
+    "launch_year": 2020,
+    "succeeded": 0,
+    "outcome": "Discontinued after approximately two years",
+    "launch_source": "https://www.toyotabharat.com/news/2020/tkm-launches-its-much-awaited-compact-suv-in-india-the-all-new-toyota-urban-cruiser.html",
+    "outcome_source": "https://timesofindia.indiatimes.com/toyota-kirloskar-discontinues-urban-cruiser-compact-suv/articleshow/95442207.cms"
+  },
+  {
+    "id": "H15",
+    "product": "Google Pixel Slate",
+    "launch_year": 2018,
+    "succeeded": 0,
+    "outcome": "Low-end models dropped and the maker ended its tablet effort",
+    "launch_source": "https://blog.google/products-and-platforms/devices/pixel-slate/",
+    "outcome_source": "https://arstechnica.com/gadgets/2019/06/google-hardware-quits-the-tablet-business-again/",
+    "fx_year": 2017,
+    "inr_per_usd": "65.0659"
+  },
+  {
+    "id": "H16",
+    "product": "Meta Quest 2",
+    "launch_year": 2020,
+    "succeeded": 1,
+    "outcome": "The headset remained in sale through the next generation’s launch",
+    "launch_source": "https://about.fb.com/news/2020/09/introducing-oculus-quest-2-the-next-generation-of-all-in-one-vr/",
+    "outcome_source": "https://www.vrs.org.uk/quest-3-reaches-one-million-users-and-quest-2-goes-out-of-stock/",
+    "fx_year": 2019,
+    "inr_per_usd": "70.3777"
+  },
+  {
+    "id": "H17",
+    "product": "Apple iPad",
+    "launch_year": 2010,
+    "succeeded": 1,
+    "outcome": "Sold three million in 80 days",
+    "launch_source": "https://www.apple.com/newsroom/2010/03/05iPad-Available-in-US-on-April-3/",
+    "outcome_source": "https://www.apple.com/newsroom/2010/06/22Apple-Sells-Three-Million-iPads-in-80-Days/",
+    "fx_year": 2009,
+    "inr_per_usd": "48.3324"
+  },
+  {
+    "id": "H18",
+    "product": "Honda Activa",
+    "launch_year": 2001,
+    "succeeded": 1,
+    "outcome": "The model line continued in market with successive generations",
+    "launch_source": "https://timesofindia.indiatimes.com/city/mumbai/honda-launches-activa-in-city/articleshow/1851695500.cms",
+    "outcome_source": "https://www.harithahonda.com/media-center/PressReleaseDetails/3353.html"
+  },
+  {
+    "id": "H19",
+    "product": "Roku Netflix Player",
+    "launch_year": 2008,
+    "succeeded": 1,
+    "outcome": "The platform reached millions of device sales and expanded its channel lineup",
+    "launch_source": "https://image.roku.com/ww/press/2008/netflixplayerannounced.pdf#page=1",
+    "outcome_source": "https://image.roku.com/ww/press/2014/Roku-Sets-New-TV-Streaming-Milestones.pdf#page=1",
+    "fx_year": 2007,
+    "inr_per_usd": "41.1774"
+  },
+  {
+    "id": "H20",
+    "product": "Amazon Dash Wand with Alexa",
+    "launch_year": 2017,
+    "succeeded": 0,
+    "outcome": "Ended service support and rendered devices unusable",
+    "launch_source": "https://www.retaildive.com/news/amazon-updates-dash-wand-with-alexa-drops-the-price/445164/",
+    "outcome_source": "https://www.engadget.com/amazon-ends-dash-wand-support-july-21-213518153.html",
+    "fx_year": 2016,
+    "inr_per_usd": "67.1572"
+  },
+  {
+    "id": "H21",
+    "product": "Nintendo Wii",
+    "launch_year": 2006,
+    "succeeded": 1,
+    "outcome": "Sustained commercial adoption over its console generation",
+    "launch_source": "https://nintendoworldreport.com/news/12161/nintendo-a-million-launch-day-wiis",
+    "outcome_source": "https://www.nintendo.co.jp/ir/en/finance/hard_soft/index.html",
+    "fx_year": 2005,
+    "inr_per_usd": "44.0002"
+  },
+  {
+    "id": "H22",
+    "product": "Tesla Model 3",
+    "launch_year": 2017,
+    "succeeded": 1,
+    "outcome": "Shipments increased to sustained large-scale production",
+    "launch_source": "https://ir.tesla.com/_flysystem/s3/sec/000156459017014920/tsla-8k_20170802-gen_0.pdf#page=3",
+    "outcome_source": "https://ir.tesla.com/_flysystem/s3/sec/000156459019005560/tsla-8k_20190228-gen_0.pdf#page=2",
+    "fx_year": 2016,
+    "inr_per_usd": "67.1572"
+  },
+  {
+    "id": "H23",
+    "product": "Fiat Abarth Punto",
+    "launch_year": 2015,
+    "succeeded": 0,
+    "outcome": "Withdrawn from the market after limited uptake in its niche",
+    "launch_source": "https://www.business-standard.com/article/companies/fiat-launches-abarth-punto-at-rs-9-95-lakh-115101900722_1.html",
+    "outcome_source": "https://www.autocarindia.com/auto-features/why-did-these-fun-to-drive-cars-disappear-427439"
+  },
+  {
+    "id": "H24",
+    "product": "Samsung Galaxy Note7",
+    "launch_year": 2016,
+    "succeeded": 0,
+    "outcome": "Recalled and permanently withdrawn",
+    "launch_source": "https://news.samsung.com/us/samsung-unveils-galaxy-note7-the-intelligent-smartphone-unpacked-2016/",
+    "outcome_source": "https://www.cpsc.gov/Recalls/2016/Samsung-Recalls-Galaxy-Note7-Smartphones",
+    "fx_year": 2015,
+    "inr_per_usd": "64.1073"
+  },
+  {
+    "id": "H25",
+    "product": "Google Daydream View",
+    "launch_year": 2016,
+    "succeeded": 0,
+    "outcome": "Product line discontinued after lack of adoption",
+    "launch_source": "https://blog.google/products-and-platforms/products/google-ar-vr/daydream-view-coming-stores-november-10th/",
+    "outcome_source": "https://www.gamedeveloper.com/game-platforms/google-backs-away-from-daydream-vr-due-to-a-general-lack-of-interest",
+    "fx_year": 2015,
+    "inr_per_usd": "64.1073"
+  },
+  {
+    "id": "H26",
+    "product": "Facebook Portal",
+    "launch_year": 2018,
+    "succeeded": 0,
+    "outcome": "Consumer product line discontinued",
+    "launch_source": "https://techcrunch.com/2018/10/08/facebook-portal/",
+    "outcome_source": "https://www.androidcentral.com/accessories/smart-home/meta-will-no-longer-release-facebook-portal-for-consumers",
+    "fx_year": 2017,
+    "inr_per_usd": "65.0659"
+  },
+  {
+    "id": "H27",
+    "product": "Mahindra KUV100",
+    "launch_year": 2016,
+    "succeeded": 0,
+    "outcome": "Discontinued after weak demand in later years",
+    "launch_source": "https://economictimes.indiatimes.com/industry/auto/cars-uvs/mm-launches-compact-suv-kuv100-at-a-starting-price-of-rs-4-42-lakh/articleshow/50587744.cms",
+    "outcome_source": "https://www.autocarindia.com/car-news/9-cars-suvs-discontinued-in-india-in-2023-430170"
+  },
+  {
+    "id": "H28",
+    "product": "Apple AirTag",
+    "launch_year": 2021,
+    "succeeded": 1,
+    "outcome": "Product line continued with a second generation",
+    "launch_source": "https://www.apple.com/newsroom/2021/04/apple-introduces-airtag/",
+    "outcome_source": "https://www.apple.com/newsroom/2026/01/apple-introduces-new-airtag-with-expanded-range-and-improved-findability/",
+    "fx_year": 2020,
+    "inr_per_usd": "74.1429"
+  },
+  {
+    "id": "H29",
+    "product": "Honda Mobilio",
+    "launch_year": 2014,
+    "succeeded": 0,
+    "outcome": "Discontinued following poor sales",
+    "launch_source": "https://www.hondacarindia.com/pressreleaseattachment/honda%20mobilio%20release%20final.pdf#page=1",
+    "outcome_source": "https://www.indiatoday.in/auto/cars/story/honda-discontinues-the-mobilio-in-india-due-to-poor-sales-1022527-2017-07-05"
+  },
+  {
+    "id": "H30",
+    "product": "Mahindra Alturas G4",
+    "launch_year": 2018,
+    "succeeded": 0,
+    "outcome": "Delisted and bookings ceased",
+    "launch_source": "https://www.mahindra.com/news-room/press-release/en/mahindra-launches-the-alturas-g4-a-luxury-suv-to-redefine-the-high-end-suv-segment",
+    "outcome_source": "https://www.cardekho.com/india-car-news/mahindra-discontinues-the-alturas-g4-suv-bookings-halted-30038.htm"
+  }
+]

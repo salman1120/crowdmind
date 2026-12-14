@@ -1,4 +1,4 @@
-"""Sample illustrative Indian persona profiles from documented aggregate statistics."""
+"""Sample illustrative persona profiles and market budgets from documented aggregates."""
 
 import json
 from functools import lru_cache
@@ -47,3 +47,23 @@ def sample_profiles(seed: str, count: int) -> list[PersonaProfile]:
             work_status=work["label"], occupation=weighted(rng, data["occupation"]["rows"])["label"], budget_inr=budget,
         ))
     return profiles
+
+
+@lru_cache(maxsize=1)
+def us_income_bands() -> tuple[tuple[int, int], ...]:
+    """Read the bundled U.S. Census household-income bands."""
+    data = json.loads(Path(__file__).parent.parent.joinpath("data", "us_personas.json").read_text())
+    return tuple((low, high) for low, high in data["annual_income_bands_usd"])
+
+
+def sample_us_budgets(seed: str, count: int) -> list[tuple[int, int, int]]:
+    """Return monthly USD household income bands and illustrative spare-money budgets."""
+    rng = Random(f"{seed}:us-budget")
+    model = demographic_data()["purchase_budget_model"]
+    budgets = []
+    for _ in range(count):
+        low, high = rng.choice(us_income_bands())
+        amount = rng.randint(low, high)
+        share = rng.choices(model["income_shares"], weights=model["weights"], k=1)[0]
+        budgets.append((low // 12, high // 12, int(amount * share / 12)))
+    return budgets

@@ -15,4 +15,6 @@ def response_key(idea: IdeaInput, live: bool, founder_rows: list[Comment] | None
         f"{Decimal(idea.price_inr):.2f}", idea.category or "",
         [(row.ref, row.text, row.date) for row in founder_rows or ()],
     ]
+    if live or idea.market != "India":
+        payload.extend(("launch-outlook-v1", idea.market, idea.price_usd))
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()

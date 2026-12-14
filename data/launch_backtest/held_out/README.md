@@ -1,0 +1,5 @@
+# Held-out launch cohort
+
+Frozen on 14 December 2026 before any model call for the new evaluation. There are 15 Indian and 15 U.S. launches, with 15 successes overall (8 Indian, 7 U.S.) and 15 failures. No product repeats from the original cohort. Sources supporting launch-day inputs and later outcomes are in the answer key. The model receives the paraphrased launch-day information in the briefs, without the names, links, labels, or later outcomes.
+
+The set emphasizes consumer durables, especially Indian vehicles, because those directly exercise the proposed affordability change. Cases were selected retrospectively for verifiable launches and outcomes, so they are neither a random sample of launches nor a prospective test. Close product relatives and familiar launches may share market dynamics or be recognizable to a model. Prices are entry prices or quoted launch offers. The INR comparison prices for U.S. cases use the preceding calendar year's [FRED annual INR/USD average](https://fred.stlouisfed.org/series/AEXINUS), following the original cohort.

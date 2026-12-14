@@ -78,6 +78,10 @@ export function Report({ result, usage, comparison, fromResponseCache, onTestOff
             {delta === 0 ? "No change" : `${delta > 0 ? "+" : ""}${delta} pp`}</span>
         </div>}
       </div>
+      {result.launch_outlook && <div className="range">
+        <div><strong>Launch outlook</strong><span>{result.launch_outlook.percent}%</span></div>
+        <p className="muted">{result.launch_outlook.reason}</p>
+      </div>}
       <div className="range">
         <div><strong>Confidence range</strong><span>{low}% – {high}%</span></div>
         <div className="range-track" aria-hidden="true">
@@ -137,9 +141,12 @@ export function Report({ result, usage, comparison, fromResponseCache, onTestOff
           <article key={name} className="card customer">
             <header><Avatar name={name} /><h4>{name}</h4><VoteBadge decision={decision} /></header>
             {profile && <p className="muted persona-profile">
-              <span>{profile.age} · ₹{profile.income_min_inr / 1000}–{profile.income_max_inr / 1000}k/month · {profile.city_tier}</span>
+              {profile.income_min_usd != null && profile.income_max_usd != null ? <span>
+                {profile.age} · ${profile.income_min_usd.toLocaleString("en-US")}–${profile.income_max_usd.toLocaleString("en-US")}/month
+              </span> : <span>{profile.age} · ₹{profile.income_min_inr / 1000}–{profile.income_max_inr / 1000}k/month · {profile.city_tier}</span>}
               <span>{profile.work_status} · {profile.occupation}</span>
-              {profile.budget_inr != null && <span>Offer budget ₹{profile.budget_inr.toLocaleString("en-IN")}</span>}
+              {profile.budget_usd != null ? <span>Monthly offer budget ${profile.budget_usd.toLocaleString("en-US")}</span>
+                : profile.budget_inr != null && <span>Offer budget ₹{profile.budget_inr.toLocaleString("en-IN")}</span>}
             </p>}
             {report && <small className="muted">Initial reasoning</small>}
             <p>{reason}</p>

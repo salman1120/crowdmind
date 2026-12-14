@@ -274,3 +274,29 @@ Verified locally on 2026-12-03. Ruff, mypy, the web app TypeScript check and the
 | S11 | The resolved Python environment had no known vulnerabilities after updating pytest to 9.0.3 and installing the already-pinned dotenv 1.2.2. npm audit reported zero for browser automation, while the application and Vitest lockfile advisory requests got HTTP 429 from the work feed. Vitest and its typecheck remain unverified locally because the feed returned 404 for `ws@8.23.1`. [CI steps](../.github/workflows/ci.yml) |
 
 On 2026-12-04 the owner accepted the S08 CAPTCHA, temporary-email, and API edge-control risks. Supabase email limits, per-user run quotas, API admission limits, and the JWKS cooldown remain the controls. For S11, prior local API and web events were accepted by Sentry. Alert delivery and automated log thresholds remain separate checks. Dashboard and hosted evidence will follow the owner's confirmation. [Security release checks](../docs/security-operations.md)
+
+## Launch outlook evaluation · 14 December 2026
+
+The [precommitted held-out cohort](../data/launch_backtest/held_out/) covers 30 new launches and is separate from the original 30. [Evaluation protocol and resume commands](../data/launch_backtest/README.md#launch-outlook-evaluation--14-december-2026)
+
+The tests cover deterministic U.S. income and budget sampling, a high-price live-panel BUY surviving the initial and debate price checks, independent clamping of the outlook, and the held-out inputs matching their pre-inference commit.
+
+### Original 30 launches
+
+| Market | Crowd Mind | Plain LLM prompt | Majority guess |
+| --- | ---: | ---: | ---: |
+| Overall | 16/30 (53.3%), Brier 0.2597 | 23/30 (76.7%), Brier 0.1506 | 15/30 (50.0%), Brier 0.2500 |
+| India | 7/14 (50.0%), Brier 0.2396 | 10/14 (71.4%), Brier 0.1922 | 7/14 (50.0%), Brier 0.2500 |
+| United States | 9/16 (56.2%), Brier 0.2772 | 13/16 (81.2%), Brier 0.1141 | 8/16 (50.0%), Brier 0.2500 |
+
+### Held-out 30 launches
+
+| Market | Crowd Mind | Plain LLM prompt | Majority guess |
+| --- | ---: | ---: | ---: |
+| Overall | 16/30 (53.3%), Brier 0.2862 | 13/30 (43.3%), Brier 0.2671 | 15/30 (50.0%), Brier 0.2500 |
+| India | 7/15 (46.7%), Brier 0.3318 | 3/15 (20.0%), Brier 0.3508 | 8/15 (53.3%), Brier 0.2500 |
+| United States | 9/15 (60.0%), Brier 0.2407 | 10/15 (66.7%), Brier 0.1834 | 7/15 (46.7%), Brier 0.2500 |
+
+On the original cohort, Crowd Mind's correct classifications went from 17/30 to 16/30 and its Brier score moved from 0.4227 to 0.2597. None of the new outlooks was 0% or 100% because of the fixed probability bounds. The old evaluation scored the raw panel vote, while this evaluation scores the separate forecaster. On the original U.S. slice, Crowd Mind improved from 7/16 to 9/16 correct. Its India accuracy fell from 10/14 to 7/14. On the held-out cohort, Crowd Mind classified three more launches correctly than the plain prompt, while the plain prompt had the lower Brier score. The public accuracy copy retains the original comparison because the new method did not win on both metrics. Both methods used the configured Groq models with Gemini Flash-Lite fallback when needed. These scores measure that provider mix on the two retrospective cohorts.
+
+[Saved forecasts and metrics](../data/launch_backtest/results-2026-12-14/)

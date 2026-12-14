@@ -60,7 +60,7 @@ def test_routes_by_phase_caps_completion_and_spends_one_held_retry(use_fake_toke
         assert fast.invoke([*messages, HumanMessage(content="Try again")]).phrase == "tiffin lunches"
     with provider.step("debate_round_1"):
         assert reasoning.invoke(messages).phrase == "tiffin lunches"
-    assert dispatched == [(FAST_MODEL, 120), (FAST_MODEL, 120), (REASONING_MODEL, 640)]
+    assert dispatched == [(FAST_MODEL, 120), (FAST_MODEL, 120), (REASONING_MODEL, 800)]
     assert [(model, action) for model, action, *_ in events] == [
         (FAST_MODEL, "reserve"), (FAST_MODEL, "settle"), (FAST_MODEL, "claim"), (FAST_MODEL, "settle"),
         (REASONING_MODEL, "reserve"), (REASONING_MODEL, "settle"), (REASONING_MODEL, "release"),
@@ -179,3 +179,12 @@ def test_late_reservation_refunds_undispatched_debit_and_hold(queued, monkeypatc
     with router.step("category"), pytest.raises(TimeoutError):
         router.structured(SearchPhrase).invoke([HumanMessage(content="Synthetic")])
     assert not dispatched and not entries
+
+
+def test_live_admission_never_requires_more_than_one_full_token_window() -> None:
+    from src.api.providers.groq_budget import MINUTE_LIMIT
+    from src.api.providers.groq_routing import live_run_budget
+
+    allocation = live_run_budget("product", FAST_MODEL, REASONING_MODEL)
+    assert 0 < allocation[FAST_MODEL] <= MINUTE_LIMIT
+    assert 0 < allocation[REASONING_MODEL] <= MINUTE_LIMIT

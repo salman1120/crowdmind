@@ -1,0 +1,13 @@
+{
+  "source": "U.S. Census Bureau, Income in the United States: 2023, p. 7",
+  "source_url": "https://www.census.gov/library/publications/2024/demo/p60-282.html",
+  "income_unit": "Annual household money income in 2023 USD",
+  "sampling_note": "Each quintile band is equally likely. A uniform draw within a band is illustrative. The upper band stops at the published top-5-percent threshold for sampling.",
+  "annual_income_bands_usd": [
+    [0, 33000],
+    [33000, 62200],
+    [62200, 101000],
+    [101000, 165300],
+    [165300, 316100]
+  ]
+}

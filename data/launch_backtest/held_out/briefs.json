@@ -1,0 +1,422 @@
+[
+  {
+    "id": "H01",
+    "market": "United States",
+    "category": "Personal transporter",
+    "proposal": "A new personal transporter offered at launch.",
+    "customer": "Adults making short urban trips",
+    "launch_price": "USD 4950",
+    "price_inr": 233739,
+    "facts": [
+      "Self-balancing electric vehicle.",
+      "Standing rider.",
+      "Initial retail availability through an online seller."
+    ]
+  },
+  {
+    "id": "H02",
+    "market": "India",
+    "category": "Subcompact SUV",
+    "proposal": "A new subcompact suv offered at launch.",
+    "customer": "Urban buyers seeking a small SUV",
+    "launch_price": "INR 559000",
+    "price_inr": 559000,
+    "facts": [
+      "Petrol and diesel engines.",
+      "Sub-four-metre footprint.",
+      "Entry variant priced near larger hatchbacks."
+    ]
+  },
+  {
+    "id": "H03",
+    "market": "India",
+    "category": "Small crossover",
+    "proposal": "A new small crossover offered at launch.",
+    "customer": "Buyers upgrading from entry hatchbacks",
+    "launch_price": "INR 549000",
+    "price_inr": 549000,
+    "facts": [
+      "Small SUV body.",
+      "1.2-litre petrol engine.",
+      "Manual and automated manual choices."
+    ]
+  },
+  {
+    "id": "H04",
+    "market": "India",
+    "category": "Subcompact SUV",
+    "proposal": "A new subcompact suv offered at launch.",
+    "customer": "Compact-car buyers seeking an SUV",
+    "launch_price": "INR 699000",
+    "price_inr": 699000,
+    "facts": [
+      "Diesel only at launch.",
+      "Sub-four-metre footprint.",
+      "Choice of exterior styling."
+    ]
+  },
+  {
+    "id": "H05",
+    "market": "India",
+    "category": "Small hatchback",
+    "proposal": "A new small hatchback offered at launch.",
+    "customer": "First-time urban car buyers",
+    "launch_price": "INR 389900",
+    "price_inr": 389900,
+    "facts": [
+      "Four-cylinder petrol engine.",
+      "Automatic option.",
+      "Revived a previous nameplate."
+    ]
+  },
+  {
+    "id": "H06",
+    "market": "India",
+    "category": "Automatic scooter",
+    "proposal": "A new automatic scooter offered at launch.",
+    "customer": "Household and commuter riders",
+    "launch_price": "INR 44200",
+    "price_inr": 44200,
+    "facts": [
+      "110 cc engine.",
+      "Automatic transmission.",
+      "Aimed at daily city use."
+    ]
+  },
+  {
+    "id": "H07",
+    "market": "India",
+    "category": "Premium people carrier",
+    "proposal": "A new premium people carrier offered at launch.",
+    "customer": "Families and fleet operators",
+    "launch_price": "INR 1384000",
+    "price_inr": 1384000,
+    "facts": [
+      "Replaces an established people carrier.",
+      "Diesel variants.",
+      "Manual and automatic choices."
+    ]
+  },
+  {
+    "id": "H08",
+    "market": "United States",
+    "category": "Smart speaker",
+    "proposal": "A new smart speaker offered at launch.",
+    "customer": "Customers seeking premium home audio",
+    "launch_price": "USD 349",
+    "price_inr": 22708,
+    "facts": [
+      "Voice-controlled speaker.",
+      "Works with an existing music service.",
+      "Premium single-speaker price."
+    ]
+  },
+  {
+    "id": "H09",
+    "market": "India",
+    "category": "Compact SUV",
+    "proposal": "A new compact suv offered at launch.",
+    "customer": "Urban families",
+    "launch_price": "INR 969000",
+    "price_inr": 969000,
+    "facts": [
+      "Choice of petrol and diesel.",
+      "Multiple transmission options.",
+      "Two equipment lines aimed at different buyers."
+    ]
+  },
+  {
+    "id": "H10",
+    "market": "India",
+    "category": "Compact crossover",
+    "proposal": "A new compact crossover offered at launch.",
+    "customer": "Families seeking an SUV upgrade",
+    "launch_price": "INR 859000",
+    "price_inr": 859000,
+    "facts": [
+      "Five-seat layout.",
+      "Petrol and diesel variants.",
+      "Priced above entry hatchbacks."
+    ]
+  },
+  {
+    "id": "H11",
+    "market": "India",
+    "category": "Entry-level hatchback",
+    "proposal": "A new entry-level hatchback offered at launch.",
+    "customer": "Budget-conscious first-time buyers",
+    "launch_price": "INR 238000",
+    "price_inr": 238000,
+    "facts": [
+      "0.8-litre engine.",
+      "Tall compact body.",
+      "Built on a shared small-car platform."
+    ]
+  },
+  {
+    "id": "H12",
+    "market": "United States",
+    "category": "Connected juice press",
+    "proposal": "A new connected juice press offered at launch.",
+    "customer": "Households buying premium fresh juice",
+    "launch_price": "USD 699",
+    "price_inr": 44811,
+    "facts": [
+      "Uses proprietary produce packets.",
+      "Requires electricity and network connectivity.",
+      "Upfront appliance price excludes packets."
+    ]
+  },
+  {
+    "id": "H13",
+    "market": "United States",
+    "category": "Home game console",
+    "proposal": "A new home game console offered at launch.",
+    "customer": "Console gamers",
+    "launch_price": "USD 499.99",
+    "price_inr": 35188,
+    "facts": [
+      "Disc drive in standard model.",
+      "Lower-priced digital variant.",
+      "Support for many prior-generation games."
+    ]
+  },
+  {
+    "id": "H14",
+    "market": "India",
+    "category": "Compact SUV",
+    "proposal": "A new compact suv offered at launch.",
+    "customer": "Families shopping for a small crossover",
+    "launch_price": "INR 840000",
+    "price_inr": 840000,
+    "facts": [
+      "Petrol engine.",
+      "Manual and automatic gearboxes.",
+      "Based on an existing partner vehicle."
+    ]
+  },
+  {
+    "id": "H15",
+    "market": "United States",
+    "category": "Chrome OS tablet",
+    "proposal": "A new chrome os tablet offered at launch.",
+    "customer": "Users seeking a detachable productivity device",
+    "launch_price": "USD 599",
+    "price_inr": 38974,
+    "facts": [
+      "Touchscreen device with desktop browser.",
+      "Keyboard sold separately.",
+      "Entry and premium processors available."
+    ]
+  },
+  {
+    "id": "H16",
+    "market": "United States",
+    "category": "Standalone VR headset",
+    "proposal": "A new standalone vr headset offered at launch.",
+    "customer": "Home VR players",
+    "launch_price": "USD 299",
+    "price_inr": 21043,
+    "facts": [
+      "Standalone tracking.",
+      "Lower starting price than preceding model.",
+      "Can connect to a capable PC."
+    ]
+  },
+  {
+    "id": "H17",
+    "market": "United States",
+    "category": "Touchscreen tablet",
+    "proposal": "A new touchscreen tablet offered at launch.",
+    "customer": "Consumers browsing and consuming media",
+    "launch_price": "USD 499",
+    "price_inr": 24118,
+    "facts": [
+      "9.7-inch display.",
+      "Wi-Fi model at entry price.",
+      "Runs existing phone apps."
+    ]
+  },
+  {
+    "id": "H18",
+    "market": "India",
+    "category": "Automatic scooter",
+    "proposal": "A new automatic scooter offered at launch.",
+    "customer": "Urban commuters",
+    "launch_price": "INR 39440",
+    "price_inr": 39440,
+    "facts": [
+      "Four-stroke 102 cc engine.",
+      "Automatic transmission.",
+      "Designed for local road conditions."
+    ]
+  },
+  {
+    "id": "H19",
+    "market": "United States",
+    "category": "Streaming media player",
+    "proposal": "A new streaming media player offered at launch.",
+    "customer": "Subscribers wanting to watch on a TV",
+    "launch_price": "USD 99.99",
+    "price_inr": 4117,
+    "facts": [
+      "Plays subscription video on a television.",
+      "Connects to a home network.",
+      "Separate service subscription."
+    ]
+  },
+  {
+    "id": "H20",
+    "market": "United States",
+    "category": "Shopping scanner",
+    "proposal": "A new shopping scanner offered at launch.",
+    "customer": "Online grocery shoppers",
+    "launch_price": "USD 20",
+    "price_inr": 1343,
+    "facts": [
+      "Scans barcodes.",
+      "Supports voice shopping.",
+      "Launch rebate applied to an eligible order."
+    ]
+  },
+  {
+    "id": "H21",
+    "market": "United States",
+    "category": "Home game console",
+    "proposal": "A new home game console offered at launch.",
+    "customer": "Families and casual players",
+    "launch_price": "USD 249.99",
+    "price_inr": 11000,
+    "facts": [
+      "Motion-sensitive remote.",
+      "Pack-in sports game in the US.",
+      "Aimed at people who did not typically buy consoles."
+    ]
+  },
+  {
+    "id": "H22",
+    "market": "United States",
+    "category": "Electric sedan",
+    "proposal": "A new electric sedan offered at launch.",
+    "customer": "Buyers seeking a lower-cost electric car",
+    "launch_price": "USD 35000",
+    "price_inr": 2350502,
+    "facts": [
+      "Announced base price before incentives.",
+      "Launch production ramp planned.",
+      "Sedan positioned below existing premium models."
+    ]
+  },
+  {
+    "id": "H23",
+    "market": "India",
+    "category": "Performance hatchback",
+    "proposal": "A new performance hatchback offered at launch.",
+    "customer": "Enthusiasts shopping below premium-import prices",
+    "launch_price": "INR 995000",
+    "price_inr": 995000,
+    "facts": [
+      "Turbocharged petrol engine.",
+      "Manual gearbox.",
+      "Performance-oriented variant of an existing hatchback."
+    ]
+  },
+  {
+    "id": "H24",
+    "market": "United States",
+    "category": "Premium smartphone",
+    "proposal": "A new premium smartphone offered at launch.",
+    "customer": "Buyers of large-screen Android phones",
+    "launch_price": "USD 850",
+    "price_inr": 54491,
+    "facts": [
+      "Includes a stylus.",
+      "Supports water resistance.",
+      "Sold through multiple carriers."
+    ]
+  },
+  {
+    "id": "H25",
+    "market": "United States",
+    "category": "Phone VR headset",
+    "proposal": "A new phone vr headset offered at launch.",
+    "customer": "Owners of compatible smartphones",
+    "launch_price": "USD 79",
+    "price_inr": 5064,
+    "facts": [
+      "Fabric headset.",
+      "Uses a supported phone as the screen.",
+      "Includes a controller."
+    ]
+  },
+  {
+    "id": "H26",
+    "market": "United States",
+    "category": "Video calling display",
+    "proposal": "A new video calling display offered at launch.",
+    "customer": "Households making frequent video calls",
+    "launch_price": "USD 199",
+    "price_inr": 12948,
+    "facts": [
+      "Camera follows people around a room.",
+      "Uses existing messaging contacts.",
+      "Available in two screen sizes."
+    ]
+  },
+  {
+    "id": "H27",
+    "market": "India",
+    "category": "Micro SUV",
+    "proposal": "A new micro suv offered at launch.",
+    "customer": "First-time car buyers",
+    "launch_price": "INR 442000",
+    "price_inr": 442000,
+    "facts": [
+      "Choice of petrol or diesel.",
+      "Compact footprint.",
+      "Seating options included a front bench."
+    ]
+  },
+  {
+    "id": "H28",
+    "market": "United States",
+    "category": "Item tracker",
+    "proposal": "A new item tracker offered at launch.",
+    "customer": "Smartphone owners who misplace objects",
+    "launch_price": "USD 29",
+    "price_inr": 2150,
+    "facts": [
+      "Coin-cell tracker.",
+      "Uses a network of nearby devices.",
+      "Optional accessories attach it to keys or bags."
+    ]
+  },
+  {
+    "id": "H29",
+    "market": "India",
+    "category": "Compact MPV",
+    "proposal": "A new compact mpv offered at launch.",
+    "customer": "Families seeking seven seats",
+    "launch_price": "INR 649000",
+    "price_inr": 649000,
+    "facts": [
+      "Seven seats.",
+      "Petrol and diesel choices.",
+      "Based on a small-car architecture."
+    ]
+  },
+  {
+    "id": "H30",
+    "market": "India",
+    "category": "Premium SUV",
+    "proposal": "A new premium suv offered at launch.",
+    "customer": "Buyers of high-end seven-seat SUVs",
+    "launch_price": "INR 2695000",
+    "price_inr": 2695000,
+    "facts": [
+      "Diesel engine.",
+      "Automatic transmission.",
+      "Two-wheel and four-wheel variants."
+    ]
+  }
+]

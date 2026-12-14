@@ -23,6 +23,7 @@ export type Segmentation = Record<"city_tier" | "income_band" | "age_band", Segm
 
 export interface Simulation {
   buyPercent: number;
+  launch_outlook?: { percent: number; reason: string } | null;
   confidence_range: { low_percent: number; high_percent: number };
   customers: Persona[];
   evidence?: {
@@ -88,6 +89,9 @@ export interface PersonaProfile {
   work_status: string;
   occupation: string;
   budget_inr?: number | null;
+  income_min_usd?: number | null;
+  income_max_usd?: number | null;
+  budget_usd?: number | null;
 }
 
 export interface Persona {
