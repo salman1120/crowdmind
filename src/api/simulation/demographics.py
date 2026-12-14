@@ -1,4 +1,4 @@
-"""Sample illustrative Indian persona profiles from documented aggregate statistics."""
+"""Sample illustrative persona profiles and market budgets from documented aggregates."""
 
 import json
 from functools import lru_cache
@@ -49,10 +49,11 @@ def sample_profiles(seed: str, count: int) -> list[PersonaProfile]:
     return profiles
 
 
-# U.S. Census Bureau, Income in the United States: 2023, p. 7.
-# https://www.census.gov/library/publications/2024/demo/p60-282.html
-_US_ANNUAL_INCOME_BANDS = ((0, 33_000), (33_000, 62_200), (62_200, 101_000),
-                           (101_000, 165_300), (165_300, 316_100))
+@lru_cache(maxsize=1)
+def us_income_bands() -> tuple[tuple[int, int], ...]:
+    """Read the bundled U.S. Census household-income bands."""
+    data = json.loads(Path(__file__).parent.parent.joinpath("data", "us_personas.json").read_text())
+    return tuple((low, high) for low, high in data["annual_income_bands_usd"])
 
 
 def sample_us_budgets(seed: str, count: int) -> list[tuple[int, int, int]]:
@@ -61,7 +62,7 @@ def sample_us_budgets(seed: str, count: int) -> list[tuple[int, int, int]]:
     model = demographic_data()["purchase_budget_model"]
     budgets = []
     for _ in range(count):
-        low, high = rng.choice(_US_ANNUAL_INCOME_BANDS)
+        low, high = rng.choice(us_income_bands())
         amount = rng.randint(low, high)
         share = rng.choices(model["income_shares"], weights=model["weights"], k=1)[0]
         budgets.append((low // 12, high // 12, int(amount * share / 12)))
