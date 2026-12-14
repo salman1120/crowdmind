@@ -15,14 +15,14 @@ CI uses a disposable database, mock mode and no application deployment credentia
 
 ## Render API
 
-In the existing Render service, set **Settings → Build & Deploy → Build Filters → Included Paths** to `src/api/*.py`, `src/api/**/*.py`, `src/api/migrations/*.sql`, `src/api/requirements.txt`, `.github/workflows/ci.yml`, `.python-version`, and `render.yaml`. Keep **After CI Checks Pass** enabled. These are repository-relative paths. Documentation, tests, and web-only changes fall outside the filter. [Render build filters](https://render.com/docs/monorepo-support#setting-build-filters)
+In the existing Render service, set **Settings → Build & Deploy → Build Filters → Included Paths** to `src/api/*.py`, `src/api/**/*.py`, `src/api/migrations/*.sql`, `src/api/requirements.txt`, `.github/workflows/ci.yml`, `.python-version`, `scripts/start_api.sh`, `Dockerfile`, `.dockerignore`, and `render.yaml`. Keep **After CI Checks Pass** enabled. These are repository-relative paths. Documentation, tests, and web-only changes fall outside the filter. [Render build filters](https://render.com/docs/monorepo-support#setting-build-filters)
 
 | Setting | Value |
 | --- | --- |
 | Runtime and instance | Python 3.12, one Free instance and one Uvicorn worker |
 | Root directory | Repository root so that `src.api.main` imports correctly |
 | Build command | `python -m pip install -r src/api/requirements.txt` |
-| Start command | `python -m uvicorn src.api.main:app --host 0.0.0.0 --port "$PORT" --no-access-log` |
+| Start command | `sh scripts/start_api.sh` |
 | Health check path | `/health` |
 
 Render's `PYTHON_VERSION` variable takes a full released version. Pin a current Python 3.12 patch in the service settings. Render supplies `PORT` and `RENDER`. [Render Python version](https://render.com/docs/python-version) · [Render health checks](https://render.com/docs/health-checks)
@@ -56,6 +56,8 @@ Hacker News and App Store research use public endpoints and need no environment 
 For a local load check, start `python -m tests.load.mock_api` in one terminal and run `k6 run --no-usage-report tests/load/mock.js` from the repository root in another. Stop the mock process after the test. The harness uses port 38090, synthetic identities, and in-memory state. Load checks target this harness exclusively. [Measured results](../codex/05-testing.md#local-mock-load-and-provider-authentication-failure)
 
 The API dependency install includes ReportLab and its text-shaping extra for owner PDF downloads. Keep `src/api/assets/fonts` in the Render deployment. The bundled Noto Sans Devanagari font and its SIL Open Font License support Hindi text on hosts without system fonts. No export service or API key is required. [Font source](https://github.com/notofonts/noto-fonts/blob/main/hinted/ttf/NotoSansDevanagari/NotoSansDevanagari-Regular.ttf) · [Font license](../src/api/assets/fonts/Noto-OFL.txt)
+
+The start script runs the stable `src.api.main:app` entry point and honors Render's `PORT`. Services configured with the direct Uvicorn command can continue using that command. From the repository root, build the API container with `docker build -t crowdmind-api .`. The container uses the same start script and includes the migrations, persona data, and PDF fonts. Supply environment variables at runtime.
 
 ## Vercel web
 

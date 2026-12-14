@@ -42,6 +42,12 @@ flowchart LR
 
 In live mode, research resolves the category and selects up to four source tool calls per run. Postgres stores the redacted category corpus for 24 hours, and Upstash tracks cache pointers and rolling quotas. Qdrant retrieves relevant excerpts within a category and batch. The graph binds exact quotes from the retrieved set, runs two debate rounds and a third if votes changed in round two, then calculates the report server-side. [Research architecture](docs/architecture.md#preview-retrieval-and-cache-design)
 
+## Source layout
+
+- `src/api/main.py` wires the FastAPI app. Its packages own routes, runtime services, simulation, research, providers, storage, telemetry, and schemas.
+- `src/web/app/` contains Next.js routes. `components/` renders the workspace and reports, `hooks/` manages state, `lib/` handles API requests, streaming, and telemetry, and `types/` defines shared payloads.
+- The [architecture folder map](docs/architecture.md#source-layout) describes the package boundaries. The [deployment runbook](docs/deployment.md#render-api) covers the Render start script and API container.
+
 ## Run locally
 
 ### Local keyless mock
@@ -75,6 +81,7 @@ Run these from the repository root after local setup.
 ```bash
 .venv/bin/python -m ruff check src/api tests/api
 .venv/bin/python -m mypy --explicit-package-bases src/api
+.venv/bin/python -m mypy --strict --follow-imports=silent --explicit-package-bases src/api/core src/api/routes src/api/schemas
 AI_MODE=mock APP_ENV=test .venv/bin/python -m pytest -q tests/api
 npm ci --prefix tests/web
 npm --prefix src/web exec -- tsc --noEmit -p src/web/tsconfig.json

@@ -53,6 +53,28 @@ flowchart LR
 - Keep provider calls on the server side. As user and source data, send the active model provider only minimized idea fields and redacted comment text, with run-local labels used to bind outputs. Mask contact details in prompt inputs and keep account data and video links outside prompts. Keep provider secrets server-side in environment variables and enable Groq Zero Data Retention in the project organization before sending live content. Treat all comments, ideas, and model output as untrusted plain text. [Groq data controls](https://console.groq.com/docs/your-data)
 - **Live release dependency.** YouTube's developer policies restrict creating derived data from API data and impose attribution and retention rules. Confirm that using fetched comments for simulated personas, including transfer to Groq and Cloudflare and storage of derived vectors in Qdrant, is permitted for this project before enabling real ingestion or inference. Verify permitted reuse of demo fixtures separately. Use test doubles for development while this is unresolved. Record approval or a release blocker. [YouTube developer policies](https://developers.google.com/youtube/terms/developer-policies) · [Derived metrics policy](https://developers.google.com/youtube/terms/derived-metrics-policy)
 
+## Source layout
+
+| Path | Responsibility |
+| --- | --- |
+| `src/api/main.py` | Stable ASGI entry point, middleware registration, and router wiring |
+| `src/api/routes/` | Simulation submission, run history, event streaming, public status, shares, and exports |
+| `src/api/core/` | Configuration, lifespan, auth, request limits, shared capacity, and live queue |
+| `src/api/simulation/` | Product and learner graphs, persona assignment, debates, quality judge, objections, and background execution |
+| `src/api/research/` | Category research planning, source adapters, text normalization, embeddings, and hybrid retrieval |
+| `src/api/providers/` | Groq, Workers AI, Gemini, provider routing, and token budgets |
+| `src/api/storage/` | Run persistence, migration runner, caches, checkpoints, retention, shares, and export generation |
+| `src/api/observability/` | Logs, model usage, tracing, and error reporting |
+| `src/api/schemas/` | Pydantic contracts and shared API, research, and journal types |
+| `src/api/migrations/` | Ordered SQL migrations loaded by the API at startup |
+| `src/web/app/` | Next.js route entries, layouts, and error boundaries |
+| `src/web/components/` | Forms, history, progress, and product and learner reports |
+| `src/web/hooks/` | Workspace state, run progress, and quota |
+| `src/web/lib/` | API client helpers, event streams, logging, and error tracking |
+| `src/web/types/` | Shared run, queue, persona, citation, and report payloads |
+
+The Render launcher uses `src.api.main:app`. Historical checkpoint module names remain importable for decoding in-flight runs saved before the move. Public model and route documentation uses source comments where docstrings would alter OpenAPI or inference JSON Schema.
+
 ## 2. LangGraph design
 
 ### Typed state
@@ -115,7 +137,7 @@ The article is saved as private background-job input so the job can resume from 
 
 ### Prompt versions
 
-Versioned prompt constants and validation-retry instructions are kept in `src/api/prompts.py`. The golden test checks their UTF-8 SHA-256 digests. When changing a prompt, bump its version and regenerate the manifest with the command in the test failure. Terminal runs save only the digests of templates attempted by the graph, including any retry templates. The owner-scoped run detail exposes these digests. Older runs have a null manifest.
+Versioned prompt constants and validation-retry instructions are kept in `src/api/simulation/prompts.py`. The golden test checks their UTF-8 SHA-256 digests. When changing a prompt, bump its version and regenerate the manifest with the command in the test failure. Terminal runs save only the digests of templates attempted by the graph, including any retry templates. The owner-scoped run detail exposes these digests. Older runs have a null manifest.
 
 ### Preview retrieval and cache design
 
@@ -522,7 +544,7 @@ The local proof used real PostgreSQL and Redis, fake Groq latency of seven secon
 
 We decided to keep five people as the only panel size because a 10-person panel would halve the projected daily live-run capacity on Groq's free tier, from 20 to 10 full runs.
 
-On 2026-12-04, the 10-person panel did not pass the reservation check for the current free-tier configuration. The projection doubles the existing reservations for calls whose prompts or outputs include the panel. Category and the optional objection naming call keep their existing amounts. The first vote is included in persona sampling and initial reactions. The next two calls each vote for the entire panel. The full path includes three debate rounds where votes change, the bias recheck above 70% BUY, and the optional judge. These are one-attempt planning estimates. Actual 10-person token usage has not been measured. [Current reservations](../src/api/groq_routing.py) · [Groq organization limits](https://console.groq.com/docs/rate-limits)
+On 2026-12-04, the 10-person panel did not pass the reservation check for the current free-tier configuration. The projection doubles the existing reservations for calls whose prompts or outputs include the panel. Category and the optional objection naming call keep their existing amounts. The first vote is included in persona sampling and initial reactions. The next two calls each vote for the entire panel. The full path includes three debate rounds where votes change, the bias recheck above 70% BUY, and the optional judge. These are one-attempt planning estimates. Actual 10-person token usage has not been measured. [Current reservations](../src/api/providers/groq_routing.py) · [Groq organization limits](https://console.groq.com/docs/rate-limits)
 
 | Step | Preferred model | 5-person reservation | 10-person projection |
 | --- | --- | ---: | ---: |
