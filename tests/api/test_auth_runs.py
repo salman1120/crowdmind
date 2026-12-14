@@ -18,7 +18,9 @@ from jwt import PyJWKClient
 from jwt.exceptions import PyJWKClientConnectionError
 from langchain_groq import ChatGroq
 
-from src.api import category_cache, groq_routing, main, model_providers, research_providers
+from src.api import category_cache, main, research_providers
+from src.api.providers import groq_routing
+from src.api.providers import model_providers
 from src.api.main import app
 from src.api.migrate import migrate
 from src.api.runs import RunStore, get_store

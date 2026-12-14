@@ -16,9 +16,9 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables import Runnable, RunnableLambda
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.api.groq_budget import GroqBudget, ModelCapacityError
-from src.api.groq_routing import FAST_MODEL, REASONING_MODEL, STEP_LIMITS, GroqRouting
-from src.api.model_providers import DEFAULT_GEMINI_MODEL, GeminiProvider, GeminiRequestError, Messages
+from src.api.providers.groq_budget import GroqBudget, ModelCapacityError
+from src.api.providers.groq_routing import FAST_MODEL, REASONING_MODEL, STEP_LIMITS, GroqRouting
+from src.api.providers.model_providers import DEFAULT_GEMINI_MODEL, GeminiProvider, GeminiRequestError, Messages
 from src.api.research import Comment
 from src.api.simulation import DebateRound, IdeaInput, PersonaPanel, SearchPhrase
 from src.api.simulation_graph import InvalidPanelOutput, live_model, run_simulation

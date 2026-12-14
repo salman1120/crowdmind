@@ -12,9 +12,9 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableLambda
 
 from scripts.diagnose_gemini import examples
-from src.api import model_providers
-from src.api.groq_routing import STEP_LIMITS
-from src.api.model_providers import FakeProvider, GeminiProvider, GeminiRequestError, LiveProvider, StructuredProvider
+from src.api.providers import model_providers
+from src.api.providers.groq_routing import STEP_LIMITS
+from src.api.providers.model_providers import FakeProvider, GeminiProvider, GeminiRequestError, LiveProvider, StructuredProvider
 from src.api.simulation import SearchPhrase
 from src.api.telemetry import model_call_context
 
@@ -172,8 +172,8 @@ def test_ordered_fallback_retries_gemini_once_within_deadline(status, delay, rem
 
 @pytest.mark.parametrize(("status", "has_workers"), [(429, True), (503, True), (429, False)])
 def test_dispatched_groq_error_survives_denied_retry(status, has_workers, monkeypatch):
-    from src.api.groq_budget import ModelCapacityError
-    from src.api.model_providers import ProviderFailureCode, RoutedCapacityError
+    from src.api.providers.groq_budget import ModelCapacityError
+    from src.api.providers.model_providers import ProviderFailureCode, RoutedCapacityError
 
     response = httpx.Response(status, headers={"Retry-After": "7"},
                               request=httpx.Request("POST", "https://test.example"))
@@ -203,7 +203,7 @@ def test_dispatched_groq_error_survives_denied_retry(status, has_workers, monkey
 
 
 def test_dispatched_retry_updates_groq_retry_delay(monkeypatch):
-    from src.api.model_providers import RoutedCapacityError
+    from src.api.providers.model_providers import RoutedCapacityError
 
     def rejected(delay):
         response = httpx.Response(429, headers={"Retry-After": delay},

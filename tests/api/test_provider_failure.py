@@ -14,9 +14,11 @@ from fastapi.testclient import TestClient
 from groq import APIStatusError
 from langchain_groq import ChatGroq
 
-from src.api import groq_routing, main, model_providers
+from src.api import main
+from src.api.providers import groq_routing
+from src.api.providers import model_providers
 from src.api.core.auth import require_user
-from src.api.groq_budget import GroqBudget
+from src.api.providers.groq_budget import GroqBudget
 from src.api.core.rate_limit import get_rate_limiter
 from src.api.research import MockResearch
 from src.api.runs import get_store

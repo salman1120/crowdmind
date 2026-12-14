@@ -229,7 +229,7 @@ def test_logs_model_attempts_and_reported_groq_usage_including_retries(caplog: p
 
     from langchain_groq import ChatGroq
 
-    from src.api.model_providers import GroqProvider
+    from src.api.providers.model_providers import GroqProvider
 
     drafts = iter(('{"customers":[]}', mock_panel(Decimal(IDEA.price_inr)).model_dump_json()))
 

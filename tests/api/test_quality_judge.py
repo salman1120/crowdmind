@@ -2,7 +2,7 @@ from time import monotonic
 
 from langchain_core.runnables import RunnableLambda
 
-from src.api.groq_budget import ModelCapacityError
+from src.api.providers.groq_budget import ModelCapacityError
 from src.api.simulation import IdeaInput, QualityCheck, QualityScore
 from src.api.simulation_graph import mock_chat, run_simulation
 

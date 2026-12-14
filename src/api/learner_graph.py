@@ -21,7 +21,7 @@ from src.api.learner_models import (
     LearnerInput, LearnerOpinion, LearnerOutcome, LearnerPanel, LearnerResult, LearnerRewrite, LearnerRewriteDraft,
     LearnerRoundDraft, LearnerVote, Level, Understanding,
 )
-from src.api.model_providers import Messages
+from src.api.providers.model_providers import Messages
 from src.api.model_usage import RunModelUsage, current_usage
 from src.api.panel_graph import wire_panel_graph
 from src.api.prompts import prompt_hashes, prompt_text

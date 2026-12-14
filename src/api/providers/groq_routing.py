@@ -14,8 +14,8 @@ from groq import APIStatusError, GroqError
 from langchain_core.runnables import Runnable, RunnableLambda
 from langchain_groq import ChatGroq
 
-from src.api.groq_budget import GroqBudget, ModelCapacityError, ModelRequestTooLarge, Reservation
-from src.api.model_providers import (
+from src.api.providers.groq_budget import GroqBudget, ModelCapacityError, ModelRequestTooLarge, Reservation
+from src.api.providers.model_providers import (
     GroqProvider, LiveProvider, Messages, Model, StructuredProvider, provider_failure_code, sampling_temperature,
 )
 from src.api.model_usage import current_usage

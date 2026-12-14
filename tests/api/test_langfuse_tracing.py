@@ -11,7 +11,7 @@ from src.api import langfuse_tracing
 from src.api.langfuse_tracing import Export
 from src.api.learner_graph import run_learner_simulation
 from src.api.learner_models import LearnerInput
-from src.api.model_providers import Messages
+from src.api.providers.model_providers import Messages
 from src.api.model_usage import RunModelUsage, current_usage
 from src.api.research import Comment, MockResearch
 from src.api.simulation import IdeaInput, PersonaPanel, mock_panel

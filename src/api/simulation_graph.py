@@ -22,9 +22,9 @@ from langsmith import tracing_context
 from pydantic import ValidationError
 
 from src.api.demographics import PersonaProfile, sample_profiles
-from src.api.groq_budget import ModelCapacityError, ModelRequestTooLarge
+from src.api.providers.groq_budget import ModelCapacityError, ModelRequestTooLarge
 from src.api.langfuse_tracing import graph_trace
-from src.api.model_providers import (
+from src.api.providers.model_providers import (
     MODEL_TIMEOUT_SECONDS, FakeProvider, GeminiRequestError, Messages, Model, provider_failure_code,
 )
 from src.api.model_usage import RunModelUsage, current_usage

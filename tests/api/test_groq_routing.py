@@ -8,10 +8,11 @@ import pytest
 from langchain_core.messages import HumanMessage
 from langchain_groq import ChatGroq
 
-from src.api import groq_routing, model_providers
-from src.api.groq_budget import GroqBudget, reset_ms
-from src.api.groq_routing import FAST_MODEL, REASONING_MODEL, GroqRouting
-from src.api.model_providers import GeminiProvider
+from src.api.providers import groq_routing
+from src.api.providers import model_providers
+from src.api.providers.groq_budget import GroqBudget, reset_ms
+from src.api.providers.groq_routing import FAST_MODEL, REASONING_MODEL, GroqRouting
+from src.api.providers.model_providers import GeminiProvider
 from src.api.model_usage import RunModelUsage, current_usage
 from src.api.simulation import SearchPhrase
 

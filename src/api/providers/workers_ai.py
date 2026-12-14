@@ -13,7 +13,7 @@ from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import AIMessage, SystemMessage
 from langchain_core.runnables import Runnable, RunnableLambda
 
-from src.api.model_providers import (
+from src.api.providers.model_providers import (
     WORKERS_AI_TIMEOUT_SECONDS, Messages, Model, ProviderFailureCode, WorkersAIRequestError, retry_after_seconds,
 )
 from src.api.model_usage import current_usage

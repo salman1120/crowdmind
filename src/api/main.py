@@ -23,14 +23,14 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from src.api.core.auth import AuthFailure, require_user
 from src.api.cleanup import cleanup_enabled, cleanup_loop
 from src.api.error_tracking import ErrorRoute, configure_error_tracking, matched_route, performance_span, report_failure
-from src.api.gemini_startup import check_gemini_startup
-from src.api.groq_budget import GroqBudget, ModelCapacityError, ModelRequestTooLarge
-from src.api.groq_routing import FAST_MODEL, REASONING_MODEL, GroqRouting, live_run_budget
+from src.api.providers.gemini_startup import check_gemini_startup
+from src.api.providers.groq_budget import GroqBudget, ModelCapacityError, ModelRequestTooLarge
+from src.api.providers.groq_routing import FAST_MODEL, REASONING_MODEL, GroqRouting, live_run_budget
 from src.api.migrate import migrate
 from src.api.core.live_queue import LiveQueue, POLL_SECONDS as QUEUE_POLL_SECONDS, RENEW_SECONDS as QUEUE_RENEW_SECONDS
 from src.api.learner_graph import run_learner_simulation
 from src.api.learner_models import LearnerInput, LearnerPanel, LearnerResult, LearnerRoundDraft
-from src.api.model_providers import (
+from src.api.providers.model_providers import (
     FallbackRequestError, GeminiProvider, ProviderFailureCode, RoutedCapacityError,
     busy_retry_seconds, provider_failure_code, retry_after_seconds,
 )
@@ -65,7 +65,7 @@ from src.api.simulation_graph import (
 )
 
 from src.api.telemetry import configure_logging, event, run_context
-from src.api.workers_ai import WorkersAIProvider
+from src.api.providers.workers_ai import WorkersAIProvider
 
 is_local_dev = os.environ.get("APP_ENV", "development") == "development" and not os.environ.get("RENDER")
 if is_local_dev:

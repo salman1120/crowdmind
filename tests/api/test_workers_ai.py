@@ -9,9 +9,9 @@ import pytest
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables import RunnableLambda
 
-from src.api import workers_ai
-from src.api.groq_budget import ModelCapacityError
-from src.api.model_providers import LiveProvider, ProviderFailureCode, RoutedCapacityError, WorkersAIRequestError
+from src.api.providers import workers_ai
+from src.api.providers.groq_budget import ModelCapacityError
+from src.api.providers.model_providers import LiveProvider, ProviderFailureCode, RoutedCapacityError, WorkersAIRequestError
 from src.api.model_usage import RunModelUsage, current_usage
 from src.api.simulation import SearchPhrase
 from src.api.telemetry import model_call_context

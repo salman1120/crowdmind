@@ -9,7 +9,7 @@ import uvicorn
 
 from src.api.core.auth import require_user
 from src.api.main import app
-from src.api.model_providers import ProviderFailureCode
+from src.api.providers.model_providers import ProviderFailureCode
 from src.api.learner_models import LearnerInput, LearnerResult
 from src.api.model_usage import AIUsage
 from src.api.offer_replay import SavedOfferEvidence, compare_offers

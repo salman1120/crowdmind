@@ -9,8 +9,8 @@ from time import monotonic, sleep
 from dotenv import load_dotenv
 from groq import APIStatusError
 
-from src.api.groq_budget import GroqBudget, ModelCapacityError
-from src.api.groq_routing import FAST_MODEL, REASONING_MODEL, GroqRouting
+from src.api.providers.groq_budget import GroqBudget, ModelCapacityError
+from src.api.providers.groq_routing import FAST_MODEL, REASONING_MODEL, GroqRouting
 from src.api.research import Comment, MockResearch
 from src.api.simulation import BiasFlags, DebateRound, IdeaInput, PersonaAnswers, PersonaPanel
 from src.api.simulation_graph import live_model, run_simulation

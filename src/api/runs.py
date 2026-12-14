@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from src.api.core.live_queue import LiveQueue, expire_queued_runs
 from src.api.founder_evidence import delete_founder_vectors
 from src.api.learner_models import LearnerInput, LearnerResult
-from src.api.model_providers import ProviderFailureCode
+from src.api.providers.model_providers import ProviderFailureCode
 from src.api.model_usage import AIUsage
 from src.api.offer_replay import OfferComparison, SavedOfferEvidence, compare_offers
 from src.api.core.rate_limit import LIVE_QUEUE_SECONDS, RUN_LIMIT, RunQuota, UpstashRateLimiter, summarize_quota

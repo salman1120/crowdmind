@@ -13,10 +13,10 @@ from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, ValidationError
 
-from src.api import model_providers
-from src.api.groq_routing import STEP_LIMITS
+from src.api.providers import model_providers
+from src.api.providers.groq_routing import STEP_LIMITS
 from src.api.learner_models import LearnerPanel, LearnerRoundDraft
-from src.api.model_providers import DEFAULT_GEMINI_MODEL, GeminiProvider, GeminiRequestError
+from src.api.providers.model_providers import DEFAULT_GEMINI_MODEL, GeminiProvider, GeminiRequestError
 from src.api.simulation import (
     BiasFlags, DebateRound, ObjectionNames, PersonaAnswers, PersonaPanel, QualityCheck, SearchPhrase,
 )
