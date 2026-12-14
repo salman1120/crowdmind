@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
-import { scrubError } from "../../src/web/app/error-tracking";
-import { log } from "../../src/web/app/telemetry";
-import { ResponseFailure } from "../../src/web/app/failure-details";
+import { scrubError } from "../../src/web/lib/error-tracking";
+import { log } from "../../src/web/lib/telemetry";
+import { ResponseFailure } from "../../src/web/lib/failure-details";
 
 it("keeps the operation, reason, and status while dropping private browser context", () => {
   const secret = "founder@example.com token secret idea text";

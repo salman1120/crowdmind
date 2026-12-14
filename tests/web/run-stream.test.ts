@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { parseEventFrame, readRunStream } from "../../src/web/app/run-stream";
+import { parseEventFrame, readRunStream } from "../../src/web/lib/run-stream";
 
 it("reassembles fragmented authenticated frames and ignores heartbeat comments", async () => {
   const encoder = new TextEncoder();

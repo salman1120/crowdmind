@@ -5,7 +5,7 @@ from uuid import uuid4
 import psycopg
 import pytest
 
-from src.api.migrate import migrate
+from src.api.storage.migrate import migrate
 
 
 def test_no_database_url_skips_migrations(

@@ -24,6 +24,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 ## Stage 4 · Implementation
 
+- [x] Organize API and web source into packages and verify the refactor against the local baseline. API and web test counts, the keyless browser report, and the API schemas matched. [Refactor evidence](../codex/04-implementation.md#api-and-web-package-refactor)
 - [x] Bring the implementation log through PR #33 and record local follow-ups separately. [Implementation evidence](../codex/04-implementation.md#after-release-preparation)
 - [x] Verify exact owner-scoped product cache hits and fresh voting after semantic evidence reuse. [Cache verification](../codex/05-testing.md#response-cache-and-semantic-research)
 - [x] Verify owner-only PDF and CSV downloads, per-persona CSV rows, PDF citation links, and founder evidence exclusion from shared reports. [Export verification](../codex/05-testing.md#owner-report-exports)

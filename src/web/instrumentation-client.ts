@@ -1,5 +1,6 @@
-import { initErrorTracking } from "./app/error-tracking";
-import { log } from "./app/telemetry";
+/** Initialize browser instrumentation at application startup. */
+import { initErrorTracking } from "./lib/error-tracking";
+import { log } from "./lib/telemetry";
 
 initErrorTracking();
 window.addEventListener("error", (event) =>

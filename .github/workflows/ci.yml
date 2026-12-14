@@ -67,6 +67,8 @@ jobs:
         run: python -m ruff check src/api tests/api
       - name: mypy
         run: python -m mypy --explicit-package-bases src/api
+      - name: Strict mypy for API boundaries
+        run: python -m mypy --strict --follow-imports=silent --explicit-package-bases src/api/core src/api/routes src/api/schemas
       - name: Bootstrap disposable PostgreSQL roles
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
@@ -84,6 +86,8 @@ jobs:
           SQL
       - name: pytest
         run: python -m pytest -q tests/api
+      - name: Build API container
+        run: docker build --tag crowdmind-api:ci .
 
   web:
     name: Web checks

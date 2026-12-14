@@ -9,10 +9,10 @@ import psycopg
 import pytest
 from psycopg.types.json import Jsonb
 
-from src.api import cleanup
-from src.api.migrate import migrate
-from src.api.runs import RunStore
-from src.api.simulation import IdeaInput
+from src.api.storage import cleanup
+from src.api.storage.migrate import migrate
+from src.api.storage.runs import RunStore
+from src.api.schemas.product import IdeaInput
 from tests.api.local_mock import LocalRateLimiter
 from tests.api.test_simulate import IDEA
 

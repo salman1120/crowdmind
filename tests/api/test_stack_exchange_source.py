@@ -3,9 +3,10 @@ from io import BytesIO
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
-from src.api import research_http, stack_exchange_source
-from src.api.research import clean_source_items
-from src.api.stack_exchange_source import FakeStackExchangeSource, MethodBackoff, StackExchangeSource
+from src.api.research import research_http
+from src.api.research import stack_exchange_source
+from src.api.research.evidence import clean_source_items
+from src.api.research.stack_exchange_source import FakeStackExchangeSource, MethodBackoff, StackExchangeSource
 
 
 def test_search_site_key_and_positive_posts() -> None:

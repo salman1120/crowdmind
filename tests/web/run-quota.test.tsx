@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import { useRunQuota } from "../../src/web/app/run-quota";
+import { useRunQuota } from "../../src/web/hooks/use-run-quota";
 
 const api = "http://localhost:8000";
 

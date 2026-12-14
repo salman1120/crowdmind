@@ -68,3 +68,12 @@ I1 requires no provider keys. [a78454f](https://github.com/salman1120/crowdmind/
 | Iteration | Delivered | Evidence |
 | --- | --- | --- |
 | Code review round 2 | Repaired live FIFO reconciliation, queue expiry and refunds, model lease recovery, provider accounting and diagnostics, and hosted probe polling and response validation | GPT-6.2 Sol, Medium. Reviewed `103b450..63f2636`. All ten findings have regression coverage. [Findings and verification](06-code-review.md#round-2) · [PR #44](https://github.com/salman1120/crowdmind/pull/44) · [CLI findings](screenshots/code-review-2-cli-findings.png) |
+
+## API and web package refactor
+
+On 14 Dec 2026, [PR #47](https://github.com/salman1120/crowdmind/pull/47) grouped the API into eight packages and made the 43-line `main.py` the ASGI composition point. The 45-line Next.js workspace route delegates to components and hooks. Shared TypeScript report, persona, citation, queue, and run types live under `src/web/types/`. The [folder map](../docs/architecture.md#source-layout) describes the boundaries. The [Render start script and container](../docs/deployment.md#render-api) keep the existing Uvicorn import path.
+
+- Against baseline `1dab3f7`, 270 API tests and 36 Vitest tests passed before and after. The local API runs used Python 3.13, disposable PostgreSQL 18.7, and Redis 7.4.7. CI uses Python 3.12 and PostgreSQL 17. Ruff, mypy, strict mypy across core, routes, and schemas, both TypeScript checks, and the production web build passed.
+- Edge submitted the same synthetic Lunchbox Club offer through the keyless browser UI before and after. The terminal report JSON and rendered report text matched byte for byte at a 375 px viewport. The combined capture SHA-256 was `172b4a4f0501e283bc28bfd1321dabd3aec36544ddbe1a62f805d10e24f60fa3`.
+- The serialized OpenAPI and Pydantic schema sets matched the baseline. The existing golden prompt tests passed. A pre-refactor MessagePack sample with product and learner inputs, a journal event, and nested offer evidence decoded into the current classes.
+- The local Docker daemon was unavailable. The API CI job builds the container. The existing hosted Render start command can keep importing `src.api.main:app`.

@@ -12,12 +12,19 @@ import psycopg
 import pytest
 from langchain_groq import ChatGroq
 
-from src.api import groq_routing, live_queue, main, rate_limit, runs
-from src.api.groq_budget import GroqBudget
-from src.api.research import MockResearch
-from src.api.simulation import BiasFlags, IdeaInput, PersonaAnswer, PersonaAnswers, mock_panel
-from src.api.simulation_graph import mock_chat, run_simulation
-from src.api.telemetry import model_call_context, run_context
+from src.api import main
+from src.api.simulation import execution
+from src.api.core import lifecycle
+from src.api.storage import runs
+from src.api.providers import groq_routing
+from src.api.core import live_queue
+from src.api.core import rate_limit
+from src.api.providers.groq_budget import GroqBudget
+from src.api.research.evidence import MockResearch
+from src.api.schemas.product import BiasFlags, IdeaInput, PersonaAnswer, PersonaAnswers
+from src.api.simulation.mock_personas import mock_panel
+from src.api.simulation.simulation_graph import mock_chat, run_simulation
+from src.api.observability.telemetry import model_call_context, run_context
 from tests.api.persona_fixture import panel_for_assigned_evidence
 from tests.api.test_auth_runs import IDEA, auth_client, postgres_user  # noqa: F401
 from tests.api.test_run_capacity import redis_wire  # noqa: F401
@@ -39,10 +46,10 @@ def queue_config(monkeypatch, redis_wire):  # noqa: F811
     monkeypatch.setenv("GROQ_FAST_MODEL", groq_routing.FAST_MODEL)
     monkeypatch.setenv("GROQ_REASONING_MODEL", groq_routing.REASONING_MODEL)
     monkeypatch.setitem(main.app.dependency_overrides, rate_limit.get_rate_limiter, rate_limit.UpstashRateLimiter)
-    monkeypatch.setattr(main, "QUEUE_POLL_SECONDS", 1 / SPEED)
-    monkeypatch.setattr(main, "SIMULATION_TIMEOUT_SECONDS", 85 / SPEED)
+    monkeypatch.setattr(execution, "QUEUE_POLL_SECONDS", 1 / SPEED)
+    monkeypatch.setattr(execution, "SIMULATION_TIMEOUT_SECONDS", 85 / SPEED)
     monkeypatch.setattr(GroqBudget, "minute_ms", 60_000 // SPEED)
-    monkeypatch.setattr(main.app.state, "run_capacity", main.RunCapacity.from_env(5))
+    monkeypatch.setattr(main.app.state, "run_capacity", lifecycle.RunCapacity.from_env(5))
     return redis_wire
 
 
@@ -120,10 +127,10 @@ def test_five_live_runs_complete_in_redis_order_and_sixth_is_rejected(
                 "usage": {"prompt_tokens": cost - completion, "completion_tokens": completion, "total_tokens": cost}}
 
     monkeypatch.setattr(groq_routing.tiktoken, "get_encoding", lambda _: SimpleNamespace(encode_ordinary=tokenized))
-    monkeypatch.setattr(main, "live_model", lambda model: ChatGroq(
+    monkeypatch.setattr(execution, "live_model", lambda model: ChatGroq(
         model=model, api_key="fake", client=SimpleNamespace(create=create), max_retries=0,
     ))
-    monkeypatch.setattr(main, "LiveResearch", lambda _run, **_kwargs: MockResearch())
+    monkeypatch.setattr(execution, "LiveResearch", lambda _run, **_kwargs: MockResearch())
 
     def submit(index):
         gate.wait(timeout=5)
@@ -224,8 +231,8 @@ def test_redis_handoff_preserves_fifo_and_the_one_call_fallback(queue_config):
 def test_startup_and_cleanup_respect_durable_queue_deadline(
     auth_client, queue_user, queue_config,  # noqa: F811
 ):
-    from src.api.cleanup import JOBS_EXPIRE
-    from src.api.runs import RunStore
+    from src.api.storage.cleanup import JOBS_EXPIRE
+    from src.api.storage.runs import RunStore
 
     client, keys = auth_client
     store = RunStore()
@@ -263,7 +270,7 @@ def test_stale_queue_deadline_does_not_fail_or_refund_running_run(
                      (run_id,))
     monkeypatch.setattr(store, "live_queue_window", lambda *_: (-1.0, "queued"))
 
-    asyncio.run(main.execute_admitted_run(store, queue_user, run_id, idea, "live", None, None, recovering=True))
+    asyncio.run(execution.execute_admitted_run(store, queue_user, run_id, idea, "live", None, None, recovering=True))
 
     run = store.get(queue_user, run_id)
     assert run is not None and run.status == "running" and run.failure_code is None
@@ -379,10 +386,10 @@ def test_recovery_reclaims_only_after_old_worker_unlocks_and_keeps_saved_deadlin
         assert kwargs["claim_workers_fallback"]() is False
         attempts.append(run_id)
 
-    monkeypatch.setattr(main, "complete_run", complete)
+    monkeypatch.setattr(execution, "complete_run", complete)
 
     def recover():
-        asyncio.run(main.execute_admitted_run(store, queue_user, run_id, idea, "live", None, None, recovering=True))
+        asyncio.run(execution.execute_admitted_run(store, queue_user, run_id, idea, "live", None, None, recovering=True))
 
     with store.worker_lease(run_id):
         assert queue.command(run_id, old_owner, "claim") == 1

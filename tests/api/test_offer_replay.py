@@ -6,9 +6,9 @@ import psycopg
 import pytest
 
 from src.api.main import app
-from src.api.migrate import migrate
-from src.api.research import MockResearch
-from src.api.runs import get_store
+from src.api.storage.migrate import migrate
+from src.api.research.evidence import MockResearch
+from src.api.storage.runs import get_store
 from tests.api.test_auth_runs import IDEA
 from tests.api.test_auth_runs import auth_client  # noqa: F401, F811
 from tests.api.test_simulate import wait_for_run

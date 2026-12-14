@@ -8,8 +8,8 @@ from uuid import uuid4
 
 from dotenv import load_dotenv
 
-from src.api.research import FIXTURES, ResearchUnavailable
-from src.api.research_providers import (
+from src.api.research.evidence import FIXTURES, ResearchUnavailable
+from src.api.research.research_providers import (
     ProviderHttpError,
     cloudflare_model_url,
     embed_texts,
@@ -17,7 +17,7 @@ from src.api.research_providers import (
     request_json,
 )
 
-from src.api.youtube_source import youtube_video_threads
+from src.api.research.youtube_source import youtube_video_threads
 
 CATEGORY = "tiffin and home food delivery"
 

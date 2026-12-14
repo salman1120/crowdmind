@@ -16,12 +16,13 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_core.runnables import Runnable, RunnableLambda
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.api.groq_budget import GroqBudget, ModelCapacityError
-from src.api.groq_routing import FAST_MODEL, REASONING_MODEL, STEP_LIMITS, GroqRouting
-from src.api.model_providers import DEFAULT_GEMINI_MODEL, GeminiProvider, GeminiRequestError, Messages
-from src.api.research import Comment
-from src.api.simulation import DebateRound, IdeaInput, PersonaPanel, SearchPhrase
-from src.api.simulation_graph import InvalidPanelOutput, live_model, run_simulation
+from src.api.providers.groq_budget import GroqBudget, ModelCapacityError
+from src.api.providers.groq_routing import FAST_MODEL, REASONING_MODEL, STEP_LIMITS, GroqRouting
+from src.api.providers.model_providers import DEFAULT_GEMINI_MODEL, GeminiProvider, GeminiRequestError, Messages
+from src.api.schemas.evidence import Comment
+from src.api.schemas.product import DebateRound, IdeaInput, PersonaPanel, SearchPhrase
+from src.api.simulation.persona_evidence import InvalidPanelOutput
+from src.api.simulation.simulation_graph import live_model, run_simulation
 
 DATA = Path(__file__).resolve().parents[1] / "data/launch_backtest"
 PANEL_BUY_CUTOFF = 35
@@ -122,7 +123,7 @@ def run_one(brief: Brief, replay: Replay, *, method: str, enable_fallback: bool)
                 )),
                 HumanMessage(content=brief.model_dump_json(exclude={"id"})),
             ]).percent
-    from src.api.simulation import BiasFlags, PersonaAnswers
+    from src.api.schemas.product import BiasFlags, PersonaAnswers
 
     idea = IdeaInput(name=brief.category, description=f"{brief.proposal} Launch market: {brief.market}. "
                      f"Original price: {brief.launch_price}.", target_customer=brief.customer,

@@ -1,0 +1,27 @@
+"""Public liveness and platform status endpoints."""
+
+from typing import Literal
+
+from fastapi import APIRouter, Request, Response
+from fastapi.concurrency import run_in_threadpool
+
+from src.api.core.platform_status import StatusCache
+from src.api.core.run_capacity import RunCapacity
+from src.api.schemas.status import PublicStatus
+
+router = APIRouter()
+
+
+#: Return an unqualified API liveness signal.
+@router.get("/health")
+def health() -> dict[str, Literal["ok"]]:
+    return {"status": "ok"}
+
+
+#: Return current shared capacity and cached public service counters.
+@router.get("/status", response_model=PublicStatus)
+async def public_status(request: Request, response: Response) -> PublicStatus:
+    response.headers["Cache-Control"] = "no-store"
+    cache: StatusCache = request.app.state.public_status
+    capacity: RunCapacity = request.app.state.run_capacity
+    return await run_in_threadpool(cache.get, await capacity.count(), capacity.limit)

@@ -1,0 +1,9 @@
+**
+!src/
+!src/api/
+!src/api/**
+src/api/**/__pycache__/
+src/api/**/.env*
+!scripts/
+scripts/**
+!scripts/start_api.sh

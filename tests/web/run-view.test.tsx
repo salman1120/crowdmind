@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { expect, it } from "vitest";
-import { Report } from "../../src/web/app/run-view";
+import { Report } from "../../src/web/components/reports/report";
 
 it("renders only canonical YouTube watch URLs as source links", () => {
   render(<Report result={{

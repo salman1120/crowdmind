@@ -1,10 +1,12 @@
+/** Apply the app security headers and request nonce. */
 import { NextResponse, type NextRequest } from "next/server";
-import { sentryDsn } from "./app/sentry-config";
+import { sentryDsn } from "./lib/sentry-config";
 
 function origin(value: string | undefined) {
   return value ? new URL(value).origin : undefined;
 }
 
+/** Forward the request with the per-response nonce and set the security headers. */
 export function proxy(request: NextRequest) {
   if (process.env.NODE_ENV === "development") return NextResponse.next();
 

@@ -26,8 +26,8 @@ def test_stream_storage_error_after_headers_is_logged_privately(caplog, monkeypa
     from fastapi.testclient import TestClient
 
     from src.api.main import app
-    from src.api.run_events import EventBatch
-    from src.api.runs import RunStoreUnavailable, get_store
+    from src.api.schemas.events import EventBatch
+    from src.api.storage.runs import RunStoreUnavailable, get_store
 
     calls = 0
 
@@ -48,5 +48,5 @@ def test_stream_storage_error_after_headers_is_logged_privately(caplog, monkeypa
     assert f"step=api.stream_run_events status=failed run_id={run_id}" in caplog.text
     assert "error_code=STORAGE_UNAVAILABLE" in caplog.text
     assert "RunStoreUnavailable" in caplog.text
-    assert "src/api/main.py:" in caplog.text
+    assert "src/api/routes/runs.py:" in caplog.text
     assert "private source text" not in caplog.text

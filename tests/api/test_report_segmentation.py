@@ -1,5 +1,6 @@
-from src.api.demographics import PersonaProfile
-from src.api.simulation import BetterOffer, BiasFlag, Customer, DebateRound, DebateTurn, build_result
+from src.api.schemas.personas import PersonaProfile
+from src.api.schemas.product import BetterOffer, BiasFlag, Customer, DebateRound, DebateTurn
+from src.api.simulation.results import build_result
 
 
 def test_segmentation_counts_bias_adjusted_votes_by_profile() -> None:

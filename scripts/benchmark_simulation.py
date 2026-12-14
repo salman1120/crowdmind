@@ -8,8 +8,8 @@ from statistics import median, quantiles
 from threading import Barrier
 from time import perf_counter
 
-from src.api.simulation import IdeaInput
-from src.api.simulation_graph import mock_chat, run_simulation
+from src.api.schemas.product import IdeaInput
+from src.api.simulation.simulation_graph import mock_chat, run_simulation
 
 IDEA = IdeaInput(
     name="Lunchbox Club", description="Weekday lunch subscription",

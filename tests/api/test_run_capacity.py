@@ -11,9 +11,12 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from src.api import main, rate_limit, run_capacity
-from src.api.rate_limit import RateLimitUnavailable
-from src.api.run_capacity import RedisRunCapacity, RunCapacity
+from src.api import main
+from src.api.simulation import execution
+from src.api.core import rate_limit
+from src.api.core import run_capacity
+from src.api.core.rate_limit import RateLimitUnavailable
+from src.api.core.run_capacity import RedisRunCapacity, RunCapacity
 from tests.api.test_simulate import IDEA
 
 
@@ -155,7 +158,7 @@ def test_redis_recovery_accounts_for_fallback_work_and_cleans_retired_lease(redi
 def test_status_and_admission_use_the_other_instances_leases(redis_wire, monkeypatch, mock_identity) -> None:
     monkeypatch.setenv("UPSTASH_REDIS_REST_URL", "https://redis.example.test")
     monkeypatch.setenv("UPSTASH_REDIS_REST_TOKEN", "synthetic-token")
-    monkeypatch.setattr(main.GroqBudget, "daily_usage", lambda *_: 0)
+    monkeypatch.setattr(execution.GroqBudget, "daily_usage", lambda *_: 0)
     other = RunCapacity.from_env(5)
     with TestClient(main.app) as client:
         assert client.get("/status").json()["active_runs"] == 0

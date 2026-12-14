@@ -1,11 +1,11 @@
 from datetime import UTC, datetime
 from urllib.parse import parse_qs, urlsplit
 
-from src.api import mastodon_source
-from src.api.bluesky_source import BlueskySource
-from src.api.mastodon_source import InstanceRateLimit, MastodonSource, mastodon_instances
-from src.api.research import clean_source_items
-from src.api.research_http import ProviderHttpError
+from src.api.research import mastodon_source
+from src.api.research.bluesky_source import BlueskySource
+from src.api.research.mastodon_source import InstanceRateLimit, MastodonSource, mastodon_instances
+from src.api.research.evidence import clean_source_items
+from src.api.research.research_http import ProviderHttpError
 
 
 def test_bluesky_uses_app_password_and_keeps_only_requested_languages() -> None:

@@ -9,10 +9,10 @@ from uuid import uuid4
 import psycopg
 import pytest
 
-from src.api import category_cache
-from src.api.category_cache import CategoryBatch, CategoryMatch, PostgresCategoryCache
-from src.api.migrate import migrate
-from src.api.research import Comment
+from src.api.storage import category_cache
+from src.api.storage.category_cache import CategoryBatch, CategoryMatch, PostgresCategoryCache
+from src.api.storage.migrate import migrate
+from src.api.schemas.evidence import Comment
 
 
 @pytest.mark.skipif(not os.getenv("CROWDMIND_TEST_DATABASE_URL"), reason="requires disposable PostgreSQL")

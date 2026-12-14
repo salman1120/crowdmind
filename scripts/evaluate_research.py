@@ -7,9 +7,10 @@ from uuid import uuid4
 
 from dotenv import load_dotenv
 
-from src.api.hybrid_search import BM25, CANDIDATE_LIMIT, EVIDENCE_LIMIT, chunk_corpus, source_ref
-from src.api.research import MAX_REVIEW_BYTES, Comment, clean_comment
-from src.api.research_providers import RERANK_MODEL, LiveResearch, cloudflare_model_url, embed_texts
+from src.api.research.hybrid_search import BM25, CANDIDATE_LIMIT, EVIDENCE_LIMIT, chunk_corpus, source_ref
+from src.api.research.evidence import MAX_REVIEW_BYTES, clean_comment
+from src.api.schemas.evidence import Comment
+from src.api.research.research_providers import RERANK_MODEL, LiveResearch, cloudflare_model_url, embed_texts
 
 FIXTURE = Path(__file__).resolve().parents[1] / "tests/api/fixtures/hybrid_precision.json"
 BASELINE_MIN_SIMILARITY = 0.58

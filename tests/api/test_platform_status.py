@@ -1,13 +1,13 @@
 from fastapi.testclient import TestClient
 
-from src.api import platform_status
+from src.api.core import platform_status
 from src.api.main import app
 from tests.api.test_auth_runs import auth_client, postgres_user  # noqa: F401
 
 
 def test_public_status_is_a_cached_allowlisted_snapshot(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "secret-gemini-token")
-    monkeypatch.setattr("src.api.main.check_gemini_startup", lambda: None)
+    monkeypatch.setattr("src.api.core.lifecycle.check_gemini_startup", lambda: None)
     monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", "secret-account")
     monkeypatch.setenv("CLOUDFLARE_API_TOKEN", "secret-cloudflare-token")
     monkeypatch.setenv("GROQ_API_KEY", "secret-groq-token")
@@ -33,8 +33,8 @@ def test_public_status_is_a_cached_allowlisted_snapshot(monkeypatch):
 
 
 def test_daily_counter_survives_run_deletion(postgres_user):  # noqa: F811
-    from src.api.runs import RunStore
-    from src.api.simulation import IdeaInput
+    from src.api.storage.runs import RunStore
+    from src.api.schemas.product import IdeaInput
     from tests.api.local_mock import LocalRateLimiter
 
     store = RunStore()

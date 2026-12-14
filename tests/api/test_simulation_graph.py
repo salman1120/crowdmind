@@ -11,8 +11,12 @@ from langchain_core.output_parsers import PydanticOutputParser
 from langchain_core.runnables import RunnableLambda
 
 from src.api import main
-from src.api.simulation import DebateRound, IdeaInput, PersonaPanel, SimulationResult, mock_panel, wilson_confidence_range
-from src.api.simulation_graph import InvalidPanelOutput, mock_chat, run_simulation
+from src.api.simulation import execution
+from src.api.schemas.product import DebateRound, IdeaInput, PersonaPanel, SimulationResult
+from src.api.simulation.mock_personas import mock_panel
+from src.api.simulation.results import wilson_confidence_range
+from src.api.simulation.persona_evidence import InvalidPanelOutput
+from src.api.simulation.simulation_graph import mock_chat, run_simulation
 from tests.api.test_simulate import wait_for_run
 
 IDEA = IdeaInput(
@@ -133,7 +137,7 @@ def test_background_run_records_failure_after_two_invalid_outputs(
     fake = FakeListChatModel(responses=["invalid", "still invalid", "unexpected third call"])
     parser = PydanticOutputParser(pydantic_object=PersonaPanel)
     monkeypatch.setenv("AI_MODE", "mock")
-    monkeypatch.setattr(main, "mock_chat", lambda _idea, **_options: fake | parser)
+    monkeypatch.setattr(execution, "mock_chat", lambda _idea, **_options: fake | parser)
     with TestClient(main.app) as client:
         response = client.post("/simulate", json=IDEA.model_dump())
         assert response.status_code == 202
@@ -165,7 +169,7 @@ def test_submit_returns_before_graph_completes_and_records_each_node(
 
         return run_simulation(idea, chat, observe, **kwargs)
 
-    monkeypatch.setattr(main, "run_simulation", blocked_graph)
+    monkeypatch.setattr(execution, "run_simulation", blocked_graph)
     with TestClient(main.app) as client:
         try:
             response = client.post("/simulate", json=IDEA.model_dump())
@@ -192,13 +196,13 @@ def test_submit_returns_before_graph_completes_and_records_each_node(
 def test_insufficient_evidence_is_saved_with_category_guidance(
     monkeypatch: pytest.MonkeyPatch, mock_identity: None,
 ) -> None:
-    from src.api.research import InsufficientEvidence
+    from src.api.research.evidence import InsufficientEvidence
 
     def no_evidence(*args, **kwargs):
         raise InsufficientEvidence()
 
     monkeypatch.setenv("AI_MODE", "mock")
-    monkeypatch.setattr(main, "run_simulation", no_evidence)
+    monkeypatch.setattr(execution, "run_simulation", no_evidence)
     with TestClient(main.app) as client:
         accepted = client.post("/simulate", json=IDEA.model_dump())
         run = wait_for_run(client, accepted.json()["runId"])
@@ -210,7 +214,7 @@ def test_insufficient_evidence_is_saved_with_category_guidance(
 def test_persona_reactions_run_in_parallel_and_keep_panel_order(monkeypatch: pytest.MonkeyPatch) -> None:
     from threading import Barrier
 
-    from src.api import simulation_graph
+    from src.api.simulation import simulation_graph
 
     baseline = run_simulation(IDEA, mock_chat(IDEA))
     workers = Barrier(5)
@@ -229,7 +233,7 @@ def test_logs_model_attempts_and_reported_groq_usage_including_retries(caplog: p
 
     from langchain_groq import ChatGroq
 
-    from src.api.model_providers import GroqProvider
+    from src.api.providers.model_providers import GroqProvider
 
     drafts = iter(('{"customers":[]}', mock_panel(Decimal(IDEA.price_inr)).model_dump_json()))
 

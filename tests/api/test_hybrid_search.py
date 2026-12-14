@@ -8,11 +8,14 @@ import pytest
 from langchain_core.messages import BaseMessage
 from langchain_core.runnables import RunnableLambda
 
-from src.api.hybrid_search import BM25, choose_sources, chunk_review, fuse_rankings, source_ref
-from src.api.research import MAX_COMMENT_BYTES, Comment, InsufficientEvidence, MockResearch, ResearchUnavailable
-from src.api.research_providers import LiveResearch, rerank_texts
-from src.api.simulation import IdeaInput, PersonaPanel, mock_panel
-from src.api.simulation_graph import InvalidPanelOutput, run_simulation
+from src.api.research.hybrid_search import BM25, choose_sources, chunk_review, fuse_rankings, source_ref
+from src.api.research.evidence import MAX_COMMENT_BYTES, InsufficientEvidence, MockResearch, ResearchUnavailable
+from src.api.schemas.evidence import Comment
+from src.api.research.research_providers import LiveResearch, rerank_texts
+from src.api.schemas.product import IdeaInput, PersonaPanel
+from src.api.simulation.mock_personas import mock_panel
+from src.api.simulation.persona_evidence import InvalidPanelOutput
+from src.api.simulation.simulation_graph import run_simulation
 
 VIDEO = "https://www.youtube.com/watch?v=Fixture0001"
 IDEA = IdeaInput(name="Lunchbox Club", description="Lunch subscription delivered on weekdays",
@@ -64,7 +67,7 @@ def test_gate_broadens_once_and_keeps_specific_sources(broader_count: int) -> No
 
 
 def test_reranker_rejects_malformed_result(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("src.api.research_providers.request_json", lambda *_args, **_kwargs: {
+    monkeypatch.setattr("src.api.research.research_providers.request_json", lambda *_args, **_kwargs: {
         "result": {"response": [{"id": 0, "score": 0.9}, {"id": 0, "score": 0.8}]},
     })
     with pytest.raises(ResearchUnavailable):

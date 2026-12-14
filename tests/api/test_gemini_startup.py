@@ -7,9 +7,9 @@ import pytest
 from fastapi.testclient import TestClient
 from pytest import LogCaptureFixture, MonkeyPatch
 
-from src.api import gemini_startup
+from src.api.providers import gemini_startup
 from src.api.main import app
-from src.api.model_providers import DEFAULT_GEMINI_MODEL
+from src.api.providers.model_providers import DEFAULT_GEMINI_MODEL
 
 
 class Response(io.BytesIO):

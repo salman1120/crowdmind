@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import Home from "../../src/web/app/page";
-import type { Simulation } from "../../src/web/app/run-view";
+import type { Simulation } from "../../src/web/types/reports";
 
 type TestSession = { access_token: string; user: { id: string; email: string } };
 
@@ -10,7 +10,7 @@ const auth = vi.hoisted(() => ({
   unsubscribe: vi.fn(),
 }));
 
-vi.mock("../../src/web/app/auth", () => ({
+vi.mock("../../src/web/components/auth", () => ({
   localDemo: false,
   EmailLogin: () => <p>Sign in with email</p>,
   supabase: {

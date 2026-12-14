@@ -1,8 +1,10 @@
 "use client";
 
+/** Recoverable error boundary for App Router routes. */
 import { useEffect } from "react";
-import { log } from "./telemetry";
+import { log } from "../lib/telemetry";
 
+/** Render a route error boundary with the supplied retry callback. */
 export default function RouteError({ error, reset }: { error: Error; reset: () => void }) {
   useEffect(() => {
     log("error", "web.render", "failed", { code: "WEB_RENDER_FAILED", error });
