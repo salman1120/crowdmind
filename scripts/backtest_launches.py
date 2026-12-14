@@ -216,7 +216,7 @@ def main() -> None:
         parser.error("Unknown launch ID.")
     observations = read_jsonl(args.output)
     saved = {(row["id"], row["method"]): row["percent"] for row in observations}
-    if args.outlook and any(row.get("protocol") != "outlook-v1" for row in observations):
+    if args.outlook and any(row.get("protocol") != "outlook-v2" for row in observations):
         parser.error("Outlook evaluation requires a separate output file from legacy panel votes.")
     if len(saved) != len(observations):
         parser.error("Duplicate launch and method in the forecast file.")
@@ -224,7 +224,7 @@ def main() -> None:
         load_dotenv("src/api/.env")
         if not all(os.getenv(key) for key in ("GROQ_API_KEY", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN")):
             parser.error("Groq and Upstash credentials are required.")
-        logging.basicConfig(level=logging.ERROR)
+        logging.basicConfig(level=logging.WARNING)
         replay = Replay(args.output.with_suffix(".checkpoints.jsonl"))
         for brief in briefs:
             if args.case and brief.id not in args.case:
@@ -251,7 +251,7 @@ def main() -> None:
                         if replay.last_key is not None:
                             replay.outputs.pop(replay.last_key, None)
                         print(f"{brief.id} {method}: retrying invalid structured output", flush=True)
-                row = {"id": brief.id, "method": method, "percent": percent, "protocol": "outlook-v1"}
+                row = {"id": brief.id, "method": method, "percent": percent, "protocol": "outlook-v2"}
                 append_json(args.output, row)
                 saved[brief.id, method] = percent
                 print(json.dumps(row), flush=True)

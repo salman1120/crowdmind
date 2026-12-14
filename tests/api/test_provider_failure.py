@@ -128,7 +128,7 @@ def test_gemini_400_at_debate_preserves_verified_groq_capacity(
 
     class Budget(GroqBudget):
         def command(self, model: str, action: str, *args: object, **kwargs: object) -> int:
-            if action == "reserve" and args[2] == 1500:  # First debate step, on either Groq model.
+            if action == "reserve" and args[2] == groq_routing.STEP_LIMITS["debate_round_1"][0]:  # First debate step, on either Groq model.
                 reserves.append(model)
                 return 47 if groq_status is None else 0
             return 0

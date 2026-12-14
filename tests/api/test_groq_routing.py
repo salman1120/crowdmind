@@ -60,7 +60,7 @@ def test_routes_by_phase_caps_completion_and_spends_one_held_retry(use_fake_toke
         assert fast.invoke([*messages, HumanMessage(content="Try again")]).phrase == "tiffin lunches"
     with provider.step("debate_round_1"):
         assert reasoning.invoke(messages).phrase == "tiffin lunches"
-    assert dispatched == [(FAST_MODEL, 120), (FAST_MODEL, 120), (REASONING_MODEL, 640)]
+    assert dispatched == [(FAST_MODEL, 120), (FAST_MODEL, 120), (REASONING_MODEL, 800)]
     assert [(model, action) for model, action, *_ in events] == [
         (FAST_MODEL, "reserve"), (FAST_MODEL, "settle"), (FAST_MODEL, "claim"), (FAST_MODEL, "settle"),
         (REASONING_MODEL, "reserve"), (REASONING_MODEL, "settle"), (REASONING_MODEL, "release"),

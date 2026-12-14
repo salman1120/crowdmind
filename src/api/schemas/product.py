@@ -318,7 +318,7 @@ class LaunchOutlook(BaseModel):
 class SimulationResult(BaseModel):
     customers: list[Customer]
     buyPercent: int
-    launch_outlook: LaunchOutlook | None = None
+    launch_outlook: LaunchOutlook | None = Field(default=None, exclude_if=lambda outlook: outlook is None)
     confidence_range: ConfidenceRange
     evidence: EvidenceSummary | None = None
     report: PanelReport | None = None

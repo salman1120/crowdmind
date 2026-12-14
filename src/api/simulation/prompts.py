@@ -80,6 +80,13 @@ DEBATE_RETRY_V1 = (
 )
 
 
+DEBATE_FORMAT_V2 = (
+    " Keep each text under 100 characters. Include every field even when its value is null. "
+    "The JSON has keys turns and better_offer. Each turn has persona_id, text, decision and objection. "
+    "The offer has kind, summary and price_inr. For a plan without a price change set price_inr to null."
+)
+
+
 AFFORDABILITY_V1 = (
     " Judge buying at the original price and terms. A positive reaction is not a purchase. "
     "Use the assigned INR budget as a hard ceiling. Treat missing information and unresolved trade-offs as real. "

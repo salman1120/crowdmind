@@ -76,10 +76,12 @@ Indian sampling uses the existing documented local income model. The U.S. uses e
 Use a separate output file for each set. Reuse those exact paths to resume. Individual model responses are checkpointed beside the forecasts. Raw model checkpoints stay local.
 
 ```sh
-python -m scripts.backtest_launches --dataset original --outlook --output /tmp/crowdmind-outlook-original.jsonl --case L01 --case L02
-python -m scripts.backtest_launches --dataset held-out --outlook --output /tmp/crowdmind-outlook-held-out.jsonl --case H01 --case H02
-python -m scripts.backtest_launches --dataset original --outlook --score-only --output /tmp/crowdmind-outlook-original.jsonl
-python -m scripts.backtest_launches --dataset held-out --outlook --score-only --output /tmp/crowdmind-outlook-held-out.jsonl
+python -m scripts.backtest_launches --dataset original --outlook --gemini-fallback --output /tmp/crowdmind-outlook-v2-original.jsonl --case L01 --case L02
+python -m scripts.backtest_launches --dataset held-out --outlook --gemini-fallback --output /tmp/crowdmind-outlook-v2-held-out.jsonl --case H01 --case H02
+python -m scripts.backtest_launches --dataset original --outlook --score-only --output /tmp/crowdmind-outlook-v2-original.jsonl
+python -m scripts.backtest_launches --dataset held-out --outlook --score-only --output /tmp/crowdmind-outlook-v2-held-out.jsonl
 ```
+
+An initial provider smoke run hit rejected debate responses. The evaluation requires the revised debate format and separate `outlook-v2` files so smoke outputs cannot enter either comparison. The revised format asks for shorter turns and explicit nulls.
 
 New cohort metrics remain pending until each launch has both forecasts. The published accuracy and Brier scores above remain the historical baseline.

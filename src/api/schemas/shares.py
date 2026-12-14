@@ -38,7 +38,7 @@ class SharedCustomer(BaseModel):
 #: Read-only report projection scoped for anonymous display.
 class SharedReport(BaseModel):
     buyPercent: int
-    launch_outlook: LaunchOutlook | None = None
+    launch_outlook: LaunchOutlook | None = Field(default=None, exclude_if=lambda outlook: outlook is None)
     confidence_range: ConfidenceRange
     customers: list[SharedCustomer]
     report: PanelReport | None

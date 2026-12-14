@@ -582,7 +582,7 @@ def run_simulation(
 
         validated = invoke(
             f"debate_round_{round_number}",
-            generate, ("DEBATE_V1", "AFFORDABILITY_V2") if soft_price else
+            generate, ("DEBATE_V1", "AFFORDABILITY_V2", "DEBATE_FORMAT_V2") if soft_price else
             ("DEBATE_V1", "AFFORDABILITY_V1") if calibrate else ("DEBATE_V1",),
             prompt_json(context), "DEBATE_RETRY_V1", InvalidPanelOutput,
         )
