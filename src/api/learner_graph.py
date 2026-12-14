@@ -25,7 +25,7 @@ from src.api.providers.model_providers import Messages
 from src.api.observability.model_usage import RunModelUsage, current_usage
 from src.api.panel_graph import wire_panel_graph
 from src.api.prompts import prompt_hashes, prompt_text
-from src.api.research import clean_text
+from src.api.research.evidence import clean_text
 from src.api.storage.run_checkpoint import CheckpointSaver
 from src.api.storage.run_events import EventDraft
 from src.api.simulation_graph import InvalidPanelOutput, prompt_json

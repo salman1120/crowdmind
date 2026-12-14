@@ -5,8 +5,8 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 
-from src.api.research import Comment, ResearchSource, ResearchUnavailable, clean_source_items
-from src.api.stack_exchange_source import site_for_category
+from src.api.research.evidence import Comment, ResearchSource, ResearchUnavailable, clean_source_items
+from src.api.research.stack_exchange_source import site_for_category
 from src.api.observability.telemetry import event
 
 MAX_TOOL_CALLS = 4

@@ -3,8 +3,8 @@ from functools import lru_cache
 from threading import Lock
 from urllib.parse import urlencode
 
-from src.api.research import MAX_COMMENT_BYTES, ResearchUnavailable, SourceItem, clean_text, normalize_source_date
-from src.api.research_http import ProviderHttpError, RequestJson, request_private_json
+from src.api.research.evidence import MAX_COMMENT_BYTES, ResearchUnavailable, SourceItem, clean_text, normalize_source_date
+from src.api.research.research_http import ProviderHttpError, RequestJson, request_private_json
 from src.api.observability.telemetry import timed_step
 
 XRPC = "https://bsky.social/xrpc"

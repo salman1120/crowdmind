@@ -1,7 +1,7 @@
 from urllib.parse import urlencode
 
-from src.api.research import MAX_COMMENT_BYTES, ResearchUnavailable, SourceItem, normalize_source_date
-from src.api.research_http import ProviderHttpError, RequestJson, request_json
+from src.api.research.evidence import MAX_COMMENT_BYTES, ResearchUnavailable, SourceItem, normalize_source_date
+from src.api.research.research_http import ProviderHttpError, RequestJson, request_json
 from src.api.observability.telemetry import timed_step
 
 ITUNES = "https://itunes.apple.com"

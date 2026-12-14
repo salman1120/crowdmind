@@ -4,9 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from src.api.extra_review_sources import DatasetSource, PlayStoreSource
-from src.api.research import MockResearch, ResearchUnavailable, SourceItem, clean_source_items
-from src.api.research_agent import MAX_TOOL_CALLS, MOCK_PLAN, ResearchAgent
+from src.api.research.extra_review_sources import DatasetSource, PlayStoreSource
+from src.api.research.evidence import MockResearch, ResearchUnavailable, SourceItem, clean_source_items
+from src.api.research.research_agent import MAX_TOOL_CALLS, MOCK_PLAN, ResearchAgent
 
 
 class Tool:
@@ -25,7 +25,7 @@ class Tool:
 
 
 def test_category_selects_tools_and_logs_static_reasons(caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.INFO, logger="src.api.research_agent")
+    caplog.set_level(logging.INFO, logger="src.api.research.research_agent")
     tools = tuple(Tool(name) for name in ("youtube", "hacker_news", "stack_exchange", "app_store", "dataset", "bluesky"))
     technical = ResearchAgent().collect("developer tools secret-user-description", tools, local=False)
     assert [row.source for row in technical] == ["youtube", "hacker_news", "stack_exchange", "dataset"]
@@ -47,7 +47,7 @@ def test_failed_tools_count_toward_shared_local_and_category_cap() -> None:
 
 
 def test_fixed_mock_plan_is_repeatable(caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.INFO, logger="src.api.research")
+    caplog.set_level(logging.INFO, logger="src.api.research.evidence")
     first = MockResearch().index("tiffin")
     assert first == MockResearch().index("tiffin")
     assert {row.source for row in first} == set(MOCK_PLAN)

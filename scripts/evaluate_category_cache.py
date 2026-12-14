@@ -5,7 +5,7 @@ from math import dist
 
 from dotenv import load_dotenv
 
-from src.api.research_providers import cloudflare_model_url, embed_texts
+from src.api.research.research_providers import cloudflare_model_url, embed_texts
 
 PAIRS = (
     (True, "office lunch delivery", "office lunch box delivery"),

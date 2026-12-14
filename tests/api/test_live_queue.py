@@ -18,7 +18,7 @@ from src.api.providers import groq_routing
 from src.api.core import live_queue
 from src.api.core import rate_limit
 from src.api.providers.groq_budget import GroqBudget
-from src.api.research import MockResearch
+from src.api.research.evidence import MockResearch
 from src.api.schemas.product import BiasFlags, IdeaInput, PersonaAnswer, PersonaAnswers, mock_panel
 from src.api.simulation_graph import mock_chat, run_simulation
 from src.api.observability.telemetry import model_call_context, run_context

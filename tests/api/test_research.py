@@ -10,9 +10,10 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from src.api import research_http, research_providers
+from src.api.research.evidence import research_http
+from src.api.research.evidence import research_providers
 from src.api.storage.category_cache import CategoryBatch
-from src.api.research import Comment, InsufficientEvidence, MockResearch, clean_comment, reason_query, resolve_category
+from src.api.research.evidence import Comment, InsufficientEvidence, MockResearch, clean_comment, reason_query, resolve_category
 from src.api.schemas.product import IdeaInput, PersonaPanel, SearchPhrase, mock_panel
 from src.api.simulation_graph import InvalidPanelOutput, fake_chat, mock_chat, run_simulation, validate_reason_evidence
 
@@ -239,7 +240,7 @@ def test_failed_vector_upsert_cleans_only_the_uncommitted_batch(
     research = research_providers.LiveResearch(run_id, cache)
     comment = Comment("c1", "Weekday tiffin meals cost too much.",
                       "https://www.youtube.com/watch?v=Fixture0001")
-    from src.api.hacker_news_source import FakeHackerNewsSource
+    from src.api.research.hacker_news_source import FakeHackerNewsSource
 
     research.sources = (FakeHackerNewsSource(comment.text),)
     monkeypatch.setattr(research, "embed", lambda texts: [[1.0] * research_providers.VECTOR_DIMENSIONS])
@@ -421,7 +422,7 @@ def test_query_embeddings_coalesce_scoped_entries_and_expire(monkeypatch: pytest
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier
 
-    from src.api import query_embeddings
+    from src.api.research.evidence import query_embeddings
 
     clock = [0.0]
     monkeypatch.setattr(query_embeddings, "monotonic", lambda: clock[0])

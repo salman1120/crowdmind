@@ -4,8 +4,8 @@ from threading import Lock
 from time import monotonic
 from urllib.parse import urlencode
 
-from src.api.research import MAX_COMMENT_BYTES, ResearchUnavailable, SourceItem
-from src.api.research_http import ProviderHttpError, RequestJson, request_json
+from src.api.research.evidence import MAX_COMMENT_BYTES, ResearchUnavailable, SourceItem
+from src.api.research.research_http import ProviderHttpError, RequestJson, request_json
 from src.api.observability.telemetry import timed_step
 
 API = "https://api.stackexchange.com/2.3"

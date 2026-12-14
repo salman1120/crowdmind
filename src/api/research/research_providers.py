@@ -14,23 +14,23 @@ from time import time
 from urllib.parse import quote
 from uuid import UUID, uuid5
 
-from src.api.app_store_source import AppStoreSource
-from src.api.bluesky_source import bluesky_source
+from src.api.research.app_store_source import AppStoreSource
+from src.api.research.bluesky_source import bluesky_source
 from src.api.storage.category_cache import CategoryBatch, CategoryCache, CategoryMatch, PostgresCategoryCache
-from src.api.extra_review_sources import PACKAGE, DatasetSource, PlayStoreSource, category_key
-from src.api.founder_evidence import founder_filter
-from src.api.hybrid_search import (
+from src.api.research.extra_review_sources import PACKAGE, DatasetSource, PlayStoreSource, category_key
+from src.api.research.founder_evidence import founder_filter
+from src.api.research.hybrid_search import (
     BM25, CANDIDATE_LIMIT, EVIDENCE_LIMIT, MIN_RELEVANT_SOURCES, add_broader_sources,
     choose_sources, chunk_corpus, fuse_rankings,
 )
-from src.api.mastodon_source import MastodonSource
-from src.api.query_embeddings import QueryEmbeddingCache
-from src.api.hacker_news_source import HackerNewsSource
-from src.api.research import Comment, InsufficientEvidence, ResearchSource, ResearchUnavailable
-from src.api.research_agent import ResearchAgent, select_tools
-from src.api.research_http import ProviderHttpError, request_json, request_private_json
-from src.api.stack_exchange_source import StackExchangeSource, site_for_category
-from src.api.youtube_source import YouTubeSource
+from src.api.research.mastodon_source import MastodonSource
+from src.api.research.query_embeddings import QueryEmbeddingCache
+from src.api.research.hacker_news_source import HackerNewsSource
+from src.api.research.evidence import Comment, InsufficientEvidence, ResearchSource, ResearchUnavailable
+from src.api.research.research_agent import ResearchAgent, select_tools
+from src.api.research.research_http import ProviderHttpError, request_json, request_private_json
+from src.api.research.stack_exchange_source import StackExchangeSource, site_for_category
+from src.api.research.youtube_source import YouTubeSource
 from src.api.observability.telemetry import event, timed_step
 
 EMBEDDING_MODEL = "@cf/baai/bge-small-en-v1.5"

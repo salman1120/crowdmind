@@ -6,8 +6,8 @@ from threading import Lock
 from time import time
 from urllib.parse import quote
 
-from src.api.research import MAX_COMMENT_BYTES, ResearchUnavailable, SourceItem, clean_text, normalize_source_date
-from src.api.research_http import ProviderHttpError, request_payload
+from src.api.research.evidence import MAX_COMMENT_BYTES, ResearchUnavailable, SourceItem, clean_text, normalize_source_date
+from src.api.research.research_http import ProviderHttpError, request_payload
 from src.api.observability.telemetry import timed_step
 
 HOST = r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}"

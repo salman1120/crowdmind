@@ -2,8 +2,8 @@ import re
 from collections.abc import Iterator
 from urllib.parse import urlencode
 
-from src.api.research import ResearchUnavailable, SourceItem, normalize_source_date
-from src.api.research_http import ProviderHttpError, RequestJson, request_json
+from src.api.research.evidence import ResearchUnavailable, SourceItem, normalize_source_date
+from src.api.research.research_http import ProviderHttpError, RequestJson, request_json
 from src.api.observability.telemetry import timed_step
 
 YOUTUBE = "https://www.googleapis.com/youtube/v3"

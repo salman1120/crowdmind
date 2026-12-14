@@ -7,7 +7,7 @@ from pydantic import BaseModel
 
 from src.api.demographics import PersonaProfile
 from src.api.core.input_policy import contains_instruction_override
-from src.api.research import Comment, clean_text
+from src.api.research.evidence import Comment, clean_text
 from src.api.schemas.product import Decision, EvidenceSummary, IdeaInput, SimulationResult, VoteTally
 
 

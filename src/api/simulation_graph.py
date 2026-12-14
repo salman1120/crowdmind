@@ -28,13 +28,13 @@ from src.api.providers.model_providers import (
     MODEL_TIMEOUT_SECONDS, FakeProvider, GeminiRequestError, Messages, Model, provider_failure_code,
 )
 from src.api.observability.model_usage import RunModelUsage, current_usage
-from src.api.hybrid_search import EVIDENCE_LIMIT, MIN_RELEVANT_SOURCES, source_ref
+from src.api.research.hybrid_search import EVIDENCE_LIMIT, MIN_RELEVANT_SOURCES, source_ref
 from src.api.objections import group_objections, summarize_groups
 from src.api.offer_replay import OfferEvidence, OfferReplay
 from src.api.panel_graph import wire_panel_graph
 from src.api.prompts import prompt_hashes, prompt_text
 from src.api.core.rate_limit import RateLimitUnavailable
-from src.api.research import (
+from src.api.research.evidence import (
     Comment,
     InsufficientEvidence,
     MockResearch,

@@ -192,7 +192,7 @@ def test_submit_returns_before_graph_completes_and_records_each_node(
 def test_insufficient_evidence_is_saved_with_category_guidance(
     monkeypatch: pytest.MonkeyPatch, mock_identity: None,
 ) -> None:
-    from src.api.research import InsufficientEvidence
+    from src.api.research.evidence import InsufficientEvidence
 
     def no_evidence(*args, **kwargs):
         raise InsufficientEvidence()

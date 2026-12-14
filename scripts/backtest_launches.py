@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from src.api.providers.groq_budget import GroqBudget, ModelCapacityError
 from src.api.providers.groq_routing import FAST_MODEL, REASONING_MODEL, STEP_LIMITS, GroqRouting
 from src.api.providers.model_providers import DEFAULT_GEMINI_MODEL, GeminiProvider, GeminiRequestError, Messages
-from src.api.research import Comment
+from src.api.research.evidence import Comment
 from src.api.schemas.product import DebateRound, IdeaInput, PersonaPanel, SearchPhrase
 from src.api.simulation_graph import InvalidPanelOutput, live_model, run_simulation
 

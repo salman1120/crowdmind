@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from src.api.schemas.learner_models import LearnerInput
 from src.api.observability.model_usage import AIUsage
 from src.api.offer_replay import OfferReplay
-from src.api.research import Comment
+from src.api.research.evidence import Comment
 from src.api.storage.run_events import EventDraft
 
 
@@ -56,7 +56,7 @@ class CheckpointSaver(InMemorySaver):
                 "EvidenceSummary", "DebateRound", "DebateTurn", "BetterOffer", "PanelReport",
             )
         ] + [
-            ("src.api.research", "Comment"), ("src.api.run_events", "EventDraft"), ("src.api.storage.run_events", "EventDraft"),
+            ("src.api.research", "Comment"), ("src.api.research.evidence", "Comment"), ("src.api.run_events", "EventDraft"), ("src.api.storage.run_events", "EventDraft"),
             ("src.api.offer_replay", "OfferEvidence"), ("langgraph.types", "Send"),
         ] + [
             ("src.api.learner_models", name) for name in (

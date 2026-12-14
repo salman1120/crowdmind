@@ -4,7 +4,7 @@ import hashlib
 import json
 from decimal import Decimal
 
-from src.api.research import Comment
+from src.api.research.evidence import Comment
 from src.api.schemas.product import IdeaInput
 
 

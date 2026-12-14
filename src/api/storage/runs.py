@@ -13,7 +13,7 @@ from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
 from src.api.core.live_queue import LiveQueue, expire_queued_runs
-from src.api.founder_evidence import delete_founder_vectors
+from src.api.research.founder_evidence import delete_founder_vectors
 from src.api.schemas.learner_models import LearnerInput, LearnerResult
 from src.api.providers.model_providers import ProviderFailureCode
 from src.api.observability.model_usage import AIUsage

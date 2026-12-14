@@ -53,9 +53,9 @@ from src.api.storage.runs import (
     AcceptedRun, CachedSimulation, RunDetail, RunInProgress, RunNoLongerActive, RunStore, RunStoreUnavailable,
     RunSummary, get_store,
 )
-from src.api.founder_evidence import MAX_CSV_BYTES, FounderCSV, InvalidFounderCSV
-from src.api.research import Comment, InsufficientEvidence, MockResearch, ResearchUnavailable
-from src.api.research_providers import LiveResearch
+from src.api.research.founder_evidence import MAX_CSV_BYTES, FounderCSV, InvalidFounderCSV
+from src.api.research.evidence import Comment, InsufficientEvidence, MockResearch, ResearchUnavailable
+from src.api.research.research_providers import LiveResearch
 from src.api.schemas.product import (
     BiasFlags, DebateRound, IdeaInput, ObjectionNames, PersonaAnswers, PersonaPanel, QualityCheck, SearchPhrase,
     SimulationResult,

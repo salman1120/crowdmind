@@ -15,7 +15,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from src.api.research import Comment, ResearchUnavailable
+from src.api.research.evidence import Comment, ResearchUnavailable
 from src.api.observability.telemetry import event, timed_step
 
 SEMANTIC_THRESHOLD = 0.92

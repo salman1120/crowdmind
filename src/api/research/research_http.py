@@ -7,7 +7,7 @@ from typing import Protocol
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 
-from src.api.research import ResearchUnavailable
+from src.api.research.evidence import ResearchUnavailable
 
 from src.api.observability.telemetry import event
 
