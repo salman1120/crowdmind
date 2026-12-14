@@ -661,7 +661,10 @@ def run_simulation(
         if panel is not None and outlook_chat is not None:
             result.launch_outlook = invoke_optional(
                 "launch_outlook", outlook_chat, "LAUNCH_OUTLOOK_V1", prompt_json({
-                    "brief": outlook_brief if outlook_brief is not None else idea.model_dump(),
+                    "brief": outlook_brief if outlook_brief is not None else {
+                        key: clean_text(value) if isinstance(value, str) else value
+                        for key, value in idea.model_dump().items()
+                    },
                     "market": market,
                     "original_price": market_price or idea.price_inr,
                     "before": panel.before.buy_percent,

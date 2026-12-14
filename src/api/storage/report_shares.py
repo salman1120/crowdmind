@@ -104,7 +104,10 @@ def public_report(result: SimulationResult, *, founder_run: bool) -> SharedRepor
                 for score in (report.quality_check.reason_support, report.quality_check.objection_alignment,
                               report.quality_check.offer_fit):
                     score.note = clean_text(score.note) or "The judge recorded this score."
+    outlook = result.launch_outlook
+    if outlook is not None and not private_evidence:
+        outlook = outlook.model_copy(update={"reason": redact(outlook.reason, "The reasoning is unavailable.")})
     return SharedReport(
-        launch_outlook=result.launch_outlook if not private_evidence else None,
+        launch_outlook=outlook if not private_evidence else None,
         buyPercent=result.buyPercent, confidence_range=result.confidence_range, customers=customers, report=report,
     )
