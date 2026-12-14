@@ -1,6 +1,6 @@
 /** Application shell and root metadata for all routes. */
 import type { Metadata } from "next";
-import Link from "next/link";
+import { SiteFooter } from "../../components/site-footer";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 import "../globals.css";
@@ -17,7 +17,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     <html lang="en">
       <body>
         {children}
-        <footer className="site-footer"><Link href="/privacy">Privacy</Link> <Link href="/status">Status</Link></footer>
+        <SiteFooter />
       </body>
     </html>
   );

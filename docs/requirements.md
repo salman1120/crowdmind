@@ -59,7 +59,7 @@ As a founder, I want to describe my offer and price so the panel evaluates the i
 
 ### FR-02 · Run a public demo
 
-The Vercel app serves a [static replay at `/demo`](https://crowdmind-ruby.vercel.app/demo). The public reports were frozen from live runs on 14 December 2026. Each scenario shows its recording date and the models that ran.
+The Vercel app serves a [static replay at `/demo`](https://crowdmind-ruby.vercel.app/demo). The public reports were frozen from live runs on 14 December 2026. Recording dates and model names are kept with the fixtures and in the deployment record. The signed-out workspace shows one demo link above email sign-in.
 
 - Visitors select one of five scenarios and see its read-only inputs. The choices include the ₹1,799/month Pune tiffin subscription, a premium fitness app with weak demand, the same fitness idea with sample founder CSV feedback, the existing emergency-fund lesson, and a recorded timeout.
 - Product persona cards display their assigned excerpts. Public links open the provider page, and sample founder feedback appears as **Your data**. The timeout and learner views use their ordinary live report formats.

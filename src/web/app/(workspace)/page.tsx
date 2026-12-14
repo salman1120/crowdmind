@@ -1,7 +1,7 @@
 "use client";
 
 /** Route for the signed-in and keyless simulation workspace. */
-import { PanelsTopLeft } from "lucide-react";
+import { ArrowRight, PanelsTopLeft, Play } from "lucide-react";
 import { EmailLogin, supabase } from "../../components/auth";
 import { CurrentRun } from "../../components/current-run";
 import { RunHistory } from "../../components/run-history";
@@ -26,11 +26,17 @@ export default function Home() {
             <p>{workspaceMode === "product" ? "Test an idea and price with a simulated customer panel."
               : "Find what readers understand and where your explanation loses them."}</p>
           </div>
-          <a className="button secondary" href="/demo">See a demo without signing in</a>
         </div>
         <div className="workspace-grid">
           <aside className="sidebar" aria-label="Run controls">
             {!authReady && <p className="card" role="status">Checking sign-in…</p>}
+            {authReady && !session && (
+              <a className="demo-entry" href="/demo">
+                <span className="demo-entry-icon"><Play size={17} aria-hidden="true" /></span>
+                <span><strong>Try the demo</strong><small>No sign-in required</small></span>
+                <ArrowRight className="demo-entry-arrow" size={17} aria-hidden="true" />
+              </a>
+            )}
             {authReady && !session && supabase && <EmailLogin client={supabase} />}
             {authReady && !supabase && !localDemo && <p className="card" role="alert">Email sign-in is unavailable right now.</p>}
             {canRun && <>
