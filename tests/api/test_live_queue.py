@@ -20,7 +20,7 @@ from src.api.core import rate_limit
 from src.api.providers.groq_budget import GroqBudget
 from src.api.research.evidence import MockResearch
 from src.api.schemas.product import BiasFlags, IdeaInput, PersonaAnswer, PersonaAnswers, mock_panel
-from src.api.simulation_graph import mock_chat, run_simulation
+from src.api.simulation.simulation_graph import mock_chat, run_simulation
 from src.api.observability.telemetry import model_call_context, run_context
 from tests.api.persona_fixture import panel_for_assigned_evidence
 from tests.api.test_auth_runs import IDEA, auth_client, postgres_user  # noqa: F401

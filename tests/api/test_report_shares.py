@@ -43,7 +43,7 @@ def test_share_lifecycle_and_token_privacy(auth_client, postgres_user, monkeypat
 def test_public_projection_removes_founder_text_and_email():
     from src.api.storage.report_shares import public_report
     from src.api.schemas.product import Citation, IdeaInput
-    from src.api.simulation_graph import mock_chat, run_simulation
+    from src.api.simulation.simulation_graph import mock_chat, run_simulation
 
     idea = IdeaInput.model_validate(IDEA)
     report = run_simulation(idea, mock_chat(idea))

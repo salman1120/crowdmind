@@ -21,7 +21,7 @@ from src.api.providers.groq_routing import FAST_MODEL, REASONING_MODEL, STEP_LIM
 from src.api.providers.model_providers import DEFAULT_GEMINI_MODEL, GeminiProvider, GeminiRequestError, Messages
 from src.api.research.evidence import Comment
 from src.api.schemas.product import DebateRound, IdeaInput, PersonaPanel, SearchPhrase
-from src.api.simulation_graph import InvalidPanelOutput, live_model, run_simulation
+from src.api.simulation.simulation_graph import InvalidPanelOutput, live_model, run_simulation
 
 DATA = Path(__file__).resolve().parents[1] / "data/launch_backtest"
 PANEL_BUY_CUTOFF = 35

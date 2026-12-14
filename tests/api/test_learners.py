@@ -5,7 +5,7 @@ import psycopg
 from fastapi.testclient import TestClient
 from langchain_core.runnables import RunnableLambda
 
-from src.api.learner_graph import run_learner_simulation
+from src.api.simulation.learner_graph import run_learner_simulation
 from src.api.schemas.learner_models import LearnerInput, LearnerPanel, LearnerRewriteDraft, LearnerRoundDraft, LearnerVote
 from src.api.main import app
 from src.api.observability.model_usage import RunModelUsage

@@ -1,4 +1,4 @@
-from src.api.demographics import PersonaProfile
+from src.api.simulation.demographics import PersonaProfile
 from src.api.schemas.product import BetterOffer, BiasFlag, Customer, DebateRound, DebateTurn, build_result
 
 

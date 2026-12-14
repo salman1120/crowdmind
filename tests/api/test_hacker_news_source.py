@@ -6,7 +6,7 @@ from src.api.storage import cleanup
 from src.api.research.hacker_news_source import FakeHackerNewsSource, HackerNewsSource
 from src.api.research.evidence import MockResearch, clean_source_items
 from src.api.schemas.product import IdeaInput
-from src.api.simulation_graph import mock_chat, run_simulation
+from src.api.simulation.simulation_graph import mock_chat, run_simulation
 
 
 def test_search_uses_story_and_category_comments_then_redacts_and_deduplicates() -> None:

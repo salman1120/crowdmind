@@ -4,7 +4,7 @@ from src.api.research.app_store_source import AppStoreSource, FakeAppStoreSource
 from src.api.research.evidence import clean_source_items
 from src.api.research.research_http import ProviderHttpError
 from src.api.schemas.product import CustomerDraft
-from src.api.simulation_graph import bind_citation
+from src.api.simulation.simulation_graph import bind_citation
 
 
 def test_indian_search_recent_reviews_and_citation() -> None:

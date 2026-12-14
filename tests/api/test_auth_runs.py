@@ -28,7 +28,7 @@ from src.api.storage.migrate import migrate
 from src.api.storage.runs import RunStore, get_store
 from src.api.research.evidence import MockResearch
 from src.api.schemas.product import IdeaInput, PersonaAnswer, PersonaAnswers, mock_panel
-from src.api.simulation_graph import mock_chat, run_simulation
+from src.api.simulation.simulation_graph import mock_chat, run_simulation
 from tests.api.persona_fixture import panel_for_assigned_evidence
 from tests.api.local_mock import LocalRateLimiter, MemoryRunStore
 from tests.api.test_simulate import wait_for_run

@@ -12,7 +12,7 @@ from src.api.main import app
 from src.api.providers.model_providers import ProviderFailureCode
 from src.api.schemas.learner_models import LearnerInput, LearnerResult
 from src.api.observability.model_usage import AIUsage
-from src.api.offer_replay import SavedOfferEvidence, compare_offers
+from src.api.simulation.offer_replay import SavedOfferEvidence, compare_offers
 from src.api.core.rate_limit import RunQuota, UpstashRateLimiter, UserRateLimited, get_rate_limiter, summarize_quota
 from src.api.storage.report_shares import ShareKey, SharedReport, public_report
 from src.api.storage.run_checkpoint import RunInputs

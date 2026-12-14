@@ -17,7 +17,7 @@ from src.api.research.founder_evidence import delete_founder_vectors
 from src.api.schemas.learner_models import LearnerInput, LearnerResult
 from src.api.providers.model_providers import ProviderFailureCode
 from src.api.observability.model_usage import AIUsage
-from src.api.offer_replay import OfferComparison, SavedOfferEvidence, compare_offers
+from src.api.simulation.offer_replay import OfferComparison, SavedOfferEvidence, compare_offers
 from src.api.core.rate_limit import LIVE_QUEUE_SECONDS, RUN_LIMIT, RunQuota, UpstashRateLimiter, summarize_quota
 from src.api.storage.report_shares import ShareKey, ShareUnavailable, SharedReport, public_report
 from src.api.storage.run_checkpoint import RecoveryCandidate, RunInputs, RunLeaseBusy

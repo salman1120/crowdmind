@@ -28,14 +28,14 @@ from src.api.providers.groq_budget import GroqBudget, ModelCapacityError, ModelR
 from src.api.providers.groq_routing import FAST_MODEL, REASONING_MODEL, GroqRouting, live_run_budget
 from src.api.storage.migrate import migrate
 from src.api.core.live_queue import LiveQueue, POLL_SECONDS as QUEUE_POLL_SECONDS, RENEW_SECONDS as QUEUE_RENEW_SECONDS
-from src.api.learner_graph import run_learner_simulation
+from src.api.simulation.learner_graph import run_learner_simulation
 from src.api.schemas.learner_models import LearnerInput, LearnerPanel, LearnerResult, LearnerRoundDraft
 from src.api.providers.model_providers import (
     FallbackRequestError, GeminiProvider, ProviderFailureCode, RoutedCapacityError,
     busy_retry_seconds, provider_failure_code, retry_after_seconds,
 )
 from src.api.observability.model_usage import AIUsage, RunModelUsage
-from src.api.offer_replay import OfferEvidence, OfferPersona, OfferReplay, SavedOfferEvidence, revised_idea
+from src.api.simulation.offer_replay import OfferEvidence, OfferPersona, OfferReplay, SavedOfferEvidence, revised_idea
 from src.api.core.platform_status import PublicStatus, StatusCache
 from src.api.core.rate_limit import (
     LIVE_QUEUE_SECONDS, ProviderBudgetExhausted, RateLimitUnavailable, RunQuota, UpstashRateLimiter, UserRateLimited, get_rate_limiter,
@@ -60,7 +60,7 @@ from src.api.schemas.product import (
     BiasFlags, DebateRound, IdeaInput, ObjectionNames, PersonaAnswers, PersonaPanel, QualityCheck, SearchPhrase,
     SimulationResult,
 )
-from src.api.simulation_graph import (
+from src.api.simulation.simulation_graph import (
     InvalidCitationOutput, InvalidPanelOutput, live_model, mock_chat, run_simulation,
 )
 

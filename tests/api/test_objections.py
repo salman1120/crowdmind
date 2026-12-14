@@ -1,7 +1,7 @@
-from src.api.objections import group_objections, summarize_groups
+from src.api.simulation.objections import group_objections, summarize_groups
 from src.api.research.evidence import ResearchUnavailable
 from src.api.schemas.product import IdeaInput, Objection
-from src.api.simulation_graph import mock_chat, run_simulation
+from src.api.simulation.simulation_graph import mock_chat, run_simulation
 
 
 def test_groups_similar_labels_and_counts_a_persona_once() -> None:

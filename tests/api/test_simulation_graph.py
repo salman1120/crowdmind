@@ -12,7 +12,7 @@ from langchain_core.runnables import RunnableLambda
 
 from src.api import main
 from src.api.schemas.product import DebateRound, IdeaInput, PersonaPanel, SimulationResult, mock_panel, wilson_confidence_range
-from src.api.simulation_graph import InvalidPanelOutput, mock_chat, run_simulation
+from src.api.simulation.simulation_graph import InvalidPanelOutput, mock_chat, run_simulation
 from tests.api.test_simulate import wait_for_run
 
 IDEA = IdeaInput(
@@ -210,7 +210,7 @@ def test_insufficient_evidence_is_saved_with_category_guidance(
 def test_persona_reactions_run_in_parallel_and_keep_panel_order(monkeypatch: pytest.MonkeyPatch) -> None:
     from threading import Barrier
 
-    from src.api import simulation_graph
+    from src.api.simulation import simulation_graph
 
     baseline = run_simulation(IDEA, mock_chat(IDEA))
     workers = Barrier(5)

@@ -21,7 +21,7 @@ class PersonaProfile(BaseModel):
 
 @lru_cache(maxsize=1)
 def demographic_data() -> dict:
-    return json.loads(Path(__file__).with_name("data").joinpath("india_personas.json").read_text())
+    return json.loads(Path(__file__).parent.parent.joinpath("data").joinpath("india_personas.json").read_text())
 
 
 def weighted(rng: Random, rows: list[dict]) -> dict:

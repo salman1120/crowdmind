@@ -9,13 +9,13 @@ from langchain_core.runnables import RunnableLambda
 
 from src.api.observability import langfuse_tracing
 from src.api.observability.langfuse_tracing import Export
-from src.api.learner_graph import run_learner_simulation
+from src.api.simulation.learner_graph import run_learner_simulation
 from src.api.schemas.learner_models import LearnerInput
 from src.api.providers.model_providers import Messages
 from src.api.observability.model_usage import RunModelUsage, current_usage
 from src.api.research.evidence import Comment, MockResearch
 from src.api.schemas.product import IdeaInput, PersonaPanel, mock_panel
-from src.api.simulation_graph import mock_chat, run_simulation
+from src.api.simulation.simulation_graph import mock_chat, run_simulation
 from src.api.observability.telemetry import run_context
 
 IDEA = IdeaInput(name="Secret lunch club", description="Contact founder@example.test for a trial.",

@@ -21,7 +21,7 @@ from langgraph.types import Send
 from langsmith import tracing_context
 from pydantic import ValidationError
 
-from src.api.demographics import PersonaProfile, sample_profiles
+from src.api.simulation.demographics import PersonaProfile, sample_profiles
 from src.api.providers.groq_budget import ModelCapacityError, ModelRequestTooLarge
 from src.api.observability.langfuse_tracing import graph_trace
 from src.api.providers.model_providers import (
@@ -29,10 +29,10 @@ from src.api.providers.model_providers import (
 )
 from src.api.observability.model_usage import RunModelUsage, current_usage
 from src.api.research.hybrid_search import EVIDENCE_LIMIT, MIN_RELEVANT_SOURCES, source_ref
-from src.api.objections import group_objections, summarize_groups
-from src.api.offer_replay import OfferEvidence, OfferReplay
-from src.api.panel_graph import wire_panel_graph
-from src.api.prompts import prompt_hashes, prompt_text
+from src.api.simulation.objections import group_objections, summarize_groups
+from src.api.simulation.offer_replay import OfferEvidence, OfferReplay
+from src.api.simulation.panel_graph import wire_panel_graph
+from src.api.simulation.prompts import prompt_hashes, prompt_text
 from src.api.core.rate_limit import RateLimitUnavailable
 from src.api.research.evidence import (
     Comment,

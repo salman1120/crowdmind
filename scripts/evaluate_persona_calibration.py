@@ -13,7 +13,7 @@ from src.api.providers.groq_budget import GroqBudget, ModelCapacityError
 from src.api.providers.groq_routing import FAST_MODEL, REASONING_MODEL, GroqRouting
 from src.api.research.evidence import Comment, MockResearch
 from src.api.schemas.product import BiasFlags, DebateRound, IdeaInput, PersonaAnswers, PersonaPanel
-from src.api.simulation_graph import live_model, run_simulation
+from src.api.simulation.simulation_graph import live_model, run_simulation
 
 CASES = {
     "lunch": ("Weekday lunch subscription", "Vegetarian weekday lunch delivery with a pause option.",
