@@ -5,7 +5,7 @@ import json
 from decimal import Decimal
 
 from src.api.research import Comment
-from src.api.simulation import IdeaInput
+from src.api.schemas.product import IdeaInput
 
 
 def response_key(idea: IdeaInput, live: bool, founder_rows: list[Comment] | None) -> str:

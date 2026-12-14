@@ -10,7 +10,7 @@ import uvicorn
 from src.api.core.auth import require_user
 from src.api.main import app
 from src.api.providers.model_providers import ProviderFailureCode
-from src.api.learner_models import LearnerInput, LearnerResult
+from src.api.schemas.learner_models import LearnerInput, LearnerResult
 from src.api.observability.model_usage import AIUsage
 from src.api.offer_replay import SavedOfferEvidence, compare_offers
 from src.api.core.rate_limit import RunQuota, UpstashRateLimiter, UserRateLimited, get_rate_limiter, summarize_quota
@@ -20,7 +20,7 @@ from src.api.storage.run_events import EventBatch, EventDraft, RunEvent
 from src.api.storage.runs import (
     REFUNDABLE_FAILURES, CachedSimulation, RunDetail, RunInProgress, RunNoLongerActive, RunStore, RunSummary, get_store,
 )
-from src.api.simulation import IdeaInput, SimulationResult
+from src.api.schemas.product import IdeaInput, SimulationResult
 
 LOCAL_USER = UUID("00000000-0000-4000-8000-000000000001")
 

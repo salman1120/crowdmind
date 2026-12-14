@@ -15,9 +15,9 @@ from pydantic import BaseModel, ValidationError
 
 from src.api.providers import model_providers
 from src.api.providers.groq_routing import STEP_LIMITS
-from src.api.learner_models import LearnerPanel, LearnerRoundDraft
+from src.api.schemas.learner_models import LearnerPanel, LearnerRoundDraft
 from src.api.providers.model_providers import DEFAULT_GEMINI_MODEL, GeminiProvider, GeminiRequestError
-from src.api.simulation import (
+from src.api.schemas.product import (
     BiasFlags, DebateRound, ObjectionNames, PersonaAnswers, PersonaPanel, QualityCheck, SearchPhrase,
 )
 from src.api.observability.telemetry import model_call_context

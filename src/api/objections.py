@@ -4,7 +4,7 @@ from collections.abc import Callable
 from itertools import combinations
 from math import isfinite, sqrt
 
-from src.api.simulation import Objection
+from src.api.schemas.product import Objection
 
 
 def group_objections(

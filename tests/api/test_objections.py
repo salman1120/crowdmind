@@ -1,6 +1,6 @@
 from src.api.objections import group_objections, summarize_groups
 from src.api.research import ResearchUnavailable
-from src.api.simulation import IdeaInput, Objection
+from src.api.schemas.product import IdeaInput, Objection
 from src.api.simulation_graph import mock_chat, run_simulation
 
 

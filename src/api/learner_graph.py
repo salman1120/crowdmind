@@ -17,7 +17,7 @@ from langsmith import tracing_context
 from pydantic import BaseModel, ValidationError
 
 from src.api.observability.langfuse_tracing import graph_trace
-from src.api.learner_models import (
+from src.api.schemas.learner_models import (
     LearnerInput, LearnerOpinion, LearnerOutcome, LearnerPanel, LearnerResult, LearnerRewrite, LearnerRewriteDraft,
     LearnerRoundDraft, LearnerVote, Level, Understanding,
 )

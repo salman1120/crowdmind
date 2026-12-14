@@ -4,7 +4,7 @@ from langchain_core.runnables import RunnableLambda
 
 from src.api.demographics import sample_profiles
 from src.api.providers.model_providers import sampling_temperature
-from src.api.simulation import BiasFlag, BiasFlags, DebateRound, IdeaInput, PersonaAnswer, PersonaAnswers, mock_panel
+from src.api.schemas.product import BiasFlag, BiasFlags, DebateRound, IdeaInput, PersonaAnswer, PersonaAnswers, mock_panel
 from src.api.simulation_graph import fake_chat, mock_debate_round, run_simulation
 
 IDEA = IdeaInput(name="Lunch Club", description="Reliable weekday vegetarian lunch delivery",

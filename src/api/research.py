@@ -10,7 +10,7 @@ from html.parser import HTMLParser
 from typing import Protocol
 
 from src.api.core.input_policy import contains_instruction_override
-from src.api.simulation import IdeaInput
+from src.api.schemas.product import IdeaInput
 
 MAX_COMMENT_BYTES = 240
 MAX_REVIEW_BYTES = 960

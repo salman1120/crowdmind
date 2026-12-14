@@ -11,7 +11,7 @@ from langchain_core.output_parsers import PydanticOutputParser
 from langchain_core.runnables import RunnableLambda
 
 from src.api import main
-from src.api.simulation import DebateRound, IdeaInput, PersonaPanel, SimulationResult, mock_panel, wilson_confidence_range
+from src.api.schemas.product import DebateRound, IdeaInput, PersonaPanel, SimulationResult, mock_panel, wilson_confidence_range
 from src.api.simulation_graph import InvalidPanelOutput, mock_chat, run_simulation
 from tests.api.test_simulate import wait_for_run
 

@@ -10,7 +10,7 @@ from src.api.demographics import sample_profiles
 from src.api.founder_evidence import FounderCSV, founder_filter
 from src.api.research import ResearchUnavailable
 from src.api.storage.runs import RunStore, get_store
-from src.api.simulation import IdeaInput
+from src.api.schemas.product import IdeaInput
 from tests.api.local_mock import LocalRateLimiter
 from tests.api.test_auth_runs import IDEA
 from tests.api.test_auth_runs import auth_client  # noqa: F401, F811

@@ -50,7 +50,7 @@ from src.api.research import (
 )
 from src.api.storage.run_checkpoint import CheckpointSaver
 from src.api.storage.run_events import EventDraft
-from src.api.simulation import (
+from src.api.schemas.product import (
     BetterOffer,
     BiasFlag,
     BiasFlags,

@@ -11,7 +11,7 @@ from src.api import main
 from src.api.storage.migrate import migrate
 from src.api.storage.report_exports import report_csv, report_pdf, source_url
 from src.api.storage.runs import get_store
-from src.api.simulation import Citation, IdeaInput
+from src.api.schemas.product import Citation, IdeaInput
 from src.api.simulation_graph import mock_chat, run_simulation
 from tests.api.test_auth_runs import IDEA, auth_client  # noqa: F401
 from tests.api.test_simulate import wait_for_run

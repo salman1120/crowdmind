@@ -12,7 +12,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from pydantic import BaseModel, Field
 
-from src.api.learner_models import LearnerInput
+from src.api.schemas.learner_models import LearnerInput
 from src.api.observability.model_usage import AIUsage
 from src.api.offer_replay import OfferReplay
 from src.api.research import Comment
@@ -51,10 +51,19 @@ class CheckpointSaver(InMemorySaver):
                 "EvidenceSummary", "DebateRound", "DebateTurn", "BetterOffer", "PanelReport",
             )
         ] + [
+            ("src.api.schemas.product", name) for name in (
+                "IdeaInput", "SimulationResult", "PersonaPanel", "CustomerDraft", "Customer",
+                "EvidenceSummary", "DebateRound", "DebateTurn", "BetterOffer", "PanelReport",
+            )
+        ] + [
             ("src.api.research", "Comment"), ("src.api.run_events", "EventDraft"), ("src.api.storage.run_events", "EventDraft"),
             ("src.api.offer_replay", "OfferEvidence"), ("langgraph.types", "Send"),
         ] + [
             ("src.api.learner_models", name) for name in (
+                "LearnerInput", "LearnerPanel", "LearnerVote", "LearnerRoundDraft", "LearnerResult",
+            )
+        ] + [
+            ("src.api.schemas.learner_models", name) for name in (
                 "LearnerInput", "LearnerPanel", "LearnerVote", "LearnerRoundDraft", "LearnerResult",
             )
         ]))

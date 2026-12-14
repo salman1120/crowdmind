@@ -29,7 +29,7 @@ from src.api.providers.groq_routing import FAST_MODEL, REASONING_MODEL, GroqRout
 from src.api.storage.migrate import migrate
 from src.api.core.live_queue import LiveQueue, POLL_SECONDS as QUEUE_POLL_SECONDS, RENEW_SECONDS as QUEUE_RENEW_SECONDS
 from src.api.learner_graph import run_learner_simulation
-from src.api.learner_models import LearnerInput, LearnerPanel, LearnerResult, LearnerRoundDraft
+from src.api.schemas.learner_models import LearnerInput, LearnerPanel, LearnerResult, LearnerRoundDraft
 from src.api.providers.model_providers import (
     FallbackRequestError, GeminiProvider, ProviderFailureCode, RoutedCapacityError,
     busy_retry_seconds, provider_failure_code, retry_after_seconds,
@@ -56,7 +56,7 @@ from src.api.storage.runs import (
 from src.api.founder_evidence import MAX_CSV_BYTES, FounderCSV, InvalidFounderCSV
 from src.api.research import Comment, InsufficientEvidence, MockResearch, ResearchUnavailable
 from src.api.research_providers import LiveResearch
-from src.api.simulation import (
+from src.api.schemas.product import (
     BiasFlags, DebateRound, IdeaInput, ObjectionNames, PersonaAnswers, PersonaPanel, QualityCheck, SearchPhrase,
     SimulationResult,
 )

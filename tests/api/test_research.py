@@ -13,7 +13,7 @@ import pytest
 from src.api import research_http, research_providers
 from src.api.storage.category_cache import CategoryBatch
 from src.api.research import Comment, InsufficientEvidence, MockResearch, clean_comment, reason_query, resolve_category
-from src.api.simulation import IdeaInput, PersonaPanel, SearchPhrase, mock_panel
+from src.api.schemas.product import IdeaInput, PersonaPanel, SearchPhrase, mock_panel
 from src.api.simulation_graph import InvalidPanelOutput, fake_chat, mock_chat, run_simulation, validate_reason_evidence
 
 IDEA = IdeaInput(

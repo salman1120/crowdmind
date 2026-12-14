@@ -11,7 +11,7 @@ from src.api.observability.model_usage import AIUsage
 from src.api.storage.run_checkpoint import CheckpointSaver
 from src.api.core.run_capacity import RunCapacity
 from src.api.storage.runs import RunStore
-from src.api.simulation import IdeaInput
+from src.api.schemas.product import IdeaInput
 from src.api.simulation_graph import mock_chat, run_simulation
 from tests.api.local_mock import LocalRateLimiter
 from tests.api.test_auth_runs import IDEA

@@ -5,7 +5,7 @@ from src.api import research_providers
 from src.api.storage import cleanup
 from src.api.hacker_news_source import FakeHackerNewsSource, HackerNewsSource
 from src.api.research import MockResearch, clean_source_items
-from src.api.simulation import IdeaInput
+from src.api.schemas.product import IdeaInput
 from src.api.simulation_graph import mock_chat, run_simulation
 
 

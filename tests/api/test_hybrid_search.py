@@ -11,7 +11,7 @@ from langchain_core.runnables import RunnableLambda
 from src.api.hybrid_search import BM25, choose_sources, chunk_review, fuse_rankings, source_ref
 from src.api.research import MAX_COMMENT_BYTES, Comment, InsufficientEvidence, MockResearch, ResearchUnavailable
 from src.api.research_providers import LiveResearch, rerank_texts
-from src.api.simulation import IdeaInput, PersonaPanel, mock_panel
+from src.api.schemas.product import IdeaInput, PersonaPanel, mock_panel
 from src.api.simulation_graph import InvalidPanelOutput, run_simulation
 
 VIDEO = "https://www.youtube.com/watch?v=Fixture0001"

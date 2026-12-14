@@ -34,7 +34,7 @@ def test_public_status_is_a_cached_allowlisted_snapshot(monkeypatch):
 
 def test_daily_counter_survives_run_deletion(postgres_user):  # noqa: F811
     from src.api.storage.runs import RunStore
-    from src.api.simulation import IdeaInput
+    from src.api.schemas.product import IdeaInput
     from tests.api.local_mock import LocalRateLimiter
 
     store = RunStore()

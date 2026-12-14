@@ -1,6 +1,6 @@
 import json
 
-from src.api.simulation import PersonaPanel
+from src.api.schemas.product import PersonaPanel
 
 
 def panel_for_assigned_evidence(panel: PersonaPanel, messages: object) -> str:
