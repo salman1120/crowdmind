@@ -157,6 +157,8 @@ async function checkPublicPages(browser, width) {
     await page.getByRole("heading", { name: "API operational" }).waitFor();
     await page.getByText("28.6% of free limit").waitFor();
     await page.getByRole("heading", { name: "About accuracy" }).waitFor();
+    assert.equal(await footer.getByRole("link", { name: "Project comparison" }).getAttribute("href"),
+      "https://github.com/salman1120/crowdmind/blob/main/docs/comparison.md");
     assert.ok(await page.locator("footer").evaluate((element) => element.getBoundingClientRect().bottom >= window.innerHeight - 1));
     await checkWidth();
     await footer.getByRole("link", { name: "Privacy" }).click();

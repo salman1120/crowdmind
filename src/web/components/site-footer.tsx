@@ -8,6 +8,7 @@ export function SiteFooter() {
       <nav aria-label="Footer">
         <a href="/privacy">Privacy</a>
         <a href="/status">Status</a>
+        <a href="https://github.com/salman1120/crowdmind/blob/main/docs/comparison.md">Project comparison</a>
       </nav>
     </div>
   </footer>;
