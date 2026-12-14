@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "test:demo": "node demo-check.cjs",
     "test:compat": "node browser-matrix.cjs",
     "test:quota": "node quota-check.cjs",
     "test:keyboard": "node keyboard-retry.cjs"

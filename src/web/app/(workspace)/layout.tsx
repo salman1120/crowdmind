@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
-import "./globals.css";
+import "../globals.css";
 
 export const metadata: Metadata = {
   title: "Crowd Mind",

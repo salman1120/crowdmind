@@ -59,12 +59,12 @@ As a founder, I want to describe my offer and price so the panel evaluates the i
 
 ### FR-02 · Run a public demo
 
-**Deferred for the hackathon.** Use the deterministic [keyless local mock](../README.md#local-keyless-mock) for this release. The original public-demo acceptance criteria below apply to a future release.
+The Vercel app delivers a [static replay at `/demo`](https://crowdmind-ruby.vercel.app/demo). The home page and email sign-in screen link to it before authentication.
 
-As a judge or visitor, I want to try the full report without signing in.
-
-- **Given** a deployment with `AI_MODE=mock` or no mode configured and no API keys, **when** I submit the same valid input twice, **then** both runs produce the same report content with a visible demo label and no external dependency.
-- **Given** a demo run, **when** it resolves its category, **then** it uses fixed, redacted real-comment fixtures for tiffin and home food delivery, fitness app subscriptions, or online courses. For an unmatched category, show the example category being used. Demo submissions do not enter live history.
+- Visitors select a fixed example and see the populated, read-only fields. Examples include a completed tiffin report and its revised offer, a fitness offer with zero purchase intent, a fitness research failure, a fitness run with bundled CSV evidence, and a learner panel.
+- The browser replays recorded progress and panel turns with shortened timers and an illustrative queue. It renders the existing report components and labels the experience as a recorded example.
+- Reports use the deterministic mock fixtures and a synthetic sample CSV. Fixture attribution describes the adapter being demonstrated. It does not identify a real source post.
+- The replay requires no account, API keys, backend requests, or history writes. A production browser check verifies this at 1440 px and 390 px.
 
 ### FR-03 · Authenticate and enforce limits
 
@@ -117,7 +117,7 @@ As a returning founder, I want to revisit my ideas and reports and decide which 
 
 | Area | Requirement and verification |
 | --- | --- |
-| Mock latency | Target under 2 seconds from valid submission to report in the keyless local demo. A hosted keyless demo and its independent cold-start test are deferred. |
+| Mock latency | Target under 2 seconds from valid submission to report in the keyless local demo. The hosted static replay has no API cold-start dependency. |
 | Live latency | Under 90 seconds from admitted submission to a displayed report for five personas on a warm service. Show step progress. The keep-alive prevents idle cold starts in normal use, so no wake-up screen was built. If the monitor stops and Render spins down, the first request can take up to about 60 seconds to wake the service. |
 | Concurrency | Verify five overlapping live runs using eligible accounts and configured provider quotas. Reject a sixth while all five slots are held. Release slots on completion, failure, and timeout. |
 | Cost | ₹0. Use free tiers only. Set usage limits and verify that exceeding any budget stops new live work without incurring charges. Check actual deployment settings and provider usage for release evidence. |
@@ -151,7 +151,7 @@ As a returning founder, I want to revisit my ideas and reports and decide which 
 
 ## Hackathon scope decision
 
-The original five-day scope deferred **owner-initiated run deletion**, the **standalone public keyless demo**, and **scheduled retention cleanup**. The revised M5 includes manual run deletion and an internal retention loop. The standalone public demo remains deferred. The deterministic keyless mock works locally, and hosted mock requires sign-in and service configuration. The [owner decision](../codex/prompts.md#p70) records the scope change.
+The original five-day scope deferred **owner-initiated run deletion**, the **standalone public keyless demo**, and **scheduled retention cleanup**. The revised M5 includes manual run deletion and an internal retention loop. The [static public replay](#fr-02--run-a-public-demo) was added after that scope decision. The deterministic keyless mock works locally, and hosted mock requires sign-in and service configuration. The [owner decision](../codex/prompts.md#p70) records the scope change.
 
 ## Out of scope
 

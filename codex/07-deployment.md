@@ -131,3 +131,11 @@ Rows are in observed completion order. Queue bounds use the last queued and firs
 - [x] Record five-run capacity, sixth-request rejection, slot recovery, and reported provider usage.
 - [x] Verify a single successful warm live run under 90 seconds. [Post-deploy result](#hosted-capacity-probe)
 - [x] Verify that all five overlapping runs complete, with the first report under 90 s and visible queue positions. The 18:26 IST probe on 13 Dec produced five reports, with the first at 67.347 s.
+
+## Static public demo
+
+Vercel serves the prerendered [`/demo` route](https://crowdmind-ruby.vercel.app/demo) from the web deployment. It does not require a Render rollout, credentials, or auth configuration. The public page uses a separate document with `connect-src 'none'`. Next.js hydration uses inline bootstrap scripts on this static route. The authenticated workspace retains its per-request nonce.
+
+[The recording script](../scripts/record_demo.py) runs the existing keyless mock using in-memory storage and saves the result and event journal under `src/web/data/`. It records two product ideas, a revised offer, a controlled research failure and a zero-buy fitness outcome, a sample CSV run, and a learner run. Source adapter labels and the sample CSV represent synthetic fixtures. The replay uses illustrative queue estimates and sped-up presentation timers.
+
+Run `npm --prefix tests/web/automation run test:demo` against the production web build. Vitest and the browser check cover the recorded outcomes and assert that demo actions never contact the API. The browser check runs at 1440 px and 390 px.

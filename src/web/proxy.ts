@@ -10,24 +10,25 @@ function origin(value: string | undefined) {
 export function proxy(request: NextRequest) {
   if (process.env.NODE_ENV === "development") return NextResponse.next();
 
+  const demo = request.nextUrl.pathname === "/demo" || request.nextUrl.pathname === "/demo/";
   const nonce = btoa(crypto.randomUUID());
-  const turnstile = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim()
+  const turnstile = !demo && process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim()
     ? " https://challenges.cloudflare.com" : "";
-  const connections = [
+  const connections = demo ? "" : [
     origin(process.env.NEXT_PUBLIC_API_URL), origin(process.env.NEXT_PUBLIC_SUPABASE_URL),
     sentryDsn(process.env.NEXT_PUBLIC_SENTRY_DSN)?.origin,
   ].filter(Boolean).join(" ");
   const policy = [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}'${turnstile}`,
+    demo ? "script-src 'self' 'unsafe-inline'" : `script-src 'self' 'nonce-${nonce}'${turnstile}`,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
-    `connect-src 'self' ${connections}${turnstile}`.trim(),
+    demo ? "connect-src 'none'" : `connect-src 'self' ${connections}${turnstile}`.trim(),
     `frame-src ${turnstile.trim() || "'none'"}`,
     "frame-ancestors 'none'",
     "object-src 'none'",
     "base-uri 'none'",
-    "form-action 'self'",
+    demo ? "form-action 'none'" : "form-action 'self'",
   ].join("; ");
 
   const headers = new Headers(request.headers);
