@@ -13,11 +13,11 @@ from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import AIMessage, SystemMessage
 from langchain_core.runnables import Runnable, RunnableLambda
 
-from .model_providers import (
+from src.api.model_providers import (
     WORKERS_AI_TIMEOUT_SECONDS, Messages, Model, ProviderFailureCode, WorkersAIRequestError, retry_after_seconds,
 )
-from .model_usage import current_usage
-from .telemetry import event, model_call_context
+from src.api.model_usage import current_usage
+from src.api.telemetry import event, model_call_context
 
 WORKERS_AI_MODEL = "@cf/openai/gpt-oss-20b"
 

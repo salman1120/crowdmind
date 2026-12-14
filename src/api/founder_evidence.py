@@ -7,7 +7,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .research import Comment, ResearchUnavailable, clean_comment
+from src.api.research import Comment, ResearchUnavailable, clean_comment
 
 MAX_CSV_BYTES = 1_048_576
 MAX_CSV_ROWS = 500

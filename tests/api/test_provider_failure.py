@@ -15,9 +15,9 @@ from groq import APIStatusError
 from langchain_groq import ChatGroq
 
 from src.api import groq_routing, main, model_providers
-from src.api.auth import require_user
+from src.api.core.auth import require_user
 from src.api.groq_budget import GroqBudget
-from src.api.rate_limit import get_rate_limiter
+from src.api.core.rate_limit import get_rate_limiter
 from src.api.research import MockResearch
 from src.api.runs import get_store
 from src.api.simulation import PersonaAnswer, PersonaAnswers, mock_panel

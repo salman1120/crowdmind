@@ -185,7 +185,7 @@ def test_five_runs_overlap_and_sixth_is_rejected(monkeypatch: pytest.MonkeyPatch
 
     from fastapi import Request
 
-    from src.api.auth import require_user
+    from src.api.core.auth import require_user
 
     ready, release = Barrier(6), Event()
     original = main.run_simulation

@@ -69,7 +69,7 @@ def auth_client(
     store = MemoryRunStore()
     monkeypatch.setenv("SUPABASE_URL", "https://test-project.supabase.co/rest/v1/")
     monkeypatch.setenv("AI_MODE", "mock")
-    monkeypatch.setattr("src.api.auth.jwks_client", lambda issuer: keys)
+    monkeypatch.setattr("src.api.core.auth.jwks_client", lambda issuer: keys)
     monkeypatch.setitem(app.dependency_overrides, get_store, lambda: store)
     with TestClient(app) as client:
         yield client, keys

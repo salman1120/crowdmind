@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from src.api import main
 from src.api.model_usage import AIUsage
 from src.api.run_checkpoint import CheckpointSaver
-from src.api.run_capacity import RunCapacity
+from src.api.core.run_capacity import RunCapacity
 from src.api.runs import RunStore
 from src.api.simulation import IdeaInput
 from src.api.simulation_graph import mock_chat, run_simulation

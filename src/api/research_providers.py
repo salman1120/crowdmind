@@ -14,24 +14,24 @@ from time import time
 from urllib.parse import quote
 from uuid import UUID, uuid5
 
-from .app_store_source import AppStoreSource
-from .bluesky_source import bluesky_source
-from .category_cache import CategoryBatch, CategoryCache, CategoryMatch, PostgresCategoryCache
-from .extra_review_sources import PACKAGE, DatasetSource, PlayStoreSource, category_key
-from .founder_evidence import founder_filter
-from .hybrid_search import (
+from src.api.app_store_source import AppStoreSource
+from src.api.bluesky_source import bluesky_source
+from src.api.category_cache import CategoryBatch, CategoryCache, CategoryMatch, PostgresCategoryCache
+from src.api.extra_review_sources import PACKAGE, DatasetSource, PlayStoreSource, category_key
+from src.api.founder_evidence import founder_filter
+from src.api.hybrid_search import (
     BM25, CANDIDATE_LIMIT, EVIDENCE_LIMIT, MIN_RELEVANT_SOURCES, add_broader_sources,
     choose_sources, chunk_corpus, fuse_rankings,
 )
-from .mastodon_source import MastodonSource
-from .query_embeddings import QueryEmbeddingCache
-from .hacker_news_source import HackerNewsSource
-from .research import Comment, InsufficientEvidence, ResearchSource, ResearchUnavailable
-from .research_agent import ResearchAgent, select_tools
-from .research_http import ProviderHttpError, request_json, request_private_json
-from .stack_exchange_source import StackExchangeSource, site_for_category
-from .youtube_source import YouTubeSource
-from .telemetry import event, timed_step
+from src.api.mastodon_source import MastodonSource
+from src.api.query_embeddings import QueryEmbeddingCache
+from src.api.hacker_news_source import HackerNewsSource
+from src.api.research import Comment, InsufficientEvidence, ResearchSource, ResearchUnavailable
+from src.api.research_agent import ResearchAgent, select_tools
+from src.api.research_http import ProviderHttpError, request_json, request_private_json
+from src.api.stack_exchange_source import StackExchangeSource, site_for_category
+from src.api.youtube_source import YouTubeSource
+from src.api.telemetry import event, timed_step
 
 EMBEDDING_MODEL = "@cf/baai/bge-small-en-v1.5"
 RERANK_MODEL = "@cf/baai/bge-reranker-base"

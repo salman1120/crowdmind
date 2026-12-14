@@ -9,8 +9,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from .research import clean_text
-from .simulation import BetterOffer, Citation, ConfidenceRange, Decision, PanelReport, SimulationResult
+from src.api.research import clean_text
+from src.api.simulation import BetterOffer, Citation, ConfidenceRange, Decision, PanelReport, SimulationResult
 
 SHARE_LIFETIME_SECONDS = 7 * 24 * 3600
 

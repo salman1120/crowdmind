@@ -6,8 +6,8 @@ from dataclasses import dataclass
 from math import ceil
 from uuid import uuid4
 
-from .rate_limit import RateLimitUnavailable, UpstashRateLimiter
-from .telemetry import event
+from src.api.core.rate_limit import RateLimitUnavailable, UpstashRateLimiter
+from src.api.telemetry import event
 
 MINUTE_LIMIT = 7_200
 PUBLISHED_DAY_LIMIT = 200_000

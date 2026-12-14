@@ -6,9 +6,9 @@ from threading import Lock
 from time import time
 from urllib.parse import quote
 
-from .research import MAX_COMMENT_BYTES, ResearchUnavailable, SourceItem, clean_text, normalize_source_date
-from .research_http import ProviderHttpError, request_payload
-from .telemetry import timed_step
+from src.api.research import MAX_COMMENT_BYTES, ResearchUnavailable, SourceItem, clean_text, normalize_source_date
+from src.api.research_http import ProviderHttpError, request_payload
+from src.api.telemetry import timed_step
 
 HOST = r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}"
 POST_URL = re.compile(rf"https://{HOST}/(?:@[A-Za-z0-9_.-]+/|users/[A-Za-z0-9_.-]+/statuses/)[0-9]{{1,30}}")

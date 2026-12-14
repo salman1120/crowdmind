@@ -16,7 +16,7 @@ from fastapi.routing import APIRoute
 from sentry_sdk.traces import Span
 from sentry_sdk.types import Attributes, Event, Hint, SpanJSON
 
-from .telemetry import event as log_event
+from src.api.telemetry import event as log_event
 
 ERROR_CODES = frozenset({
     "STARTUP_FAILED", "INTERNAL_ERROR", "STORAGE_UNAVAILABLE", "PROVIDER_UNAVAILABLE",

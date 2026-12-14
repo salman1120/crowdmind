@@ -7,7 +7,7 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-from .telemetry import timed_step
+from src.api.telemetry import timed_step
 
 RUN_LIMIT = 3
 WINDOW_MS = 3_600_000

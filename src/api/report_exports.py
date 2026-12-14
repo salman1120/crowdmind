@@ -17,8 +17,8 @@ from reportlab.pdfbase.ttfonts import TTFont  # type: ignore[import-untyped]
 from reportlab.pdfgen.canvas import Canvas  # type: ignore[import-untyped]
 from reportlab.platypus import Flowable, Paragraph, SimpleDocTemplate, Table, TableStyle  # type: ignore[import-untyped]
 
-from .learner_models import LearnerResult, Understanding
-from .simulation import Citation, SimulationResult
+from src.api.learner_models import LearnerResult, Understanding
+from src.api.simulation import Citation, SimulationResult
 
 ReportResult = SimulationResult | LearnerResult
 

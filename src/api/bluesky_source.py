@@ -3,9 +3,9 @@ from functools import lru_cache
 from threading import Lock
 from urllib.parse import urlencode
 
-from .research import MAX_COMMENT_BYTES, ResearchUnavailable, SourceItem, clean_text, normalize_source_date
-from .research_http import ProviderHttpError, RequestJson, request_private_json
-from .telemetry import timed_step
+from src.api.research import MAX_COMMENT_BYTES, ResearchUnavailable, SourceItem, clean_text, normalize_source_date
+from src.api.research_http import ProviderHttpError, RequestJson, request_private_json
+from src.api.telemetry import timed_step
 
 XRPC = "https://bsky.social/xrpc"
 HANDLE = re.compile(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+")

@@ -7,8 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 
 from pydantic_core import PydanticCustomError
 
-from .demographics import PersonaProfile
-from .input_policy import contains_instruction_override
+from src.api.demographics import PersonaProfile
+from src.api.core.input_policy import contains_instruction_override
 
 RequiredText = Annotated[str, StringConstraints(strict=True, strip_whitespace=True, min_length=1, max_length=500)]
 CategoryText = Annotated[str, StringConstraints(strict=True, strip_whitespace=True, max_length=500)]

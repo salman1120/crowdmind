@@ -6,8 +6,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote
 
-from .research import ResearchUnavailable, SourceItem, normalize_source_date
-from .research_http import RequestJson
+from src.api.research import ResearchUnavailable, SourceItem, normalize_source_date
+from src.api.research_http import RequestJson
 
 MAX_REVIEWS = 30
 MAX_DATASET_BYTES = 4 * 1024 * 1024

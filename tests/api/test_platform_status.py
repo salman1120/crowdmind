@@ -1,6 +1,6 @@
 from fastapi.testclient import TestClient
 
-from src.api import platform_status
+from src.api.core import platform_status
 from src.api.main import app
 from tests.api.test_auth_runs import auth_client, postgres_user  # noqa: F401
 

@@ -8,7 +8,7 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import tuple_row
 
-from .rate_limit import LIVE_QUEUE_KEY, LIVE_QUEUE_SECONDS, RateLimitUnavailable, UpstashRateLimiter
+from src.api.core.rate_limit import LIVE_QUEUE_KEY, LIVE_QUEUE_SECONDS, RateLimitUnavailable, UpstashRateLimiter
 
 LEASE_SECONDS = 120
 POLL_SECONDS = 3

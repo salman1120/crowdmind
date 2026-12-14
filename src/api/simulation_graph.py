@@ -21,20 +21,20 @@ from langgraph.types import Send
 from langsmith import tracing_context
 from pydantic import ValidationError
 
-from .demographics import PersonaProfile, sample_profiles
-from .groq_budget import ModelCapacityError, ModelRequestTooLarge
-from .langfuse_tracing import graph_trace
-from .model_providers import (
+from src.api.demographics import PersonaProfile, sample_profiles
+from src.api.groq_budget import ModelCapacityError, ModelRequestTooLarge
+from src.api.langfuse_tracing import graph_trace
+from src.api.model_providers import (
     MODEL_TIMEOUT_SECONDS, FakeProvider, GeminiRequestError, Messages, Model, provider_failure_code,
 )
-from .model_usage import RunModelUsage, current_usage
-from .hybrid_search import EVIDENCE_LIMIT, MIN_RELEVANT_SOURCES, source_ref
-from .objections import group_objections, summarize_groups
-from .offer_replay import OfferEvidence, OfferReplay
-from .panel_graph import wire_panel_graph
-from .prompts import prompt_hashes, prompt_text
-from .rate_limit import RateLimitUnavailable
-from .research import (
+from src.api.model_usage import RunModelUsage, current_usage
+from src.api.hybrid_search import EVIDENCE_LIMIT, MIN_RELEVANT_SOURCES, source_ref
+from src.api.objections import group_objections, summarize_groups
+from src.api.offer_replay import OfferEvidence, OfferReplay
+from src.api.panel_graph import wire_panel_graph
+from src.api.prompts import prompt_hashes, prompt_text
+from src.api.core.rate_limit import RateLimitUnavailable
+from src.api.research import (
     Comment,
     InsufficientEvidence,
     MockResearch,
@@ -48,9 +48,9 @@ from .research import (
     sanitize_city,
     sanitize_search_phrase,
 )
-from .run_checkpoint import CheckpointSaver
-from .run_events import EventDraft
-from .simulation import (
+from src.api.run_checkpoint import CheckpointSaver
+from src.api.run_events import EventDraft
+from src.api.simulation import (
     BetterOffer,
     BiasFlag,
     BiasFlags,
@@ -72,7 +72,7 @@ from .simulation import (
     build_result,
     mock_panel,
 )
-from .telemetry import event, timed_step
+from src.api.telemetry import event, timed_step
 
 logger = logging.getLogger(__name__)
 

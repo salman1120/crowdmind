@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import pytest
 
-from src.api import rate_limit
+from src.api.core import rate_limit
 
 
 def test_quota_wait_rounds_up_to_first_rolling_slot() -> None:

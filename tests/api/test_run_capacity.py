@@ -11,9 +11,11 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 
-from src.api import main, rate_limit, run_capacity
-from src.api.rate_limit import RateLimitUnavailable
-from src.api.run_capacity import RedisRunCapacity, RunCapacity
+from src.api import main
+from src.api.core import rate_limit
+from src.api.core import run_capacity
+from src.api.core.rate_limit import RateLimitUnavailable
+from src.api.core.run_capacity import RedisRunCapacity, RunCapacity
 from tests.api.test_simulate import IDEA
 
 

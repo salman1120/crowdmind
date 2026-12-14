@@ -12,8 +12,8 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import PyJWKClient
 from jwt.exceptions import PyJWKClientConnectionError, PyJWTError
 
-from .runs import RunStore, get_store
-from .telemetry import event, timed_step
+from src.api.runs import RunStore, get_store
+from src.api.telemetry import event, timed_step
 
 bearer = HTTPBearer(auto_error=False)
 ALGORITHMS = ("ES256", "RS256")

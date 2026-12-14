@@ -2,9 +2,9 @@ import re
 from collections.abc import Iterator
 from urllib.parse import urlencode
 
-from .research import ResearchUnavailable, SourceItem, normalize_source_date
-from .research_http import ProviderHttpError, RequestJson, request_json
-from .telemetry import timed_step
+from src.api.research import ResearchUnavailable, SourceItem, normalize_source_date
+from src.api.research_http import ProviderHttpError, RequestJson, request_json
+from src.api.telemetry import timed_step
 
 YOUTUBE = "https://www.googleapis.com/youtube/v3"
 MAX_VIDEOS = 4

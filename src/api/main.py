@@ -20,52 +20,52 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from groq import APIStatusError, APITimeoutError, GroqError
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from .auth import AuthFailure, require_user
-from .cleanup import cleanup_enabled, cleanup_loop
-from .error_tracking import ErrorRoute, configure_error_tracking, matched_route, performance_span, report_failure
-from .gemini_startup import check_gemini_startup
-from .groq_budget import GroqBudget, ModelCapacityError, ModelRequestTooLarge
-from .groq_routing import FAST_MODEL, REASONING_MODEL, GroqRouting, live_run_budget
-from .migrate import migrate
-from .live_queue import LiveQueue, POLL_SECONDS as QUEUE_POLL_SECONDS, RENEW_SECONDS as QUEUE_RENEW_SECONDS
-from .learner_graph import run_learner_simulation
-from .learner_models import LearnerInput, LearnerPanel, LearnerResult, LearnerRoundDraft
-from .model_providers import (
+from src.api.core.auth import AuthFailure, require_user
+from src.api.cleanup import cleanup_enabled, cleanup_loop
+from src.api.error_tracking import ErrorRoute, configure_error_tracking, matched_route, performance_span, report_failure
+from src.api.gemini_startup import check_gemini_startup
+from src.api.groq_budget import GroqBudget, ModelCapacityError, ModelRequestTooLarge
+from src.api.groq_routing import FAST_MODEL, REASONING_MODEL, GroqRouting, live_run_budget
+from src.api.migrate import migrate
+from src.api.core.live_queue import LiveQueue, POLL_SECONDS as QUEUE_POLL_SECONDS, RENEW_SECONDS as QUEUE_RENEW_SECONDS
+from src.api.learner_graph import run_learner_simulation
+from src.api.learner_models import LearnerInput, LearnerPanel, LearnerResult, LearnerRoundDraft
+from src.api.model_providers import (
     FallbackRequestError, GeminiProvider, ProviderFailureCode, RoutedCapacityError,
     busy_retry_seconds, provider_failure_code, retry_after_seconds,
 )
-from .model_usage import AIUsage, RunModelUsage
-from .offer_replay import OfferEvidence, OfferPersona, OfferReplay, SavedOfferEvidence, revised_idea
-from .platform_status import PublicStatus, StatusCache
-from .rate_limit import (
+from src.api.model_usage import AIUsage, RunModelUsage
+from src.api.offer_replay import OfferEvidence, OfferPersona, OfferReplay, SavedOfferEvidence, revised_idea
+from src.api.core.platform_status import PublicStatus, StatusCache
+from src.api.core.rate_limit import (
     LIVE_QUEUE_SECONDS, ProviderBudgetExhausted, RateLimitUnavailable, RunQuota, UpstashRateLimiter, UserRateLimited, get_rate_limiter,
 )
-from .report_exports import report_csv, report_pdf
-from .report_shares import (
+from src.api.report_exports import report_csv, report_pdf
+from src.api.report_shares import (
     SHARE_LIFETIME_SECONDS, ShareInput, ShareKey, ShareLink, ShareUnavailable, SharedReport,
     share_secret, sign_share, verify_share,
 )
-from .run_capacity import RunCapacity
-from .run_checkpoint import CheckpointSaver, RecoveryCandidate, RunInputs, RunLeaseBusy
-from .run_events import EventBatch, EventDraft
-from .response_cache import response_key
-from .runs import (
+from src.api.core.run_capacity import RunCapacity
+from src.api.run_checkpoint import CheckpointSaver, RecoveryCandidate, RunInputs, RunLeaseBusy
+from src.api.run_events import EventBatch, EventDraft
+from src.api.response_cache import response_key
+from src.api.runs import (
     AcceptedRun, CachedSimulation, RunDetail, RunInProgress, RunNoLongerActive, RunStore, RunStoreUnavailable,
     RunSummary, get_store,
 )
-from .founder_evidence import MAX_CSV_BYTES, FounderCSV, InvalidFounderCSV
-from .research import Comment, InsufficientEvidence, MockResearch, ResearchUnavailable
-from .research_providers import LiveResearch
-from .simulation import (
+from src.api.founder_evidence import MAX_CSV_BYTES, FounderCSV, InvalidFounderCSV
+from src.api.research import Comment, InsufficientEvidence, MockResearch, ResearchUnavailable
+from src.api.research_providers import LiveResearch
+from src.api.simulation import (
     BiasFlags, DebateRound, IdeaInput, ObjectionNames, PersonaAnswers, PersonaPanel, QualityCheck, SearchPhrase,
     SimulationResult,
 )
-from .simulation_graph import (
+from src.api.simulation_graph import (
     InvalidCitationOutput, InvalidPanelOutput, live_model, mock_chat, run_simulation,
 )
 
-from .telemetry import configure_logging, event, run_context
-from .workers_ai import WorkersAIProvider
+from src.api.telemetry import configure_logging, event, run_context
+from src.api.workers_ai import WorkersAIProvider
 
 is_local_dev = os.environ.get("APP_ENV", "development") == "development" and not os.environ.get("RENDER")
 if is_local_dev:

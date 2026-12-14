@@ -5,10 +5,10 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
-from .demographics import PersonaProfile
-from .input_policy import contains_instruction_override
-from .research import Comment, clean_text
-from .simulation import Decision, EvidenceSummary, IdeaInput, SimulationResult, VoteTally
+from src.api.demographics import PersonaProfile
+from src.api.core.input_policy import contains_instruction_override
+from src.api.research import Comment, clean_text
+from src.api.simulation import Decision, EvidenceSummary, IdeaInput, SimulationResult, VoteTally
 
 
 class OfferEvidence(BaseModel):

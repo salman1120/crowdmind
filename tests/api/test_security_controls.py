@@ -6,7 +6,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from jwt import PyJWKClient
 from jwt.exceptions import PyJWKClientConnectionError
 
-from src.api import auth
+from src.api.core import auth
 from src.api.main import require_https_origin
 from src.api.migrate import migrate
 

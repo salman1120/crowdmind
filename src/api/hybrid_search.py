@@ -5,7 +5,7 @@ import re
 from collections import Counter
 from dataclasses import replace
 
-from .research import MAX_COMMENT_BYTES, Comment
+from src.api.research import MAX_COMMENT_BYTES, Comment
 
 CHUNK_OVERLAP_BYTES = 60
 MAX_CHUNKS_PER_BATCH = 170

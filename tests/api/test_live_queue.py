@@ -12,7 +12,9 @@ import psycopg
 import pytest
 from langchain_groq import ChatGroq
 
-from src.api import groq_routing, live_queue, main, rate_limit, runs
+from src.api import groq_routing, main, runs
+from src.api.core import live_queue
+from src.api.core import rate_limit
 from src.api.groq_budget import GroqBudget
 from src.api.research import MockResearch
 from src.api.simulation import BiasFlags, IdeaInput, PersonaAnswer, PersonaAnswers, mock_panel

@@ -14,13 +14,13 @@ from groq import APIStatusError, GroqError
 from langchain_core.runnables import Runnable, RunnableLambda
 from langchain_groq import ChatGroq
 
-from .groq_budget import GroqBudget, ModelCapacityError, ModelRequestTooLarge, Reservation
-from .model_providers import (
+from src.api.groq_budget import GroqBudget, ModelCapacityError, ModelRequestTooLarge, Reservation
+from src.api.model_providers import (
     GroqProvider, LiveProvider, Messages, Model, StructuredProvider, provider_failure_code, sampling_temperature,
 )
-from .model_usage import current_usage
-from .rate_limit import RateLimitUnavailable
-from .telemetry import event, model_call_context
+from src.api.model_usage import current_usage
+from src.api.core.rate_limit import RateLimitUnavailable
+from src.api.telemetry import event, model_call_context
 
 FAST_MODEL = "openai/gpt-oss-20b"
 REASONING_MODEL = "openai/gpt-oss-120b"

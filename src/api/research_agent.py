@@ -5,9 +5,9 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 
-from .research import Comment, ResearchSource, ResearchUnavailable, clean_source_items
-from .stack_exchange_source import site_for_category
-from .telemetry import event
+from src.api.research import Comment, ResearchSource, ResearchUnavailable, clean_source_items
+from src.api.stack_exchange_source import site_for_category
+from src.api.telemetry import event
 
 MAX_TOOL_CALLS = 4
 LOCAL_TOOL_CALLS = 2
