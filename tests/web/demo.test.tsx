@@ -1,11 +1,34 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import DemoPage from "../../src/web/app/demo/page";
+import recordings from "../../src/web/data/demo-runs.json";
 
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+test("ships only live persona excerpts and original source URLs", () => {
+  const variants = [...Object.values(recordings), ...(recordings.tiffin.revised ? [recordings.tiffin.revised] : [])];
+  const placeholder = /demo0+\d|example\.demo|(?:^|\.)example\.(?:com|org|test)(?:\/|$)|[?&]id=100[1-5](?:&|$)/i;
+  for (const run of variants) {
+    expect(run.recorded_at).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(run.models.length).toBeGreaterThan(0);
+    if (!run.result || !("customers" in run.result)) continue;
+    expect(run.result.customers).toHaveLength(5);
+    for (const persona of run.result.customers) {
+      expect(persona.evidence_ref).toBeTruthy();
+      expect(persona.citation?.quote?.trim()).toBeTruthy();
+      expect(persona.citation?.is_fixture).toBe(false);
+      if (persona.citation?.source === "founder") {
+        expect(persona.citation.video_url).toBe("");
+      } else {
+        expect(persona.citation?.video_url).toMatch(/^https:\/\//);
+        expect(persona.citation?.video_url).not.toMatch(placeholder);
+      }
+    }
+  }
 });
 
 test("replays each fixed example without network or persistent storage writes", async () => {
@@ -15,13 +38,13 @@ test("replays each fixed example without network or persistent storage writes", 
   const xhr = vi.spyOn(XMLHttpRequest.prototype, "open").mockImplementation(unexpectedRequest);
   const storage = vi.spyOn(Storage.prototype, "setItem");
   render(<DemoPage />);
-  expect(screen.getByText("Demo — a recorded example. Sign in to run your own idea live.")).toBeTruthy();
+  expect(screen.getByText(/Recorded from a real live run on .*click any citation to check the source/)).toBeTruthy();
   expect(screen.getByLabelText("Idea name")).toHaveProperty("readOnly", true);
   expect(screen.getAllByRole("radio")).toHaveLength(5);
   const pick = (label: RegExp) => fireEvent.click(screen.getByRole("radio", { name: label }));
   const finish = async () => {
     // Each timer schedules the next frame after React renders.
-    for (let i = 0; i < 30; i += 1) await act(() => vi.runOnlyPendingTimersAsync());
+    for (let i = 0; i < 70; i += 1) await act(() => vi.runOnlyPendingTimersAsync());
   };
 
   fireEvent.click(screen.getByRole("button", { name: "Run simulation" }));
@@ -31,28 +54,31 @@ test("replays each fixed example without network or persistent storage writes", 
   await finish();
   const report = screen.getByRole("region", { name: "Customer panel" });
   expect(within(report).getAllByRole("article")).toHaveLength(5);
-  expect(within(report).getAllByText("Demo fixture")).toHaveLength(5);
-  expect(within(report).queryAllByRole("link")).toHaveLength(0);
-  expect(screen.getAllByText("40%")[0]).toBeTruthy();
-  expect(screen.getByRole("link", { name: /iBites/ })).toHaveProperty("href", "https://ibites.in/daily-meal-subscription");
+  expect(within(report).queryAllByText("Demo fixture")).toHaveLength(0);
+  for (const customer of recordings.tiffin.result.customers) {
+    expect(within(report).getByRole("link", { name: new RegExp(`for ${customer.name} `, "i") })
+      .getAttribute("href")).toBe(customer.citation.video_url);
+  }
   expect(screen.getByRole("button", { name: "Download PDF" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Download CSV" })).toBeTruthy();
   expect(screen.getByText("Confidence range")).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Panel debate" })).toBeTruthy();
 
-  fireEvent.click(screen.getByRole("button", { name: "Test this offer" }));
-  await finish();
-  expect(screen.getByRole("heading", { name: "Offer comparison" })).toBeTruthy();
+  if (recordings.tiffin.revised) {
+    fireEvent.click(screen.getByRole("button", { name: "Test this offer" }));
+    await finish();
+    expect(screen.getByRole("heading", { name: "Offer comparison" })).toBeTruthy();
+  }
 
   pick(/Premium fitness app/);
   fireEvent.click(screen.getByRole("button", { name: "Run simulation" }));
   await finish();
-  expect(screen.getByRole("region", { name: "Purchase intent" }).querySelector(".big-percent")?.textContent).toBe("0%");
+  expect(screen.getByRole("region", { name: "Purchase intent" }).querySelector(".big-percent")?.textContent).toBe(`${recordings["fitness-low-intent"].result.buyPercent}%`);
 
-  pick(/Fitness research failure/);
+  pick(/Fitness run timeout/);
   fireEvent.click(screen.getByRole("button", { name: "Run simulation" }));
   await finish();
-  expect(screen.getByRole("alert").textContent).toContain("Not enough relevant comments");
+  expect(screen.getByRole("alert").textContent).toContain(recordings["fitness-failure"].error.message);
 
   pick(/Fitness app with CSV/);
   expect(screen.getByText(/Sample CSV · fitness-feedback.csv/)).toBeTruthy();
@@ -66,11 +92,12 @@ test("replays each fixed example without network or persistent storage writes", 
   await finish();
   expect(screen.getByRole("heading", { name: "Comprehension" })).toBeTruthy();
   const history = within(screen.getByRole("region", { name: "Run history" }));
-  expect(history.getAllByRole("listitem")).toHaveLength(6);
-  fireEvent.click(history.getByRole("button", { name: /Office lunch delivery, revised offer, complete/ }));
-  expect(screen.getByRole("heading", { name: "Offer comparison" })).toBeTruthy();
+  const expectedHistory = recordings.tiffin.revised ? 6 : 5;
+  expect(history.getAllByRole("listitem")).toHaveLength(expectedHistory);
+  fireEvent.click(history.getByRole("button", { name: "Office lunch delivery, complete" }));
+  expect(screen.getByRole("heading", { name: "Purchase intent" })).toBeTruthy();
   fireEvent.click(history.getByRole("button", { name: /Remove Premium fitness app/ }));
-  expect(history.getAllByRole("listitem")).toHaveLength(5);
+  expect(history.getAllByRole("listitem")).toHaveLength(expectedHistory - 1);
   expect(unexpectedRequest).not.toHaveBeenCalled();
   expect(xhr).not.toHaveBeenCalled();
   expect(storage).not.toHaveBeenCalled();

@@ -86,6 +86,8 @@ jobs:
           SQL
       - name: pytest
         run: python -m pytest -q tests/api
+      - name: Audit frozen demo citation shape
+        run: python -m scripts.verify_demo_citations --offline
       - name: Build API container
         run: docker build --tag crowdmind-api:ci .
 

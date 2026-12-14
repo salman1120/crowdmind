@@ -1,23 +1,9 @@
-import { Download, ExternalLink, Link2 } from "lucide-react";
+import { Download, Link2 } from "lucide-react";
 import { useState } from "react";
 import exportsByReport from "../data/demo-exports.json";
-import sourcesByTopic from "../data/demo-sources.json";
 
-type Topic = keyof typeof sourcesByTopic;
 type Format = "pdf" | "csv";
 const exports = exportsByReport as Partial<Record<string, Record<Format, string>>>;
-
-/** Show the verified public reading used to contextualize the recorded scenario. */
-export function DemoSources({ topic }: { topic: Topic }) {
-  return <section className="card demo-sources" aria-labelledby="demo-source-heading">
-    <h3 id="demo-source-heading">Source context</h3>
-    <p className="muted">Public references for this scenario. Panel reactions and sample CSV responses are simulated.</p>
-    <ul>{sourcesByTopic[topic].map(({ title, url, detail }) => <li key={url}>
-      <a href={url} target="_blank" rel="noopener noreferrer">{title} <ExternalLink size={14} aria-hidden="true" /></a>
-      <p>{detail}</p>
-    </li>)}</ul>
-  </section>;
-}
 
 /** Download bundled exports and share a read-only link to a public example. */
 export function DemoReportTools({ reportKey }: { reportKey: string }) {

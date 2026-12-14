@@ -23,7 +23,7 @@ const citationSources: Record<string, { label: string; link?: string; url?: RegE
 };
 
 /** Render the excerpt and attribution with an allowlisted source link when available. */
-export function CitationQuote({ citation, name, recorded }: { citation: Citation; name: string; recorded?: boolean }) {
+export function CitationQuote({ citation, name }: { citation: Citation; name: string }) {
   const source = citation.source ?? "youtube";
   const metadata = Object.hasOwn(citationSources, source) ? citationSources[source] : undefined;
   const link = source === "youtube" && citation.quote === null ? "View on YouTube" : metadata?.link;
@@ -32,8 +32,8 @@ export function CitationQuote({ citation, name, recorded }: { citation: Citation
   return <div className="quote">
     {citation.quote !== null && <blockquote>{citation.quote}</blockquote>}
     {source === "founder" && <span className="chip citation-source">Your data</span>}
-    {!recorded && citation.source && metadata && <span className="chip citation-source">{metadata.label}</span>}
-    {!recorded && (source === "app_store" || source === "play_store") && citation.quote !== null && citation.rating != null && <span className="chip citation-source">{citation.rating}/5 stars</span>}
+    {citation.source && metadata && <span className="chip citation-source">{metadata.label}</span>}
+    {(source === "app_store" || source === "play_store") && citation.quote !== null && citation.rating != null && <span className="chip citation-source">{citation.rating}/5 stars</span>}
     {source === "stack_exchange" && !citation.is_fixture && <p>
       {citation.author && <>{citation.author} </>}
       via Stack Exchange (<a href={license ? `https://creativecommons.org/licenses/by-sa/${license}/` : "https://stackoverflow.com/help/licensing"}

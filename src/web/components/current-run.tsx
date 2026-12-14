@@ -23,14 +23,14 @@ type Props = Pick<Workspace, "runHeading" | "runTitle" | "result" | "error" | "p
   | "loading" | "selectedId" | "reportMode" | "workspaceMode" | "reconnecting"
   | "submitting" | "viewingSavedRun" | "runId" | "liveEvents" | "canRun"
   | "signingOut" | "accessToken" | "fromResponseCache" | "canSubmit">
-  & { testOffer?: Workspace["testOffer"]; replayOffer?: () => void; reportTools?: ReactNode; sourceContext?: ReactNode };
+  & { testOffer?: Workspace["testOffer"]; replayOffer?: () => void; reportTools?: ReactNode };
 
 /** Render the active run's progress, report, or submission error. */
 export function CurrentRun({
   runHeading, runTitle, result, error, progress, loading,
   selectedId, reportMode, workspaceMode, reconnecting, submitting, viewingSavedRun,
   runId, liveEvents, canRun, signingOut, accessToken, fromResponseCache,
-  canSubmit, testOffer, replayOffer, reportTools, sourceContext,
+  canSubmit, testOffer, replayOffer, reportTools,
 }: Props) {
   return (
     <section className="run-column" aria-labelledby="current-run-heading">
@@ -82,9 +82,8 @@ export function CurrentRun({
         <ReportExports key={`exports-${selectedId}`} api={apiUrl} runId={selectedId} accessToken={accessToken} />}
       {result && reportTools}
       {result && <Report result={result} usage={result.ai_usage} comparison={result.offer_comparison}
-        fromResponseCache={fromResponseCache} recorded={Boolean(sourceContext)}
+        fromResponseCache={fromResponseCache}
         onTestOffer={replayOffer ?? (result.can_test_offer && canSubmit && selectedId && !loading && !signingOut ? testOffer : undefined)} />}
-      {sourceContext}
       {result?.share_available && selectedId && <ReportShare key={selectedId} api={apiUrl}
         runId={selectedId} accessToken={accessToken} />}
     </section>
