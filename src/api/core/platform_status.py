@@ -5,40 +5,24 @@ import os
 import re
 from threading import Lock
 from time import monotonic
-from typing import Literal
 
 import psycopg
-from pydantic import BaseModel
 
+from src.api.core.rate_limit import RateLimitUnavailable, UpstashRateLimiter
+from src.api.observability.telemetry import event
 from src.api.providers.groq_budget import PUBLISHED_DAY_LIMIT, GroqBudget
 from src.api.providers.groq_routing import FAST_MODEL, REASONING_MODEL
-from src.api.core.rate_limit import RateLimitUnavailable, UpstashRateLimiter
-
-from src.api.observability.telemetry import event
+from src.api.schemas.status import ModelStatus, PublicStatus
 
 CACHE_SECONDS = 30
 
 
-class ModelStatus(BaseModel):
-    model: str
-    daily_token_percent: float | None
 
 
-class PublicStatus(BaseModel):
-    api_health: Literal["ok"] = "ok"
-    version: str
-    live_mode: bool
-    active_runs: int
-    max_active_runs: int
-    runs_today_utc: int | None
-    live_admissions_remaining: int | None
-    models: list[ModelStatus]
-    gemini_configured: bool
-    gemini_healthy: bool
-    workers_ai_configured: bool
 
 
 def runs_today() -> int | None:
+    """Return today's successful run count, or None when storage is unavailable."""
     dsn = os.getenv("DATABASE_URL")
     if not dsn:
         return None
@@ -55,6 +39,7 @@ def runs_today() -> int | None:
 
 
 class StatusCache:
+    """Cache public platform counters between status requests."""
     def __init__(self, *, gemini_healthy: bool = False) -> None:
         self.gemini_healthy = gemini_healthy
         self.lock = Lock()
@@ -62,6 +47,7 @@ class StatusCache:
         self.value: PublicStatus | None = None
 
     def get(self, active: int, limit: int) -> PublicStatus:
+        """Return a public snapshot with the supplied active count and slot limit."""
         with self.lock:
             now = monotonic()
             if self.value is not None and now < self.expires_at:

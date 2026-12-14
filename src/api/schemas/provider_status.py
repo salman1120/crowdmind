@@ -1,0 +1,19 @@
+"""Stable provider outcome codes stored on owner runs."""
+
+from enum import StrEnum
+
+
+#: Stable provider outcomes stored in owner-visible run diagnostics.
+class ProviderFailureCode(StrEnum):
+    BAD_REQUEST = "MODEL_BAD_REQUEST"
+    AUTH_FAILED = "MODEL_AUTH_FAILED"
+    KEY_EXPIRED = "MODEL_KEY_EXPIRED"
+    FORBIDDEN = "MODEL_FORBIDDEN"
+    NOT_FOUND = "MODEL_NOT_FOUND"
+    RATE_LIMIT = "MODEL_RATE_LIMIT"
+    SERVICE_UNAVAILABLE = "MODEL_SERVICE_UNAVAILABLE"
+    REQUEST_FAILED = "MODEL_REQUEST_FAILED"
+    REQUEST_TOO_LARGE = "MODEL_REQUEST_TOO_LARGE"
+    BUDGET_EXHAUSTED = "MODEL_BUDGET_EXHAUSTED"
+    BUDGET_UNAVAILABLE = "MODEL_BUDGET_UNAVAILABLE"
+    TIMEOUT = "MODEL_TIMEOUT"

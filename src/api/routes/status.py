@@ -2,23 +2,23 @@
 
 from typing import Literal
 
-from fastapi import Request, Response
+from fastapi import APIRouter, Request, Response
 from fastapi.concurrency import run_in_threadpool
 
-from src.api.core.platform_status import PublicStatus, StatusCache
+from src.api.core.platform_status import StatusCache
 from src.api.core.run_capacity import RunCapacity
-
-from fastapi import APIRouter
-
+from src.api.schemas.status import PublicStatus
 
 router = APIRouter()
 
 
+#: Return an unqualified API liveness signal.
 @router.get("/health")
 def health() -> dict[str, Literal["ok"]]:
     return {"status": "ok"}
 
 
+#: Return current shared capacity and cached public service counters.
 @router.get("/status", response_model=PublicStatus)
 async def public_status(request: Request, response: Response) -> PublicStatus:
     response.headers["Cache-Control"] = "no-store"

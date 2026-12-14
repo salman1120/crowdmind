@@ -1,3 +1,5 @@
+"""Enforce owner, public, and shared model admission limits."""
+
 import hashlib
 import hmac
 import json
@@ -5,9 +7,8 @@ import os
 from urllib.request import Request, urlopen
 from uuid import UUID
 
-from pydantic import BaseModel
-
 from src.api.observability.telemetry import timed_step
+from src.api.schemas.quota import RunQuota
 
 RUN_LIMIT = 3
 WINDOW_MS = 3_600_000
@@ -27,13 +28,10 @@ return 0
 """
 
 
-class RunQuota(BaseModel):
-    limit: int
-    remaining: int
-    next_slot_in_seconds: int | None
 
 
 def summarize_quota(now_ms: int, used: int, oldest_ms: int | None) -> RunQuota:
+    """Build a rolling quota snapshot from the admission count and oldest timestamp."""
     return RunQuota(
         limit=RUN_LIMIT,
         remaining=max(0, RUN_LIMIT - used),
@@ -82,21 +80,26 @@ return math.max(0, {LIVE_RUN_LIMIT} - recent)
 
 
 class RateLimitUnavailable(Exception):
+    """Raised when admission state or the Redis rate limiter is unavailable."""
     pass
 
 
 class UserRateLimited(Exception):
+    """Raised with the seconds until the next user request can be admitted."""
     def __init__(self, retry_after: int) -> None:
         self.retry_after = retry_after
 
 
 class ProviderBudgetExhausted(UserRateLimited):
+    """Raised when the shared rolling live admission budget is exhausted."""
     pass
 
 
 class UpstashRateLimiter:
+    """Enforce user, live admission, share, and delete limits using Redis."""
     @staticmethod
     def settings() -> tuple[str, str]:
+        """Return the Upstash endpoint and token or raise RateLimitUnavailable."""
         url = os.environ.get("UPSTASH_REDIS_REST_URL", "").rstrip("/")
         token = os.environ.get("UPSTASH_REDIS_REST_TOKEN", "")
         if not url.startswith("https://") or not token:
@@ -105,6 +108,7 @@ class UpstashRateLimiter:
 
     @timed_step("provider.upstash.admission")
     def check(self, user_id: UUID, now_ms: int, admissions: list[tuple[UUID, int]]) -> None:
+        """Validate the user's current rolling admissions, raising when the limit is reached."""
         url, token = self.settings()
         user_key = hmac.new(token.encode(), user_id.bytes, hashlib.sha256).hexdigest()
         command: list[str | int] = ["EVAL", CHECK_WINDOW, 1, f"crowdmind:admissions:{user_key}", now_ms]
@@ -116,6 +120,7 @@ class UpstashRateLimiter:
 
     @timed_step("provider.upstash.live_budget")
     def reserve_live_run(self, run_id: UUID, now_ms: int) -> None:
+        """Reserve the run in the shared live budget or raise ProviderBudgetExhausted."""
         url, token = self.settings()
         command: list[str | int] = ["EVAL", RESERVE_LIVE_RUN, 2, LIVE_RUN_KEY, LIVE_QUEUE_KEY, now_ms, str(run_id)]
         retry_after = self.eval_command(url, token, command, LIVE_WINDOW_MS // 1000)
@@ -124,11 +129,13 @@ class UpstashRateLimiter:
 
     @classmethod
     def live_headroom(cls) -> int:
+        """Return the number of live admissions still available."""
         url, token = cls.settings()
         return cls.eval_command(url, token, ["EVAL", LIVE_HEADROOM, 1, LIVE_RUN_KEY], LIVE_RUN_LIMIT)
 
     @timed_step("provider.upstash.run_deletion")
     def check_delete(self, user_id: UUID) -> None:
+        """Rate-limit run deletion for the given owner UUID."""
         url, token = self.settings()
         user_key = hmac.new(token.encode(), user_id.bytes, hashlib.sha256).hexdigest()
         retry_after = self.eval_command(
@@ -138,6 +145,7 @@ class UpstashRateLimiter:
             raise UserRateLimited(retry_after)
 
     def check_share(self, identity: str, *, public: bool) -> None:
+        """Rate-limit share requests for the supplied owner or public caller identity."""
         url, token = self.settings()
         scope = "read" if public else "manage"
         digest = hmac.new(token.encode(), identity.encode(), hashlib.sha256).hexdigest()
@@ -149,6 +157,7 @@ class UpstashRateLimiter:
 
     @staticmethod
     def eval_command(url: str, token: str, command: list[str | int], max_wait: int) -> int:
+        """Execute a bounded Upstash operation and return its integer result."""
         result = UpstashRateLimiter.command_result(url, token, command)
         if type(result) is not int or not 0 <= result <= max_wait:
             raise RateLimitUnavailable()
@@ -156,6 +165,7 @@ class UpstashRateLimiter:
 
     @staticmethod
     def command_result(url: str, token: str, command: list[str | int]) -> object:
+        """Call Upstash and return its decoded result or raise RateLimitUnavailable on failure."""
         request = Request(
             url,
             data=json.dumps(command).encode(),
@@ -169,4 +179,5 @@ class UpstashRateLimiter:
 
 
 def get_rate_limiter() -> UpstashRateLimiter:
+    """Provide a rate limiter for a request."""
     return UpstashRateLimiter()

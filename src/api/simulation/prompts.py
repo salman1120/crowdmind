@@ -1,5 +1,6 @@
 """Versioned model prompt text and its SHA-256 manifest."""
 
+import json
 from hashlib import sha256
 
 PERSONAS_V1 = (
@@ -144,14 +145,21 @@ LEARNER_RETRY_V1 = (
 
 
 def prompt_text(name: str) -> str:
+    """Return the versioned prompt text by name."""
     text = globals()[name]
     assert isinstance(text, str)
     return text
 
 
 def prompt_hashes() -> dict[str, str]:
+    """Return SHA-256 hashes for the selected prompt versions."""
     return {
         name: sha256(text.encode("utf-8")).hexdigest()
         for name, text in sorted(globals().items())
         if name.isupper() and isinstance(text, str)
     }
+
+
+def prompt_json(value: object) -> str:
+    """Serialize provider input with the expected compact Unicode JSON format."""
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))

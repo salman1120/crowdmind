@@ -1,8 +1,15 @@
+"""Find App Store listings and collect public review excerpts."""
+
 from urllib.parse import urlencode
 
-from src.api.research.evidence import MAX_COMMENT_BYTES, ResearchUnavailable, SourceItem, normalize_source_date
-from src.api.research.research_http import ProviderHttpError, RequestJson, request_json
 from src.api.observability.telemetry import timed_step
+from src.api.research.evidence import (
+    MAX_COMMENT_BYTES,
+    ResearchUnavailable,
+    normalize_source_date,
+)
+from src.api.research.research_http import ProviderHttpError, RequestJson, request_json
+from src.api.schemas.evidence import SourceItem
 
 ITUNES = "https://itunes.apple.com"
 MAX_APPS = 3
@@ -10,12 +17,14 @@ REVIEWS_PER_APP = 5
 
 
 def label(entry: dict, key: str) -> str:
+    """Return the App Store search label for a product category."""
     field = entry.get(key)
     value = field.get("label") if isinstance(field, dict) else None
     return value.strip() if isinstance(value, str) else ""
 
 
 class AppStoreSource:
+    """Find App Store review excerpts for a category."""
     name = "app_store"
     excerpt_limit = MAX_COMMENT_BYTES
 
@@ -24,6 +33,7 @@ class AppStoreSource:
 
     @timed_step("provider.app_store.fetch")
     def fetch(self, category: str) -> list[SourceItem]:
+        """Fetch the bounded set of source items for a research category."""
         query = urlencode({"term": category, "country": "in", "entity": "software", "limit": MAX_APPS})
         apps = self.request(f"{ITUNES}/search?{query}", {}).get("results")
         if not isinstance(apps, list):
@@ -45,6 +55,7 @@ class AppStoreSource:
         return reviews
 
     def reviews(self, app_id: int) -> list[SourceItem]:
+        """Return usable reviews for the given App Store identifier."""
         url = f"{ITUNES}/in/rss/customerreviews/page=1/id={app_id}/sortby=mostrecent/json"
         feed = self.request(url, {}).get("feed")
         if not isinstance(feed, dict):
@@ -69,6 +80,7 @@ class AppStoreSource:
 
 
 class FakeAppStoreSource:
+    """Serve fixed App Store items for mock research."""
     name = AppStoreSource.name
     excerpt_limit = AppStoreSource.excerpt_limit
 
@@ -77,4 +89,5 @@ class FakeAppStoreSource:
         self.title = title
 
     def fetch(self, category: str) -> list[SourceItem]:
+        """Fetch the bounded set of source items for a research category."""
         return [SourceItem(self.text, "https://apps.apple.com/in/app/id0", "2026-01-01", rating=4, title=self.title)]

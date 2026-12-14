@@ -1,3 +1,5 @@
+"""Normalize source excerpts and supply the deterministic research index."""
+
 import hashlib
 import logging
 import math
@@ -10,6 +12,7 @@ from html.parser import HTMLParser
 from typing import Protocol
 
 from src.api.core.input_policy import contains_instruction_override
+from src.api.schemas.evidence import Comment, SourceItem
 from src.api.schemas.product import IdeaInput
 
 MAX_COMMENT_BYTES = 240
@@ -39,37 +42,44 @@ URL = re.compile(r"(?:https?://|www\.)[^\s]+", re.IGNORECASE)
 
 
 class ResearchUnavailable(Exception):
+    """Raised when a required research dependency is unavailable."""
     pass
 
 
 class InsufficientEvidence(Exception):
+    """Raised when retrieval cannot meet the minimum evidence requirements."""
     pass
 
 
 class CommentHTML(HTMLParser):
+    """Extract visible text from a source comment's HTML."""
     def __init__(self) -> None:
         super().__init__()
         self.parts: list[str] = []
         self.ignored: str | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """Update the parser state for an opening HTML tag."""
         if tag in {"script", "style"}:
             self.ignored = tag
         elif tag in {"br", "p", "div", "li"}:
             self.parts.append("\n")
 
     def handle_endtag(self, tag: str) -> None:
+        """Update the parser state for a closing HTML tag."""
         if self.ignored == tag:
             self.ignored = None
         elif tag in {"p", "div", "li"}:
             self.parts.append("\n")
 
     def handle_data(self, data: str) -> None:
+        """Append visible text to the parser output."""
         if self.ignored is None:
             self.parts.append(data)
 
 
 def plain_text(raw: str) -> str:
+    """Extract visible text from a raw source string."""
     parser = CommentHTML()
     parser.feed(unescape(raw))
     parser.close()
@@ -78,6 +88,7 @@ def plain_text(raw: str) -> str:
 
 
 def redact_number(match: re.Match[str]) -> str:
+    """Replace an identifier-like numeric regex match when applicable."""
     value = match[0]
     digits = [int(char) for char in value if char.isdigit()]
     if len(digits) == 12 and "-" not in value:
@@ -91,6 +102,7 @@ def redact_number(match: re.Match[str]) -> str:
 
 
 def redact_text(text: str) -> str:
+    """Remove supported personal identifiers from a text string."""
     text = URL.sub("[link removed]", text)
     text = EMAIL.sub("[email removed]", text)
     text = OBFUSCATED_EMAIL.sub("[email removed]", text)
@@ -102,10 +114,12 @@ def redact_text(text: str) -> str:
 
 
 def clean_text(raw: str) -> str:
+    """Return normalized plain text with sensitive identifiers removed."""
     return redact_text(plain_text(raw))
 
 
 def clean_comment(raw: str, *, max_bytes: int = MAX_COMMENT_BYTES) -> str:
+    """Normalize and redact a comment within the given UTF-8 byte limit."""
     lines = [line for line in raw.splitlines() if not contains_instruction_override(line)]
     parsed = plain_text("\n".join(lines))
     retained = "\n".join(line for line in parsed.splitlines() if not contains_instruction_override(line))
@@ -121,6 +135,7 @@ def clean_comment(raw: str, *, max_bytes: int = MAX_COMMENT_BYTES) -> str:
 
 
 def resolve_category(idea: IdeaInput) -> str:
+    """Derive the research category from the submitted idea."""
     if idea.category:
         explicit = re.sub(r"\[[^\]]*\]", "", clean_text(idea.category))
         explicit = " ".join(re.findall(r"[\w-]+", explicit.casefold()))[:80].strip()
@@ -133,6 +148,7 @@ def resolve_category(idea: IdeaInput) -> str:
 
 
 def sanitize_search_phrase(raw: str) -> str:
+    """Return the normalized public search phrase."""
     text = re.sub(r"\[[^\]]*\]", "", clean_text(raw))
     words = re.findall(r"[^\W_]+", text.casefold())
     if not 2 <= len(words) <= 5 or any(len(word) > 24 for word in words):
@@ -144,6 +160,7 @@ def sanitize_search_phrase(raw: str) -> str:
 
 
 def sanitize_city(raw: str | None) -> str | None:
+    """Return a usable city name, or None for an unsupported value."""
     if not raw:
         return None
     words = re.findall(r"[^\W\d_]+", re.sub(r"\[[^\]]*\]", "", clean_text(raw)))
@@ -153,6 +170,7 @@ def sanitize_city(raw: str | None) -> str | None:
 
 
 def persona_query(category: str, reason: str) -> str:
+    """Combine a research category and persona reason into a retrieval query."""
     terms = [signal for signal in OFFER_SIGNALS if re.search(
         rf"\b{signal}\b", reason, flags=re.IGNORECASE
     )]
@@ -160,44 +178,31 @@ def persona_query(category: str, reason: str) -> str:
 
 
 def reason_query(reason: str) -> str:
+    """Normalize a persona reason for matching against retrieved evidence."""
     return clean_text(reason).encode()[:120].decode(errors="ignore")
 
 
-@dataclass(frozen=True)
-class Comment:
-    ref: str
-    text: str
-    video_url: str
-    is_fixture: bool = False
-    similarity: float | None = None
-    parent_ref: str | None = None
-    source: str | None = None
-    date: str | None = None
-    rating: int | None = None
-    author: str | None = None
-    license_name: str | None = None
 
 
-@dataclass(frozen=True)
-class SourceItem:
-    text: str
-    url: str
-    date: str | None = None
-    rating: int | None = None
-    author: str | None = None
-    license_name: str | None = None
-    title: str = ""
 
 
 class ResearchSource(Protocol):
+    """Contract for fetching a bounded set of excerpts for one category."""
     @property
-    def name(self) -> str: ...
+    def name(self) -> str:
+        """Return the adapter's source identifier."""
+        ...
     @property
-    def excerpt_limit(self) -> int: ...
-    def fetch(self, category: str) -> list[SourceItem]: ...
+    def excerpt_limit(self) -> int:
+        """Return the maximum number of excerpts accepted from this source."""
+        ...
+    def fetch(self, category: str) -> list[SourceItem]:
+        """Fetch the bounded set of source items for a research category."""
+        ...
 
 
 def normalize_source_date(value: object) -> str | None:
+    """Return an ISO date if the source value contains a valid date."""
     if isinstance(value, str):
         try:
             return datetime.fromisoformat(value).date().isoformat()
@@ -209,6 +214,7 @@ def normalize_source_date(value: object) -> str | None:
 def clean_source_items(
     source: ResearchSource, category: str, seen: set[str], *, fetched: list[SourceItem] | None = None,
 ) -> list[Comment]:
+    """Convert source rows to bounded redacted comments for retrieval."""
     comments: list[Comment] = []
     for item in source.fetch(category) if fetched is None else fetched:
         # Sanitize full text before shortening or splitting passages.
@@ -233,9 +239,16 @@ def clean_source_items(
 
 
 class Research(Protocol):
-    def index(self, category: str) -> list[Comment]: ...
-    def retrieve(self, queries: list[str], *, limit: int = TOP_K) -> list[list[Comment]]: ...
-    def close(self) -> None: ...
+    """Contract for building, querying, and closing a research index."""
+    def index(self, category: str) -> list[Comment]:
+        """Build the category corpus and return its indexed evidence."""
+        ...
+    def retrieve(self, queries: list[str], *, limit: int = TOP_K) -> list[list[Comment]]:
+        """Return bounded evidence matches for each query."""
+        ...
+    def close(self) -> None:
+        """Release resources and outstanding leases owned by this instance."""
+        ...
 
 
 # Synthetic samples exercise the evidence pipeline without claiming real attribution.
@@ -265,6 +278,7 @@ FIXTURES = {
 
 
 def fake_embedding(text: str) -> list[float]:
+    """Return a deterministic embedding for text without provider calls."""
     vector = [0.0] * 384
     for token in re.findall(r"\w+", text.casefold()):
         index = int.from_bytes(hashlib.sha256(token.encode()).digest()[:2]) % len(vector)
@@ -275,15 +289,18 @@ def fake_embedding(text: str) -> list[float]:
 
 @dataclass(frozen=True)
 class FixtureSource:
+    """Provide fixed source items for the offline research pipeline."""
     name: str
     rows: list[SourceItem]
     excerpt_limit: int = 300
 
     def fetch(self, category: str) -> list[SourceItem]:
+        """Fetch the bounded set of source items for a research category."""
         return self.rows
 
 
 class MockResearch:
+    """Build and query a deterministic local corpus without provider credentials."""
     def __init__(self, founder_rows: list[Comment] | None = None) -> None:
         self.founder_rows = founder_rows or []
         self.comments: list[Comment] = []
@@ -291,16 +308,19 @@ class MockResearch:
 
     @staticmethod
     def fixture_category(category: str) -> str:
+        """Select the fixed fixture corpus used for a mock category."""
         return next(
             (name for name in FIXTURES if name == category or category in name), next(iter(FIXTURES)),
         )
 
     def restore(self, category: str, corpus: list[Comment]) -> None:
+        """Restore the mock index from the supplied saved corpus."""
         fixture = self.fixture_category(category)
         self.comments = list(corpus)
         self.vectors = [fake_embedding(f"{fixture} {comment.text}") for comment in self.comments]
 
     def index(self, category: str) -> list[Comment]:
+        """Build the category corpus and return its indexed evidence."""
         fixture_category = self.fixture_category(category)
         group = list(FIXTURES).index(fixture_category)
         from .research_agent import MOCK_PLAN
@@ -326,6 +346,7 @@ class MockResearch:
         return self.comments
 
     def retrieve(self, queries: list[str], *, limit: int = TOP_K) -> list[list[Comment]]:
+        """Return bounded evidence matches for each query."""
         matches = []
         for query in queries:
             vector = fake_embedding(query)
@@ -338,5 +359,6 @@ class MockResearch:
         return matches
 
     def close(self) -> None:
+        """Release resources and outstanding leases owned by this instance."""
         self.comments.clear()
         self.vectors.clear()

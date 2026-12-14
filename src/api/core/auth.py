@@ -1,3 +1,5 @@
+"""Verify Supabase bearer tokens and return authenticated owner identities."""
+
 import logging
 import os
 from functools import lru_cache
@@ -12,8 +14,8 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import PyJWKClient
 from jwt.exceptions import PyJWKClientConnectionError, PyJWTError
 
-from src.api.storage.runs import RunStore, get_store
 from src.api.observability.telemetry import event, timed_step
+from src.api.storage.runs import RunStore, get_store
 
 bearer = HTTPBearer(auto_error=False)
 ALGORITHMS = ("ES256", "RS256")
@@ -21,6 +23,7 @@ JWKS_REFRESH_SECONDS = 30
 
 
 class AuthFailure(Exception):
+    """Authentication error carrying the public HTTP status and error code."""
     def __init__(self, status: int, code: str, message: str) -> None:
         self.status = status
         self.code = code
@@ -36,6 +39,7 @@ class ThrottledJWKS(PyJWKClient):
 
     def fetch_data(self) -> Any:
         # PyJWT serializes signing-key lookups and caches successful fetches.
+        """Return the JWK set, throttling repeated fetches after a provider failure."""
         if monotonic() < self._retry_at:
             raise PyJWKClientConnectionError("Signing keys temporarily unavailable.")
         try:
@@ -50,10 +54,12 @@ class ThrottledJWKS(PyJWKClient):
 
 @lru_cache(maxsize=4)
 def jwks_client(issuer: str) -> PyJWKClient:
+    """Return the cached signing-key client for a Supabase issuer."""
     return ThrottledJWKS(f"{issuer}/.well-known/jwks.json")
 
 
 def supabase_issuer() -> str:
+    """Return the configured Supabase issuer used to validate access tokens."""
     base = os.environ.get("SUPABASE_URL", "").strip().rstrip("/").removesuffix("/rest/v1")
     try:
         parsed = urlsplit(base)
@@ -70,6 +76,7 @@ def require_user(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
     store: Annotated[RunStore, Depends(get_store)],
 ) -> UUID:
+    """Validate a bearer token and return its user UUID or raise AuthFailure."""
     if credentials is None:
         raise AuthFailure(401, "AUTH_REQUIRED", "Sign in to continue.")
 

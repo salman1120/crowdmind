@@ -1,4 +1,5 @@
-import json
+"""LangGraph workflow for research-grounded product simulations."""
+
 import logging
 import os
 import re
@@ -6,7 +7,6 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from itertools import product
 from operator import add
 from time import monotonic
 from typing import Annotated, Literal, NotRequired, TypedDict
@@ -21,40 +21,44 @@ from langgraph.types import Send
 from langsmith import tracing_context
 from pydantic import ValidationError
 
-from src.api.simulation.demographics import PersonaProfile, sample_profiles
-from src.api.providers.groq_budget import ModelCapacityError, ModelRequestTooLarge
-from src.api.observability.langfuse_tracing import graph_trace
-from src.api.providers.model_providers import (
-    MODEL_TIMEOUT_SECONDS, FakeProvider, GeminiRequestError, Messages, Model, provider_failure_code,
-)
-from src.api.observability.model_usage import RunModelUsage, current_usage
-from src.api.research.hybrid_search import EVIDENCE_LIMIT, MIN_RELEVANT_SOURCES, source_ref
-from src.api.simulation.objections import group_objections, summarize_groups
-from src.api.simulation.offer_replay import OfferEvidence, OfferReplay
-from src.api.simulation.panel_graph import wire_panel_graph
-from src.api.simulation.prompts import prompt_hashes, prompt_text
 from src.api.core.rate_limit import RateLimitUnavailable
+from src.api.observability.langfuse_tracing import graph_trace
+from src.api.observability.model_usage import RunModelUsage, current_usage
+from src.api.observability.telemetry import event, timed_step
+from src.api.providers.groq_budget import ModelCapacityError, ModelRequestTooLarge
+from src.api.providers.model_providers import (
+    MODEL_TIMEOUT_SECONDS,
+    FakeProvider,
+    GeminiRequestError,
+    Messages,
+    Model,
+    provider_failure_code,
+)
 from src.api.research.evidence import (
-    Comment,
     InsufficientEvidence,
     MockResearch,
     Research,
     ResearchUnavailable,
-    fake_embedding,
     clean_text,
+    fake_embedding,
     persona_query,
     reason_query,
     resolve_category,
     sanitize_city,
     sanitize_search_phrase,
 )
-from src.api.storage.run_checkpoint import CheckpointSaver
-from src.api.storage.run_events import EventDraft
+from src.api.research.hybrid_search import (
+    EVIDENCE_LIMIT,
+    MIN_RELEVANT_SOURCES,
+    source_ref,
+)
+from src.api.schemas.events import EventDraft
+from src.api.schemas.evidence import Comment
+from src.api.schemas.offers import OfferEvidence, OfferReplay
+from src.api.schemas.personas import PersonaProfile
 from src.api.schemas.product import (
-    BetterOffer,
     BiasFlag,
     BiasFlags,
-    Citation,
     Customer,
     CustomerDraft,
     DebateRound,
@@ -62,49 +66,51 @@ from src.api.schemas.product import (
     EvidenceSummary,
     IdeaInput,
     ObjectionNames,
-    QualityCheck,
-    QualityScore,
     PersonaAnswer,
     PersonaAnswers,
     PersonaPanel,
+    QualityCheck,
     SearchPhrase,
     SimulationResult,
-    build_result,
-    mock_panel,
 )
-from src.api.observability.telemetry import event, timed_step
+from src.api.simulation.debate import mock_debate_round
+from src.api.simulation.demographics import sample_profiles
+from src.api.simulation.judge import mock_quality_check, quality_payload
+from src.api.simulation.mock_personas import mock_panel
+from src.api.simulation.objections import group_objections, summarize_groups
+from src.api.simulation.panel_graph import wire_panel_graph
+from src.api.simulation.persona_evidence import (
+    PERSONA_LENSES,
+    InvalidCitationOutput,
+    InvalidPanelOutput,
+    PersonaEvidenceViolation,
+    assign_persona_evidence,
+    bind_citation,
+    over_budget_reason,
+    validate_persona_evidence,
+    validate_reason_evidence,
+)
+from src.api.simulation.prompts import prompt_hashes, prompt_json, prompt_text
+from src.api.simulation.results import build_result
+from src.api.storage.run_checkpoint import CheckpointSaver
 
 logger = logging.getLogger(__name__)
 
 
-class InvalidPanelOutput(Exception):
-    """The model did not produce a valid panel after retrying."""
-
-
-class PersonaEvidenceViolation(InvalidPanelOutput):
-    def __init__(self, rule: Literal[
-        "EVIDENCE_REF_OUTSIDE_LENS", "EVIDENCE_PARENT_DIVERSITY", "EVIDENCE_REF_NOT_ASSIGNED",
-        "EVIDENCE_REF_NOT_DISTINCT", "EVIDENCE_REF_UNKNOWN",
-    ]) -> None:
-        super().__init__(rule)
-        self.rule = rule
-
-
-class InvalidCitationOutput(InvalidPanelOutput):
-    """A customer could not be bound to the evidence comment behind its reason."""
-
-
 class ReactionInput(TypedDict):
+    """Persona and source excerpt delivered to a reaction node."""
     position: int
     customer: CustomerDraft
     source: Comment
 
 
 class SimulationInput(TypedDict):
+    """Initial product idea passed into the simulation graph."""
     idea: IdeaInput
 
 
 class SimulationState(SimulationInput):
+    """Research, reactions, debate, and report accumulated by product graph nodes."""
     category: NotRequired[str]
     evidence: NotRequired[list[Comment]]
     persona_evidence: NotRequired[list[list[Comment]]]
@@ -122,49 +128,22 @@ class SimulationState(SimulationInput):
     offer_snapshot: NotRequired[OfferEvidence]
 
 
-def prompt_json(value: object) -> str:
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-
-
 def fake_chat(output: Model, schema: type[Model]) -> Runnable[Messages, Model]:
+    """Wrap a fixed typed output in a runnable with the requested schema."""
     return FakeProvider(output).structured(schema)
 
 
 def mock_chat(
     idea: IdeaInput, *, use_budgets: bool = False, profiles: list[PersonaProfile] | None = None,
 ) -> Runnable[Messages, PersonaPanel]:
+    """Return the deterministic persona generation runnable for the idea and profiles."""
     if profiles is None and use_budgets:
         profiles = sample_profiles(idea.model_dump_json(), 5)
     return fake_chat(mock_panel(Decimal(idea.price_inr), profiles), PersonaPanel)
 
 
-def mock_debate_round(idea: IdeaInput, customers: list[Customer], round_number: int) -> DebateRound:
-    price = Decimal(idea.price_inr)
-    reduced_price = max(Decimal("0.01"), (price * Decimal("0.9")).quantize(Decimal("0.01")))
-    offer = BetterOffer(
-        kind="price", summary="Keep the original terms and offer a lower introductory price.",
-        price_inr=f"{reduced_price:.2f}",
-    ) if reduced_price < price else BetterOffer(
-        kind="plan", summary="Offer a one-time purchase with no minimum order or recurring commitment.",
-        price_inr=idea.price_inr,
-    )
-    return DebateRound.model_validate({
-        "turns": [
-            {
-                "persona_id": persona_id,
-                "text": customer.reason[:220] if round_number == 1 else (
-                    "My vote stays the same after hearing the panel. " + customer.reason[:170]
-                ),
-                "decision": customer.decision,
-                "objection": "Price" if customer.decision == "NO" else None,
-            }
-            for persona_id, customer in enumerate(customers, start=1)
-        ],
-        "better_offer": offer,
-    })
-
-
 def live_model(model_name: str | None = None) -> ChatGroq:
+    """Build the Groq chat client for an explicitly selected or configured model."""
     return ChatGroq(
         model=model_name or os.environ.get("GROQ_MODEL") or "openai/gpt-oss-20b",
         temperature=0,
@@ -172,61 +151,6 @@ def live_model(model_name: str | None = None) -> ChatGroq:
         max_retries=0,
         reasoning_effort="low",
     )
-
-
-def bind_citation(customer: CustomerDraft, source: Comment) -> Customer:
-    return Customer(**customer.model_dump(), citation=Citation(
-        quote=source.text, video_url=source.video_url, is_fixture=source.is_fixture, source=source.source,
-        rating=source.rating, author=source.author, license_name=source.license_name, date=source.date if source.source in {"app_store", "founder"} else None,
-    ))
-
-
-def validate_reason_evidence(panel: PersonaPanel, evidence: list[Comment]) -> PersonaPanel:
-    available = {comment.ref for comment in evidence}
-    refs = {customer.evidence_ref for customer in panel.customers}
-    if not refs.issubset(available):
-        raise PersonaEvidenceViolation("EVIDENCE_REF_UNKNOWN")
-    if len(refs) != len(panel.customers):
-        raise PersonaEvidenceViolation("EVIDENCE_REF_NOT_DISTINCT")
-    return panel
-
-
-PERSONA_LENSES = (
-    "price and affordability", "reliability and convenience", "quality and experience",
-    "flexibility and fit", "trust and support",
-)
-
-
-def assign_persona_evidence(pools: list[list[Comment]]) -> tuple[Comment, ...]:
-    # Each lens has at most five ranked excerpts. Favor distinct parent reviews,
-    # then keep as much of the retrieval ranking as possible.
-    choices = (tuple(enumerate(pool)) for pool in pools)
-
-    def priority(assignment: tuple[tuple[int, Comment], ...]) -> tuple[int, int]:
-        return -len({source_ref(comment) for _, comment in assignment}), sum(rank for rank, _ in assignment)
-
-    best = min(product(*choices), key=priority, default=())
-    if len({source_ref(comment) for _, comment in best}) < MIN_RELEVANT_SOURCES:
-        raise InsufficientEvidence()
-    return tuple(comment for _, comment in best)
-
-
-def validate_persona_evidence(panel: PersonaPanel, pools: list[list[Comment]]) -> PersonaPanel:
-    parents = set()
-    for customer, pool in zip(panel.customers, pools, strict=True):
-        source = next((comment for comment in pool if comment.ref == customer.evidence_ref), None)
-        if source is None:
-            raise PersonaEvidenceViolation("EVIDENCE_REF_OUTSIDE_LENS")
-        parents.add(source_ref(source))
-    if len(parents) < MIN_RELEVANT_SOURCES:
-        raise PersonaEvidenceViolation("EVIDENCE_PARENT_DIVERSITY")
-    return panel
-
-
-def over_budget_reason(price: Decimal, profile: PersonaProfile) -> str | None:
-    if profile.budget_inr is None or price <= profile.budget_inr:
-        return None
-    return f"The original price is above my ₹{profile.budget_inr:,} budget."
 
 
 def run_simulation(
@@ -256,6 +180,7 @@ def run_simulation(
     checkpointer: CheckpointSaver | None = None,
     checkpoint_thread: str = "",
 ) -> SimulationResult:
+    """Run the product graph and return its validated customer panel report."""
     index = research if research is not None else MockResearch()
     profiles = ([persona.profile for persona in offer_replay.personas] if offer_replay is not None
                 else sample_profiles(profile_seed or idea.model_dump_json(), 5))
@@ -706,31 +631,10 @@ def run_simulation(
                             names = cleaned
                 panel.objections = summarize_groups(groups, names)
         if panel is not None and quality_chat is not None:
-            payload = prompt_json({
-                "panel": [
-                    [i, clean_text(customer.reason)[:150], clean_text(customer.citation.quote or "") if customer.citation else ""]
-                    for i, customer in enumerate(result.customers, 1)
-                ],
-                "debate": [
-                    [[turn.persona_id, clean_text(turn.objection or ""), clean_text(turn.text)[:72]]
-                     for turn in round_.turns] for round_ in rounds
-                ],
-                "objections": [[clean_text(item.label), item.persona_ids] for item in panel.objections],
-                "better_offer": [panel.better_offer.kind, clean_text(panel.better_offer.summary), panel.better_offer.price_inr],
-            })
+            payload = quality_payload(result.customers, rounds, panel)
             panel.quality_check = invoke_optional("quality_judge", quality_chat, "QUALITY_JUDGE_V1", payload)
         elif panel is not None and calibrate and not grounded:
-            unsupported = [
-                i for i, customer in enumerate(result.customers, 1)
-                if not (customer.citation and set(re.findall(r"\w{4,}", customer.reason.casefold()))
-                        & set(re.findall(r"\w{4,}", (customer.citation.quote or "").casefold())))
-            ]
-            panel.quality_check = QualityCheck(
-                reason_support=QualityScore(score=max(1, 5 - len(unsupported)), note="Mock check uses shared words."),
-                objection_alignment=QualityScore(score=5, note="Mock objections come from the debate turns."),
-                offer_fit=QualityScore(score=3, note="Mock offer tests an introductory discount."),
-                unsupported_persona_ids=unsupported,
-            )
+            panel.quality_check = mock_quality_check(result.customers)
         return {"result": result}
 
     trace = graph_trace("product_panel")

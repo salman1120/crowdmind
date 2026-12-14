@@ -1,10 +1,13 @@
+"""Find and retrieve public YouTube comment threads for a product category."""
+
 import re
 from collections.abc import Iterator
 from urllib.parse import urlencode
 
-from src.api.research.evidence import ResearchUnavailable, SourceItem, normalize_source_date
-from src.api.research.research_http import ProviderHttpError, RequestJson, request_json
 from src.api.observability.telemetry import timed_step
+from src.api.research.evidence import ResearchUnavailable, normalize_source_date
+from src.api.research.research_http import ProviderHttpError, RequestJson, request_json
+from src.api.schemas.evidence import SourceItem
 
 YOUTUBE = "https://www.googleapis.com/youtube/v3"
 MAX_VIDEOS = 4
@@ -13,12 +16,14 @@ VIDEO_ID = re.compile(r"[A-Za-z0-9_-]{11}")
 
 
 def youtube_search_query(category: str) -> str:
+    """Build the YouTube category search query with optional city scope."""
     return f"{category} review price"
 
 
 def youtube_video_threads(
     category: str, key: str, *, include_text: bool, request: RequestJson = request_json
 ) -> Iterator[tuple[str, list[dict]]]:
+    """Fetch bounded comment threads for the given video ID."""
     def youtube(path: str, **params: str | int) -> list[dict]:
         response = request(f"{YOUTUBE}/{path}?{urlencode(params)}", {"X-Goog-Api-Key": key})
         items = response.get("items")
@@ -55,6 +60,7 @@ def youtube_video_threads(
 
 
 class YouTubeSource:
+    """Collect public YouTube comments for a category search."""
     name = "youtube"
     excerpt_limit = 960
 
@@ -64,6 +70,7 @@ class YouTubeSource:
 
     @timed_step("provider.youtube.fetch")
     def fetch(self, category: str) -> list[SourceItem]:
+        """Fetch the bounded set of source items for a research category."""
         items = []
         for video_id, threads in youtube_video_threads(
             category, self.key, include_text=True, request=self.request,

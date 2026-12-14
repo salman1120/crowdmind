@@ -13,45 +13,88 @@ from fastapi import FastAPI
 from fastapi.concurrency import run_in_threadpool
 from groq import APIStatusError, APITimeoutError, GroqError
 
-from src.api.observability.error_tracking import ErrorRoute, performance_span, report_failure
-from src.api.providers.groq_budget import GroqBudget, ModelCapacityError, ModelRequestTooLarge
-from src.api.providers.groq_routing import FAST_MODEL, REASONING_MODEL, GroqRouting, live_run_budget
-from src.api.core.live_queue import LiveQueue, POLL_SECONDS as QUEUE_POLL_SECONDS, RENEW_SECONDS as QUEUE_RENEW_SECONDS
-from src.api.simulation.learner_graph import run_learner_simulation
-from src.api.schemas.learner_models import LearnerInput, LearnerPanel, LearnerResult, LearnerRoundDraft
-from src.api.providers.model_providers import (
-    FallbackRequestError, GeminiProvider, ProviderFailureCode, RoutedCapacityError,
-    busy_retry_seconds, provider_failure_code, retry_after_seconds,
-)
-from src.api.observability.model_usage import AIUsage, RunModelUsage
-from src.api.simulation.offer_replay import OfferEvidence, OfferReplay, SavedOfferEvidence
+from src.api.core.live_queue import POLL_SECONDS as QUEUE_POLL_SECONDS
+from src.api.core.live_queue import RENEW_SECONDS as QUEUE_RENEW_SECONDS
+from src.api.core.live_queue import LiveQueue
 from src.api.core.rate_limit import (
-    LIVE_QUEUE_SECONDS, RateLimitUnavailable,
+    LIVE_QUEUE_SECONDS,
+    RateLimitUnavailable,
 )
 from src.api.core.run_capacity import RunCapacity
-from src.api.storage.run_checkpoint import CheckpointSaver, RecoveryCandidate, RunLeaseBusy
-from src.api.storage.run_events import EventDraft
-from src.api.storage.runs import (
-    RunNoLongerActive, RunStore, RunStoreUnavailable,
+from src.api.observability.error_tracking import (
+    ErrorRoute,
+    performance_span,
+    report_failure,
 )
-from src.api.research.evidence import Comment, InsufficientEvidence, MockResearch, ResearchUnavailable
+from src.api.observability.model_usage import RunModelUsage
+from src.api.observability.telemetry import event, run_context
+from src.api.providers.groq_budget import (
+    GroqBudget,
+    ModelCapacityError,
+    ModelRequestTooLarge,
+)
+from src.api.providers.groq_routing import (
+    FAST_MODEL,
+    REASONING_MODEL,
+    GroqRouting,
+    live_run_budget,
+)
+from src.api.providers.model_providers import (
+    FallbackRequestError,
+    GeminiProvider,
+    RoutedCapacityError,
+    busy_retry_seconds,
+    provider_failure_code,
+    retry_after_seconds,
+)
+from src.api.providers.workers_ai import WorkersAIProvider
+from src.api.research.evidence import (
+    InsufficientEvidence,
+    MockResearch,
+    ResearchUnavailable,
+)
 from src.api.research.research_providers import LiveResearch
+from src.api.schemas.checkpoints import RecoveryCandidate
+from src.api.schemas.events import EventDraft
+from src.api.schemas.evidence import Comment
+from src.api.schemas.learner_models import (
+    LearnerInput,
+    LearnerPanel,
+    LearnerResult,
+    LearnerRoundDraft,
+)
+from src.api.schemas.offers import OfferEvidence, OfferReplay, SavedOfferEvidence
 from src.api.schemas.product import (
-    BiasFlags, DebateRound, IdeaInput, ObjectionNames, PersonaAnswers, PersonaPanel, QualityCheck, SearchPhrase,
+    BiasFlags,
+    DebateRound,
+    IdeaInput,
+    ObjectionNames,
+    PersonaAnswers,
+    PersonaPanel,
+    QualityCheck,
+    SearchPhrase,
     SimulationResult,
 )
-from src.api.simulation.simulation_graph import (
-    InvalidCitationOutput, InvalidPanelOutput, live_model, mock_chat, run_simulation,
+from src.api.schemas.provider_status import ProviderFailureCode
+from src.api.schemas.usage import AIUsage
+from src.api.simulation.learner_graph import run_learner_simulation
+from src.api.simulation.persona_evidence import (
+    InvalidCitationOutput,
+    InvalidPanelOutput,
 )
-
-from src.api.observability.telemetry import event, run_context
-from src.api.providers.workers_ai import WorkersAIProvider
-
+from src.api.simulation.simulation_graph import live_model, mock_chat, run_simulation
+from src.api.storage.run_checkpoint import CheckpointSaver, RunLeaseBusy
+from src.api.storage.runs import (
+    RunNoLongerActive,
+    RunStore,
+    RunStoreUnavailable,
+)
 
 SIMULATION_TIMEOUT_SECONDS = 85
 
 
 async def recover_at_startup(app: FastAPI) -> None:
+    """Resume eligible persisted simulations after the storage setup completes."""
     store = RunStore()
     try:
         candidates = await run_in_threadpool(store.startup_recovery)
@@ -63,6 +106,7 @@ async def recover_at_startup(app: FastAPI) -> None:
 
 
 async def resume_candidate(app: FastAPI, store: RunStore, candidate: RecoveryCandidate) -> None:
+    """Acquire capacity and resume one interrupted run, persisting any terminal failure."""
     capacity: RunCapacity = app.state.run_capacity
     tasks = app.state.simulations
     lease = await capacity.acquire()
@@ -104,6 +148,7 @@ async def resume_candidate(app: FastAPI, store: RunStore, candidate: RecoveryCan
 
 
 def live_groq_models() -> tuple[str, str]:
+    """Resolve the configured model pair or reject unsupported configuration."""
     fast = os.getenv("GROQ_FAST_MODEL") or os.getenv("GROQ_MODEL") or FAST_MODEL
     reasoning = os.getenv("GROQ_REASONING_MODEL") or REASONING_MODEL
     if {fast, reasoning} - {FAST_MODEL, REASONING_MODEL}:
@@ -112,6 +157,7 @@ def live_groq_models() -> tuple[str, str]:
 
 
 async def renew_model_lease(queue: LiveQueue, run_id: UUID, owner: str) -> None:
+    """Keep the given run's Redis model lease alive while owned."""
     while True:
         await asyncio.sleep(QUEUE_RENEW_SECONDS)
         try:
@@ -127,6 +173,7 @@ async def execute_admitted_run(
     founder_rows: list[Comment] | None, offer_replay: OfferReplay | None,
     *, recovering: bool = False, route: ErrorRoute | None = None, gemini: GeminiProvider | None = None,
 ) -> None:
+    """Dispatch an admitted run through immediate execution or the durable live queue."""
     if mode != "live" or not store.durable_checkpoints():
         await complete_run(store, user_id, run_id, idea, mode, founder_rows, offer_replay,
                            recovering=recovering, route=route, gemini=gemini)
@@ -149,6 +196,7 @@ async def execute_queued_live_run(
     founder_rows: list[Comment] | None, offer_replay: OfferReplay | None,
     *, recovering: bool, route: ErrorRoute | None, gemini: GeminiProvider | None,
 ) -> None:
+    """Wait for the model lease and provider budget, then start the live run."""
     queue = LiveQueue()
     owner = f"{run_id}:{uuid4().hex}"
     heartbeat = None
@@ -232,6 +280,7 @@ async def complete_run(
     execution_seconds: float | None = None, claim_workers_fallback: Callable[[], bool] | None = None,
     confirm_turn: Callable[[], bool] | None = None,
 ) -> None:
+    """Execute the admitted graph and persist its report or public failure."""
     started = monotonic()
     deadline = started + (SIMULATION_TIMEOUT_SECONDS if execution_seconds is None else execution_seconds)
     node_started = started
@@ -460,6 +509,7 @@ async def persist_failure(
     ai_usage: AIUsage | None = None, route: ErrorRoute | None = None,
     provider_failure_code: ProviderFailureCode | None = None, provider_capacity_code: ProviderFailureCode | None = None,
 ) -> None:
+    """Save a terminal run error and report a safe diagnostic if storage fails."""
     try:
         await asyncio.to_thread(store.fail, user_id, run_id, code, message, retry_after_seconds,
                                 prompt_hashes=prompt_hashes, ai_usage=ai_usage,

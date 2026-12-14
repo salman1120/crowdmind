@@ -9,10 +9,13 @@ from langchain_core.messages import BaseMessage
 from langchain_core.runnables import RunnableLambda
 
 from src.api.research.hybrid_search import BM25, choose_sources, chunk_review, fuse_rankings, source_ref
-from src.api.research.evidence import MAX_COMMENT_BYTES, Comment, InsufficientEvidence, MockResearch, ResearchUnavailable
+from src.api.research.evidence import MAX_COMMENT_BYTES, InsufficientEvidence, MockResearch, ResearchUnavailable
+from src.api.schemas.evidence import Comment
 from src.api.research.research_providers import LiveResearch, rerank_texts
-from src.api.schemas.product import IdeaInput, PersonaPanel, mock_panel
-from src.api.simulation.simulation_graph import InvalidPanelOutput, run_simulation
+from src.api.schemas.product import IdeaInput, PersonaPanel
+from src.api.simulation.mock_personas import mock_panel
+from src.api.simulation.persona_evidence import InvalidPanelOutput
+from src.api.simulation.simulation_graph import run_simulation
 
 VIDEO = "https://www.youtube.com/watch?v=Fixture0001"
 IDEA = IdeaInput(name="Lunchbox Club", description="Lunch subscription delivered on weekdays",

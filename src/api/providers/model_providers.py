@@ -3,7 +3,6 @@
 import json
 import logging
 from collections.abc import Callable
-from enum import StrEnum
 from http.client import HTTPException
 from math import ceil, isfinite
 from time import monotonic, sleep
@@ -21,10 +20,11 @@ from langchain_core.runnables import Runnable, RunnableConfig, RunnableLambda
 from langchain_groq import ChatGroq
 from pydantic import BaseModel
 
-from src.api.providers.groq_budget import ModelCapacityError, ModelRequestTooLarge
-from src.api.observability.model_usage import current_usage, transport_retry
 from src.api.core.rate_limit import RateLimitUnavailable
+from src.api.observability.model_usage import current_usage, transport_retry
 from src.api.observability.telemetry import event, model_call_context
+from src.api.providers.groq_budget import ModelCapacityError, ModelRequestTooLarge
+from src.api.schemas.provider_status import ProviderFailureCode
 
 Model = TypeVar("Model", bound=BaseModel)
 Messages = list[BaseMessage]
@@ -38,19 +38,6 @@ GEMINI_MAX_RETRY_WAIT_SECONDS = 10.0
 GEMINI_DEFAULT_RETRY_WAIT_SECONDS = 2.0
 
 
-class ProviderFailureCode(StrEnum):
-    BAD_REQUEST = "MODEL_BAD_REQUEST"
-    AUTH_FAILED = "MODEL_AUTH_FAILED"
-    KEY_EXPIRED = "MODEL_KEY_EXPIRED"
-    FORBIDDEN = "MODEL_FORBIDDEN"
-    NOT_FOUND = "MODEL_NOT_FOUND"
-    RATE_LIMIT = "MODEL_RATE_LIMIT"
-    SERVICE_UNAVAILABLE = "MODEL_SERVICE_UNAVAILABLE"
-    REQUEST_FAILED = "MODEL_REQUEST_FAILED"
-    REQUEST_TOO_LARGE = "MODEL_REQUEST_TOO_LARGE"
-    BUDGET_EXHAUSTED = "MODEL_BUDGET_EXHAUSTED"
-    BUDGET_UNAVAILABLE = "MODEL_BUDGET_UNAVAILABLE"
-    TIMEOUT = "MODEL_TIMEOUT"
 
 
 PROVIDER_STATUS_CODES = {
@@ -74,6 +61,7 @@ GEMINI_REASONS = frozenset({
 
 
 def provider_failure_code(error: BaseException | None) -> ProviderFailureCode:
+    """Map a provider exception to a stable owner-visible diagnostic code."""
     if isinstance(error, FallbackRequestError):
         return error.code
     if isinstance(error, APIStatusError):
@@ -90,14 +78,19 @@ def provider_failure_code(error: BaseException | None) -> ProviderFailureCode:
 
 
 def sampling_temperature(step: str) -> float:
+    """Return the configured sampling temperature for a model step."""
     return 0.2 if step in {"personas_sample", "persona_vote_2", "persona_vote_3"} else 0.0
 
 
 class StructuredProvider(Protocol):
-    def structured(self, schema: type[Model]) -> Runnable[Messages, Model]: ...
+    """Contract for producing a schema-constrained model runnable."""
+    def structured(self, schema: type[Model]) -> Runnable[Messages, Model]:
+        """Return a runnable that validates provider output against the supplied schema."""
+        ...
 
 
 def retry_after_seconds(value: str | None) -> float | None:
+    """Parse a retry delay from an HTTP header, or return None."""
     if value is None:
         return None
     try:
@@ -108,14 +101,17 @@ def retry_after_seconds(value: str | None) -> float | None:
 
 
 def busy_retry_seconds(delay: float | None) -> int:
+    """Return the bounded retry interval shown for provider capacity errors."""
     return DEFAULT_BUSY_RETRY_SECONDS if delay is None else max(1, ceil(delay))
 
 
 class GroqProvider:
+    """Adapt the Groq chat model to schema-constrained graph calls."""
     def __init__(self, model: ChatGroq) -> None:
         self.model = model
 
     def structured(self, schema: type[Model]) -> Runnable[Messages, Model]:
+        """Return a runnable that validates provider output against the supplied schema."""
         if self.model.model_name in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}:
             structured = self.model.with_structured_output(schema, method="json_schema")
         else:
@@ -124,6 +120,7 @@ class GroqProvider:
 
 
 class FallbackRequestError(Exception):
+    """Provider fallback failure with an allowlisted reason and optional retry delay."""
     provider: Literal["gemini", "workers_ai"]
 
     def __init__(self, status: int | None = None, retry_after: float | None = None,
@@ -134,10 +131,12 @@ class FallbackRequestError(Exception):
 
 
 class GeminiRequestError(FallbackRequestError):
+    """Gemini inference failure with safe provider metadata."""
     provider = "gemini"
 
 
 class WorkersAIRequestError(FallbackRequestError):
+    """Workers AI inference failure with safe provider metadata."""
     provider = "workers_ai"
 
 
@@ -148,6 +147,7 @@ GEMINI_REQUEST_FIELDS = (
 
 
 def gemini_error_details(error: HTTPError) -> tuple[str, float | None, str | None]:
+    """Extract the safe Gemini error code, retry delay, and reason from an HTTP error."""
     try:
         payload = json.loads(error.read(16_384))
     except (OSError, HTTPException, TypeError, ValueError, RecursionError):
@@ -183,6 +183,7 @@ def gemini_error_details(error: HTTPError) -> tuple[str, float | None, str | Non
 
 
 class RoutedCapacityError(ModelCapacityError):
+    """Preserve a capacity failure alongside the fallback provider diagnostic."""
     def __init__(self, retry_after: int, code: ProviderFailureCode, fallback: FallbackRequestError | None = None) -> None:
         super().__init__(retry_after)
         self.code = code
@@ -190,6 +191,7 @@ class RoutedCapacityError(ModelCapacityError):
 
 
 def gemini_generate_request(api_key: str, model: str, body: dict[str, object]) -> Request:
+    """Build the Gemini generation request from credentials, model, and JSON body."""
     request = Request(
         f"https://generativelanguage.googleapis.com/v1beta/models/{quote(model, safe='')}:generateContent",
         data=json.dumps(body).encode(),
@@ -200,11 +202,13 @@ def gemini_generate_request(api_key: str, model: str, body: dict[str, object]) -
 
 
 class GeminiProvider:
+    """Issue structured inference requests to Gemini."""
     def __init__(self, api_key: str, model: str = DEFAULT_GEMINI_MODEL) -> None:
         self.api_key = api_key
         self.model = model
 
     def structured(self, schema: type[Model]) -> Runnable[Messages, Model]:
+        """Return a runnable that validates provider output against the supplied schema."""
         response_schema = schema.model_json_schema()
 
         def invoke(messages: Messages) -> Model:
@@ -301,16 +305,19 @@ class GeminiProvider:
 
 
 class FakeProvider:
+    """Supply a fixed typed model response for deterministic graph tests."""
     def __init__(self, output: BaseModel) -> None:
         self.output = output
 
     def structured(self, schema: type[Model]) -> Runnable[Messages, Model]:
+        """Return a runnable that validates provider output against the supplied schema."""
         return FakeListChatModel(responses=[self.output.model_dump_json()]) | PydanticOutputParser(
             pydantic_object=schema,
         )
 
 
 def retry_request(model: Runnable[Messages, Model], messages: Messages, config: RunnableConfig) -> Model:
+    """Invoke the supplied model runnable with the given messages and retry policy."""
     token = transport_retry.set(True)
     try:
         return model.invoke(messages, config)
@@ -338,6 +345,7 @@ class LiveProvider:
         self.budget_wait_remaining = 0 if queued else GROQ_BUDGET_WAIT_SECONDS
 
     def structured(self, schema: type[Model]) -> Runnable[Messages, Model]:
+        """Return a runnable that validates provider output against the supplied schema."""
         primary = self.primary.structured(schema)
         fallback = self.fallback.structured(schema) if self.fallback is not None else None
 
@@ -368,6 +376,7 @@ class LiveProvider:
 
     def ordered(self, schema: type[Model], primary: StructuredProvider,
                 other: StructuredProvider | None) -> Runnable[Messages, Model]:
+        """Return the available providers in their dispatch order."""
         groq_models = [primary.structured(schema)]
         if other is not None:
             groq_models.append(other.structured(schema))
@@ -459,6 +468,7 @@ class LiveProvider:
         return RunnableLambda(invoke)
 
     def invoke_gemini(self, model: Runnable[Messages, Model], messages: Messages, config: RunnableConfig) -> Model:
+        """Invoke the Gemini fallback with the configured bounded retry behavior."""
         try:
             return model.invoke(messages, config)
         except GeminiRequestError as exc:
@@ -478,6 +488,7 @@ class LiveProvider:
             return retry_request(model, messages, config)
 
     def wait_for_budget(self, min_remaining: int = MODEL_TIMEOUT_SECONDS) -> bool:
+        """Wait within the run's budget allowance for the next Groq dispatch."""
         delay = min(GROQ_BUDGET_POLL_SECONDS, self.budget_wait_remaining)
         if delay <= 0 or monotonic() + delay + min_remaining >= self.deadline:
             return False
@@ -488,6 +499,7 @@ class LiveProvider:
         return monotonic() + min_remaining < self.deadline
 
     def wait_for_retry(self, exc: APIStatusError) -> bool:
+        """Wait for a short provider retry interval if the run has time remaining."""
         if not self.retry_available or exc.status_code not in (429, 503):
             return False
         delay = retry_after_seconds(exc.response.headers.get("Retry-After"))

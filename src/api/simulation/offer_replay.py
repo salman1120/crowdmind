@@ -1,53 +1,15 @@
 """Private evidence snapshots and comparison of an original and revised offer."""
 
-from datetime import datetime
-from uuid import UUID
 
-from pydantic import BaseModel
 
-from src.api.simulation.demographics import PersonaProfile
 from src.api.core.input_policy import contains_instruction_override
-from src.api.research.evidence import Comment, clean_text
-from src.api.schemas.product import Decision, EvidenceSummary, IdeaInput, SimulationResult, VoteTally
-
-
-class OfferEvidence(BaseModel):
-    summary: EvidenceSummary
-    evidence: list[Comment]
-    pools: list[list[Comment]]
-    citations: list[Comment]
-
-
-class OfferPersona(BaseModel):
-    name: str
-    profile: PersonaProfile
-
-
-class SavedOfferEvidence(BaseModel):
-    captured_at: datetime
-    evidence: OfferEvidence
-
-
-class OfferReplay(SavedOfferEvidence):
-    parent_id: UUID
-    personas: list[OfferPersona]
-
-
-class VoteChange(BaseModel):
-    name: str
-    original: Decision
-    revised: Decision
-    original_reason: str
-    revised_reason: str
-
-
-class OfferComparison(BaseModel):
-    original_before: VoteTally
-    original_after: VoteTally
-    changes: list[VoteChange]
+from src.api.research.evidence import clean_text
+from src.api.schemas.offers import OfferComparison, VoteChange
+from src.api.schemas.product import IdeaInput, SimulationResult
 
 
 def revised_idea(idea: IdeaInput, original: SimulationResult) -> IdeaInput:
+    """Build new idea input from the submitted idea and the report's recommended offer."""
     assert original.report is not None
     offer = original.report.better_offer
     terms = clean_text(offer.summary)
@@ -59,6 +21,7 @@ def revised_idea(idea: IdeaInput, original: SimulationResult) -> IdeaInput:
 
 
 def compare_offers(original: SimulationResult, revised: SimulationResult) -> OfferComparison | None:
+    """Return vote differences between comparable reports, or None."""
     before, after = original.report, revised.report
     if before is None or after is None or len(original.customers) != len(revised.customers):
         return None

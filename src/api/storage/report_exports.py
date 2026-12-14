@@ -15,7 +15,13 @@ from reportlab.lib.styles import ParagraphStyle  # type: ignore[import-untyped]
 from reportlab.pdfbase import pdfmetrics  # type: ignore[import-untyped]
 from reportlab.pdfbase.ttfonts import TTFont  # type: ignore[import-untyped]
 from reportlab.pdfgen.canvas import Canvas  # type: ignore[import-untyped]
-from reportlab.platypus import Flowable, Paragraph, SimpleDocTemplate, Table, TableStyle  # type: ignore[import-untyped]
+from reportlab.platypus import (  # type: ignore[import-untyped]
+    Flowable,
+    Paragraph,
+    SimpleDocTemplate,
+    Table,
+    TableStyle,
+)
 
 from src.api.schemas.learner_models import LearnerResult, Understanding
 from src.api.schemas.product import Citation, SimulationResult
@@ -56,6 +62,7 @@ SOURCE_NAMES = {
 
 
 def source_url(citation: Citation | None) -> str:
+    """Return an allowlisted citation link suitable for exports."""
     if citation is None or citation.is_fixture or citation.source in {"founder", "dataset"}:
         return ""
     url = citation.video_url
@@ -72,12 +79,14 @@ def source_url(citation: Citation | None) -> str:
 
 
 def csv_cell(value: str | int) -> str | int:
+    """Escape spreadsheet formula prefixes in an exported text cell."""
     if isinstance(value, str) and (FORMULA.match(value) or value.startswith(("\t", "\r", "\n"))):
         return "'" + value
     return value
 
 
 def report_csv(result: ReportResult) -> bytes:
+    """Build a UTF-8 CSV report for a completed simulation."""
     buffer = StringIO(newline="")
     writer = csv.writer(buffer)
     rows: list[tuple[str | int, ...]]
@@ -101,6 +110,7 @@ def report_csv(result: ReportResult) -> bytes:
 
 
 def pdf_text(text: str) -> str:
+    """Escape and format report text for ReportLab."""
     normalized = "".join(" " if char.isspace() else char for char in text.translate(DASHES)
                          if char.isspace() or category(char) != "Cc")
     return "".join(
@@ -110,10 +120,12 @@ def pdf_text(text: str) -> str:
 
 
 def paragraph(text: str, style: ParagraphStyle = BODY) -> Paragraph:
+    """Build a PDF paragraph with the supplied text and style."""
     return Paragraph(pdf_text(text), style)
 
 
 def tally_table(headers: tuple[str, ...], *rows: tuple[str, ...]) -> Table:
+    """Return the PDF table comparing before and after vote tallies."""
     return Table(
         [[paragraph(cell, CELL_HEADER) for cell in headers], *[[paragraph(cell, CELL) for cell in row] for row in rows]],
         hAlign="LEFT", repeatRows=1, spaceAfter=7,
@@ -129,6 +141,7 @@ def tally_table(headers: tuple[str, ...], *rows: tuple[str, ...]) -> Table:
 
 
 def citation_content(name: str, citation: Citation) -> list[Flowable]:
+    """Build PDF flowables for one citation and its attribution."""
     label = SOURCE_NAMES.get(citation.source or "youtube", "Research source")
     pieces = [name, label]
     if citation.author:
@@ -147,6 +160,7 @@ def citation_content(name: str, citation: Citation) -> list[Flowable]:
 
 
 def product_content(result: SimulationResult) -> list[Flowable]:
+    """Build the PDF flowables for a product simulation."""
     count = len(result.customers)
     report = result.report
     rows = []
@@ -179,6 +193,7 @@ def product_content(result: SimulationResult) -> list[Flowable]:
 
 
 def learner_content(result: LearnerResult) -> list[Flowable]:
+    """Build the PDF flowables for a learner simulation."""
     before = Counter(row.before.decision for row in result.learners)
     after = Counter(row.after.decision for row in result.learners)
     statuses: tuple[Understanding, ...] = ("UNDERSTOOD", "PARTIAL", "LOST")
@@ -199,6 +214,7 @@ def learner_content(result: LearnerResult) -> list[Flowable]:
 
 
 def report_footer(canvas: Canvas, _doc: SimpleDocTemplate) -> None:
+    """Draw the standard report footer on a PDF page."""
     canvas.setStrokeColor(RULE)
     canvas.line(48, 38, A4[0] - 48, 38)
     canvas.setFillColor(MUTED)
@@ -208,6 +224,7 @@ def report_footer(canvas: Canvas, _doc: SimpleDocTemplate) -> None:
 
 
 def report_pdf(title: str, result: ReportResult) -> bytes:
+    """Render a completed simulation report to PDF bytes."""
     output = BytesIO()
     document = SimpleDocTemplate(output, pagesize=A4, leftMargin=48, rightMargin=48,
                                  topMargin=43, bottomMargin=56, title=title, author="Crowd Mind")

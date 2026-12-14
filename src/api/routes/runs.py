@@ -8,35 +8,39 @@ from time import monotonic, time
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
-from fastapi import Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from src.api.core.auth import require_user
-from src.api.observability.error_tracking import matched_route, report_failure
 from src.api.core.rate_limit import (
-    RateLimitUnavailable, RunQuota, UpstashRateLimiter, UserRateLimited, get_rate_limiter,
+    RateLimitUnavailable,
+    UpstashRateLimiter,
+    UserRateLimited,
+    get_rate_limiter,
 )
+from src.api.observability.error_tracking import matched_route, report_failure
+from src.api.observability.telemetry import event
+from src.api.research.evidence import ResearchUnavailable
+from src.api.routes.http import error_response
+from src.api.schemas.events import EventBatch
+from src.api.schemas.quota import RunQuota
+from src.api.schemas.runs import RunDetail, RunSummary
+from src.api.schemas.shares import SharedReport, ShareInput, ShareKey, ShareLink
 from src.api.storage.report_exports import report_csv, report_pdf
 from src.api.storage.report_shares import (
-    SHARE_LIFETIME_SECONDS, ShareInput, ShareKey, ShareLink, ShareUnavailable, SharedReport,
-    share_secret, sign_share, verify_share,
+    SHARE_LIFETIME_SECONDS,
+    ShareUnavailable,
+    share_secret,
+    sign_share,
+    verify_share,
 )
-from src.api.storage.run_events import EventBatch
-from src.api.storage.runs import (
-    RunDetail, RunInProgress, RunStore, RunStoreUnavailable,
-    RunSummary, get_store,
-)
-from src.api.research.evidence import ResearchUnavailable
-
-from src.api.observability.telemetry import event
-from fastapi import APIRouter
-from src.api.routes.http import error_response
-
+from src.api.storage.runs import RunInProgress, RunStore, RunStoreUnavailable, get_store
 
 router = APIRouter()
 
 
+#: Return the signed-in owner's recent runs up to the requested limit.
 @router.get("/runs")
 def list_runs(
     user_id: Annotated[UUID, Depends(require_user)],
@@ -46,6 +50,7 @@ def list_runs(
     return {"items": store.list_runs(user_id, limit)}
 
 
+#: Return the signed-in user's rolling allowance.
 @router.get("/runs/quota", response_model=RunQuota)
 def get_run_quota(
     response: Response,
@@ -56,6 +61,7 @@ def get_run_quota(
     return store.quota(user_id)
 
 
+#: Return the owner's run detail or a not-found response.
 @router.get("/runs/{run_id}", response_model=RunDetail)
 def get_run(
     run_id: UUID, request: Request, response: Response,
@@ -71,6 +77,7 @@ def get_run(
     return run
 
 
+#: Return an owner report PDF or CSV, or a public error response.
 @router.get("/runs/{run_id}/export/{format}", response_class=Response)
 def download_report(
     run_id: UUID, format: Literal["pdf", "csv"], request: Request,
@@ -89,6 +96,7 @@ def download_report(
     })
 
 
+#: Stream journaled run events for the owner, resuming after the supplied cursor.
 @router.get("/runs/{run_id}/events")
 async def stream_run_events(
     run_id: UUID, request: Request,
@@ -139,6 +147,7 @@ async def stream_run_events(
 
 
 def check_share_limit(limiter: UpstashRateLimiter, identity: str, *, public: bool) -> JSONResponse | None:
+    """Return the share throttle error for an identity, or None when allowed."""
     try:
         limiter.check_share(identity, public=public)
     except UserRateLimited as exc:
@@ -149,6 +158,7 @@ def check_share_limit(limiter: UpstashRateLimiter, identity: str, *, public: boo
     return None
 
 
+#: Create a signed public report link for an eligible owner run.
 @router.post("/runs/{run_id}/share", response_model=ShareLink, status_code=201)
 def create_report_share(
     run_id: UUID, response: Response,
@@ -168,6 +178,7 @@ def create_report_share(
     return ShareLink(token=sign_share(key, secret), expires_at=key.expires_at)
 
 
+#: Revoke the owner's signed share link and return HTTP 204.
 @router.delete("/runs/{run_id}/share", status_code=204)
 def revoke_report_share(
     run_id: UUID,
@@ -181,6 +192,7 @@ def revoke_report_share(
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
+#: Validate a signed share token and return the public report projection.
 @router.post("/shared/report", response_model=SharedReport)
 def read_report_share(
     body: ShareInput, request: Request, response: Response,
@@ -202,6 +214,7 @@ def read_report_share(
     return report
 
 
+#: Delete the owner's inactive run subject to the delete rate limit.
 @router.delete("/v1/runs/{run_id}", status_code=204)
 def delete_run(
     run_id: UUID,

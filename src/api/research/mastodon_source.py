@@ -1,3 +1,5 @@
+"""Fetch Mastodon hashtag timelines with per-instance backoff."""
+
 import re
 from collections.abc import Callable, Mapping
 from datetime import datetime
@@ -6,15 +8,22 @@ from threading import Lock
 from time import time
 from urllib.parse import quote
 
-from src.api.research.evidence import MAX_COMMENT_BYTES, ResearchUnavailable, SourceItem, clean_text, normalize_source_date
-from src.api.research.research_http import ProviderHttpError, request_payload
 from src.api.observability.telemetry import timed_step
+from src.api.research.evidence import (
+    MAX_COMMENT_BYTES,
+    ResearchUnavailable,
+    clean_text,
+    normalize_source_date,
+)
+from src.api.research.research_http import ProviderHttpError, request_payload
+from src.api.schemas.evidence import SourceItem
 
 HOST = r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}"
 POST_URL = re.compile(rf"https://{HOST}/(?:@[A-Za-z0-9_.-]+/|users/[A-Za-z0-9_.-]+/statuses/)[0-9]{{1,30}}")
 
 
 def mastodon_instances(config: str) -> tuple[str, ...]:
+    """Return the configured Mastodon instances used for category lookup."""
     return tuple(dict.fromkeys(
         host for value in (config or "mastodon.social").split(",")
         if re.fullmatch(HOST, host := value.strip().lower())
@@ -23,6 +32,7 @@ def mastodon_instances(config: str) -> tuple[str, ...]:
 
 
 def hashtags(category: str) -> list[str]:
+    """Derive candidate hashtags from the research category."""
     words = [word for word in re.findall(r"[^\W_]+", category.casefold())
              if word not in {"and", "or", "the", "for", "in", "with"}]
     if not words:
@@ -34,10 +44,12 @@ TimelineRequest = Callable[[str], tuple[object, Mapping[str, str]]]
 
 
 def timeline(url: str) -> tuple[object, Mapping[str, str]]:
+    """Fetch a bounded public hashtag timeline from one Mastodon instance."""
     return request_payload(url, {}, allow_redirects=False)
 
 
 def reset_at(headers: Mapping[str, str], now: float) -> float:
+    """Parse the reset timestamp returned by a Mastodon instance."""
     if retry := headers.get("retry-after"):
         try:
             return now + int(retry)
@@ -55,11 +67,13 @@ def reset_at(headers: Mapping[str, str], now: float) -> float:
 
 
 class InstanceRateLimit:
+    """Track when each Mastodon instance can receive another request."""
     def __init__(self) -> None:
         self.lock = Lock()
         self.until: dict[str, float] = {}
 
     def get(self, host: str, url: str, request: TimelineRequest) -> object:
+        """Return the backoff deadline for the supplied Mastodon instance."""
         with self.lock:
             if time() < self.until.get(host, 0):
                 return []
@@ -80,6 +94,7 @@ RATE_LIMIT = InstanceRateLimit()
 
 
 class MastodonSource:
+    """Fetch public hashtag posts from approved Mastodon instances."""
     name = "mastodon"
     excerpt_limit = MAX_COMMENT_BYTES
 
@@ -90,6 +105,7 @@ class MastodonSource:
 
     @timed_step("provider.mastodon.fetch")
     def fetch(self, category: str) -> list[SourceItem]:
+        """Fetch the bounded set of source items for a research category."""
         items = []
         seen = set()
         tags = hashtags(category)
@@ -120,6 +136,7 @@ class MastodonSource:
 
 
 class FakeMastodonSource:
+    """Serve fixed Mastodon items for mock research."""
     name = MastodonSource.name
     excerpt_limit = MastodonSource.excerpt_limit
 
@@ -127,4 +144,5 @@ class FakeMastodonSource:
         self.text = text
 
     def fetch(self, category: str) -> list[SourceItem]:
+        """Fetch the bounded set of source items for a research category."""
         return [SourceItem(self.text, "https://mastodon.social/@demo/1", "2026-01-01")]

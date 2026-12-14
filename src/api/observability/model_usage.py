@@ -10,12 +10,13 @@ from uuid import UUID
 from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, LLMResult
-from pydantic import BaseModel, Field
 
 from src.api.observability.langfuse_tracing import node_tokens
+from src.api.schemas.usage import AIUsage, ModelStepUsage
 
 
 class RunModelUsage(BaseCallbackHandler):
+    """Collect model dispatches, retries, and tokens for one run."""
     def __init__(self) -> None:
         self.model_attempts = 0
         self.llm_calls = 0
@@ -30,12 +31,14 @@ class RunModelUsage(BaseCallbackHandler):
         self._transport_retries = 0
 
     def restore(self, prior: AIUsage) -> None:
+        """Seed this collector with usage saved in an earlier checkpoint."""
         with self._lock:
             self._steps = {(row.step, row.provider, row.model): row.model_copy() for row in prior.steps}
             self._validation_retries = prior.validation_retries
             self._transport_retries = prior.transport_retries
 
     def dispatch(self, step: str, provider: Literal["groq", "workers_ai", "gemini"], model: str) -> None:
+        """Record a provider and model dispatch for the specified step."""
         key = (step, provider, model)
         with self._lock:
             row = self._steps.get(key)
@@ -49,6 +52,7 @@ class RunModelUsage(BaseCallbackHandler):
         self, step: str, provider: Literal["groq", "workers_ai", "gemini"], model: str,
         input_tokens: int | None, output_tokens: int | None,
     ) -> None:
+        """Tokenize the supplied text for lexical retrieval."""
         with self._lock:
             row = self._steps[step, provider, model]
             row.input_tokens += input_tokens or 0
@@ -60,10 +64,12 @@ class RunModelUsage(BaseCallbackHandler):
             counts.output += output_tokens or 0
 
     def validation_retry(self) -> None:
+        """Record an additional model validation attempt."""
         with self._lock:
             self._validation_retries += 1
 
     def snapshot(self, *, mock: bool, duration_ms: int) -> AIUsage:
+        """Return a usage projection with mode and run duration."""
         if mock:
             return AIUsage(mode="mock")
         with self._lock:
@@ -82,11 +88,13 @@ class RunModelUsage(BaseCallbackHandler):
         self, serialized: dict[str, Any], messages: list[list[BaseMessage]], *,
         run_id: UUID, metadata: dict[str, Any] | None = None, **kwargs: Any,
     ) -> None:
+        """Associate a LangChain callback run ID with the active model step."""
         if (metadata or {}).get("ls_provider") == "groq":
             self._groq_calls.add(run_id)
             self.llm_calls += len(messages)
 
     def on_llm_end(self, response: LLMResult, *, run_id: UUID, **kwargs: Any) -> None:
+        """Record token usage from the completed LangChain call."""
         if run_id not in self._groq_calls:
             return
         self._groq_calls.remove(run_id)
@@ -102,9 +110,11 @@ class RunModelUsage(BaseCallbackHandler):
                         break
 
     def on_llm_error(self, error: BaseException, *, run_id: UUID, **kwargs: Any) -> None:
+        """Clear the callback state for a failed LangChain call."""
         self._groq_calls.discard(run_id)
 
     def metrics(self) -> dict[str, int]:
+        """Return aggregated usage counts suitable for structured logs."""
         return {
             "model_attempts": self.model_attempts,
             "llm_calls": self.llm_calls,
@@ -115,27 +125,8 @@ class RunModelUsage(BaseCallbackHandler):
         }
 
 
-class ModelStepUsage(BaseModel):
-    step: str
-    provider: Literal["groq", "workers_ai", "gemini"]
-    model: str
-    input_tokens: int = 0
-    output_tokens: int = 0
-    model_calls: int = 0
-    calls_with_usage: int = 0
 
 
-class AIUsage(BaseModel):
-    mode: Literal["live", "mock"]
-    duration_ms: int = 0
-    input_tokens: int = 0
-    output_tokens: int = 0
-    model_calls: int = 0
-    calls_with_usage: int = 0
-    validation_retries: int = 0
-    transport_retries: int = 0
-    gemini_used: bool = False
-    steps: list[ModelStepUsage] = Field(default_factory=list)
 
 
 current_usage: ContextVar[RunModelUsage | None] = ContextVar("run_model_usage", default=None)

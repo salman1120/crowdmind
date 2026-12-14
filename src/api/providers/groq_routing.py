@@ -14,13 +14,24 @@ from groq import APIStatusError, GroqError
 from langchain_core.runnables import Runnable, RunnableLambda
 from langchain_groq import ChatGroq
 
-from src.api.providers.groq_budget import GroqBudget, ModelCapacityError, ModelRequestTooLarge, Reservation
-from src.api.providers.model_providers import (
-    GroqProvider, LiveProvider, Messages, Model, StructuredProvider, provider_failure_code, sampling_temperature,
-)
-from src.api.observability.model_usage import current_usage
 from src.api.core.rate_limit import RateLimitUnavailable
+from src.api.observability.model_usage import current_usage
 from src.api.observability.telemetry import event, model_call_context
+from src.api.providers.groq_budget import (
+    GroqBudget,
+    ModelCapacityError,
+    ModelRequestTooLarge,
+    Reservation,
+)
+from src.api.providers.model_providers import (
+    GroqProvider,
+    LiveProvider,
+    Messages,
+    Model,
+    StructuredProvider,
+    provider_failure_code,
+    sampling_temperature,
+)
 
 FAST_MODEL = "openai/gpt-oss-20b"
 REASONING_MODEL = "openai/gpt-oss-120b"
@@ -44,6 +55,7 @@ LIVE_RUN_STEPS = {
 
 
 def live_run_budget(kind: str, fast: str, reasoning: str) -> dict[str, int]:
+    """Return the estimated token allocations per model for one live graph run."""
     return {model: sum(STEP_LIMITS[step][0] for step in steps)
             for model, steps in zip((fast, reasoning), LIVE_RUN_STEPS[kind], strict=True)}
 
@@ -51,6 +63,7 @@ def live_run_budget(kind: str, fast: str, reasoning: str) -> dict[str, int]:
 
 @dataclass
 class StepReservation:
+    """Track the Groq allocation associated with one routed step."""
     name: str
     budget: GroqBudget
     deadline: float
@@ -65,11 +78,13 @@ _step: ContextVar[StepReservation | None] = ContextVar("groq_step", default=None
 
 
 class MeteredGroqClient:
+    """Forward Groq calls while enforcing reservation and usage accounting."""
     def __init__(self, client: Any, model: str) -> None:
         self.client = client
         self.model = model
 
     def create(self, **kwargs: Any) -> Any:
+        """Dispatch a metered Groq completion and settle its reservation."""
         step = _step.get()
         assert step is not None
         total, completion = STEP_LIMITS[step.name]
@@ -161,6 +176,7 @@ class MeteredGroqClient:
                       code="BUDGET_RECONCILIATION_FAILED", error=exc)
 
     def reserve(self, step: StepReservation, total: int) -> Reservation:
+        """Reserve model tokens for the supplied completion parameters."""
         held = step.held.get(self.model)
         if step.validation and held is not None:
             reservation = step.budget.claim_validation(held, total)
@@ -175,10 +191,12 @@ class MeteredGroqClient:
 
 
 def metered_groq(model: ChatGroq) -> GroqProvider:
+    """Wrap the given Groq client with per-step token accounting."""
     return GroqProvider(model.model_copy(update={"client": MeteredGroqClient(model.client, model.model_name)}))
 
 
 class GroqRouting:
+    """Select the configured fast or reasoning model for each graph step."""
     def __init__(self, fast: ChatGroq, reasoning: ChatGroq, fallback: StructuredProvider | None,
                  deadline: float, budget: GroqBudget, *, workers_ai: StructuredProvider | None = None,
                  queued: bool = False, claim_workers_fallback: Callable[[], bool] | None = None,
@@ -194,6 +212,7 @@ class GroqRouting:
 
     @contextmanager
     def step(self, name: str) -> Iterator[None]:
+        """Return the live provider for a required inference step."""
         scope = StepReservation(name, self.budget, self.deadline, reserve_validation=not self.queued,
                                 confirm_turn=self.confirm_turn)
         token = _step.set(scope)
@@ -207,10 +226,12 @@ class GroqRouting:
                 self.budget.release_validation(pending)
 
     def optional(self, schema: type[Model], model_name: str) -> Runnable[Messages, Model] | None:
+        """Return the configured routing for an optional inference step."""
         provider = next((item for item in (self.fast, self.reasoning) if item.model.model_name == model_name), None)
         return provider.structured(schema) if provider is not None else None
 
     def structured(self, schema: type[Model], *, reasoning: bool = False) -> Runnable[Messages, Model]:
+        """Return a runnable that validates provider output against the supplied schema."""
         primary, other = (self.reasoning, self.fast) if reasoning else (self.fast, self.reasoning)
         model = self.provider.ordered(schema, primary, other if primary.model.model_name != other.model.model_name else None)
 

@@ -1,3 +1,5 @@
+"""Apply ordered database migrations and track applied versions."""
+
 import logging
 import os
 from pathlib import Path
@@ -11,6 +13,7 @@ logger = logging.getLogger(__name__)
 
 
 def migrate(directory: Path = MIGRATIONS) -> None:
+    """Apply pending ordered SQL migrations using the configured database."""
     dsn = os.environ.get("DATABASE_URL", "").strip()
     if not dsn:
         return

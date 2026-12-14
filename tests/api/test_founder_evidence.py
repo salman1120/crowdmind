@@ -7,7 +7,8 @@ import pytest
 
 from src.api.research import research_providers
 from src.api.simulation.demographics import sample_profiles
-from src.api.research.founder_evidence import FounderCSV, founder_filter
+from src.api.schemas.founder import FounderCSV
+from src.api.research.founder_evidence import founder_filter
 from src.api.research.evidence import ResearchUnavailable
 from src.api.storage.runs import RunStore, get_store
 from src.api.schemas.product import IdeaInput

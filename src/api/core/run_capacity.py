@@ -46,12 +46,14 @@ return count
 
 
 class RedisRunCapacity:
+    """Maintain the shared active-run lease set with Redis."""
     def __init__(self, url: str, token: str, *, lease_ms: int = LEASE_SECONDS * 1000) -> None:
         self.url = url
         self.token = token
         self.lease_ms = lease_ms
 
     def sync(self, limit: int, claim: str, active: tuple[str, ...], retired: tuple[str, ...]) -> int:
+        """Apply a lease action and return the resulting shared count."""
         command: list[str | int] = [
             "EVAL", SYNC_CAPACITY, 1, REDIS_KEY, claim, limit, self.lease_ms, len(retired), *retired, *active,
         ]
@@ -59,6 +61,7 @@ class RedisRunCapacity:
 
 
 class RunCapacity:
+    """Track owned capacity leases and coordinate them with the shared pool."""
     def __init__(self, limit: int, redis: RedisRunCapacity | None = None) -> None:
         self.limit = limit
         self.redis = redis
@@ -70,6 +73,7 @@ class RunCapacity:
 
     @classmethod
     def from_env(cls, limit: int) -> "RunCapacity":
+        """Build a capacity pool from runtime settings and the configured slot limit."""
         try:
             backend = RedisRunCapacity(*UpstashRateLimiter.settings())
         except RateLimitUnavailable:
@@ -106,6 +110,7 @@ class RunCapacity:
         return result
 
     async def try_acquire(self) -> str | None:
+        """Return a new capacity lease if a slot is available, or None."""
         async with self._lock:
             if len(self._active) >= self.limit:
                 return None
@@ -122,6 +127,7 @@ class RunCapacity:
             return token
 
     async def acquire(self) -> str:
+        """Wait for and return a capacity lease."""
         while True:
             token = await self.try_acquire()
             if token is not None:
@@ -134,6 +140,7 @@ class RunCapacity:
             self._retired[token] = monotonic() + LEASE_SECONDS
 
     async def release(self, token: str) -> None:
+        """Release the supplied reservation or lease from its owning pool."""
         async with self._lock:
             if token in self._active:
                 self._active.remove(token)
@@ -142,21 +149,25 @@ class RunCapacity:
                     await self._sync()
 
     async def count(self) -> int:
+        """Return the current active slot count."""
         async with self._lock:
             shared = await self._sync()
             return len(self._active) if shared is None else shared
 
     async def renew(self) -> None:
+        """Renew the active Redis leases still held by this process."""
         async with self._lock:
             if self._active or self._retired:
                 await self._sync()
 
     async def maintain(self) -> None:
+        """Keep renewing local leases until the maintenance task is cancelled."""
         while True:
             await asyncio.sleep(RENEW_SECONDS)
             await self.renew()
 
     async def close(self) -> None:
+        """Release resources and outstanding leases owned by this instance."""
         async with self._lock:
             for token in self._active:
                 self._retire(token)

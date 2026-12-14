@@ -5,9 +5,14 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 
-from src.api.research.evidence import Comment, ResearchSource, ResearchUnavailable, clean_source_items
-from src.api.research.stack_exchange_source import site_for_category
 from src.api.observability.telemetry import event
+from src.api.research.evidence import (
+    ResearchSource,
+    ResearchUnavailable,
+    clean_source_items,
+)
+from src.api.research.stack_exchange_source import site_for_category
+from src.api.schemas.evidence import Comment
 
 MAX_TOOL_CALLS = 4
 LOCAL_TOOL_CALLS = 2
@@ -16,6 +21,7 @@ MOCK_PLAN = ("youtube", "hacker_news", "play_store", "dataset")
 
 
 def select_tools(category: str, *, local: bool) -> dict[str, str]:
+    """Choose a bounded set of research adapters for the supplied category."""
     words = set(re.findall(r"[a-z0-9]+", category.casefold()))
     tools = {"youtube": "consumer_experience"}
     if local:
@@ -34,10 +40,12 @@ def select_tools(category: str, *, local: bool) -> dict[str, str]:
 
 
 class ResearchAgent:
+    """Collect comments through the category's selected source tools."""
     def __init__(self) -> None:
         self.remaining = MAX_TOOL_CALLS
 
     def collect(self, category: str, sources: tuple[ResearchSource, ...], *, local: bool) -> list[Comment]:
+        """Return normalized comments from the allowed tool calls."""
         available = {source.name: source for source in sources}
         choices = select_tools(category, local=local)
         limit = min(self.remaining, LOCAL_TOOL_CALLS) if local else self.remaining

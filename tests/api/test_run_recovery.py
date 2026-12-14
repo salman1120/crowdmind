@@ -7,7 +7,7 @@ import pytest
 from fastapi import FastAPI
 
 from src.api.simulation import execution
-from src.api.observability.model_usage import AIUsage
+from src.api.schemas.usage import AIUsage
 from src.api.storage.run_checkpoint import CheckpointSaver
 from src.api.core.run_capacity import RunCapacity
 from src.api.storage.runs import RunStore

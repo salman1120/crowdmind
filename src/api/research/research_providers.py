@@ -1,11 +1,13 @@
+"""Live research indexing and retrieval over Cloudflare and Qdrant."""
+
 import json
 import logging
 import math
 import os
 import re
 from collections.abc import Callable
-from contextlib import AbstractContextManager
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import AbstractContextManager
 from contextvars import copy_context
 from datetime import UTC, datetime
 from functools import lru_cache, partial
@@ -14,24 +16,52 @@ from time import time
 from urllib.parse import quote
 from uuid import UUID, uuid5
 
+from src.api.observability.telemetry import event, timed_step
 from src.api.research.app_store_source import AppStoreSource
 from src.api.research.bluesky_source import bluesky_source
-from src.api.storage.category_cache import CategoryBatch, CategoryCache, CategoryMatch, PostgresCategoryCache
-from src.api.research.extra_review_sources import PACKAGE, DatasetSource, PlayStoreSource, category_key
+from src.api.research.evidence import (
+    InsufficientEvidence,
+    ResearchSource,
+    ResearchUnavailable,
+)
+from src.api.research.extra_review_sources import (
+    PACKAGE,
+    DatasetSource,
+    PlayStoreSource,
+    category_key,
+)
 from src.api.research.founder_evidence import founder_filter
+from src.api.research.hacker_news_source import HackerNewsSource
 from src.api.research.hybrid_search import (
-    BM25, CANDIDATE_LIMIT, EVIDENCE_LIMIT, MIN_RELEVANT_SOURCES, add_broader_sources,
-    choose_sources, chunk_corpus, fuse_rankings,
+    BM25,
+    CANDIDATE_LIMIT,
+    EVIDENCE_LIMIT,
+    MIN_RELEVANT_SOURCES,
+    add_broader_sources,
+    choose_sources,
+    chunk_corpus,
+    fuse_rankings,
 )
 from src.api.research.mastodon_source import MastodonSource
 from src.api.research.query_embeddings import QueryEmbeddingCache
-from src.api.research.hacker_news_source import HackerNewsSource
-from src.api.research.evidence import Comment, InsufficientEvidence, ResearchSource, ResearchUnavailable
 from src.api.research.research_agent import ResearchAgent, select_tools
-from src.api.research.research_http import ProviderHttpError, request_json, request_private_json
-from src.api.research.stack_exchange_source import StackExchangeSource, site_for_category
+from src.api.research.research_http import (
+    ProviderHttpError,
+    request_json,
+    request_private_json,
+)
+from src.api.research.stack_exchange_source import (
+    StackExchangeSource,
+    site_for_category,
+)
 from src.api.research.youtube_source import YouTubeSource
-from src.api.observability.telemetry import event, timed_step
+from src.api.schemas.evidence import Comment
+from src.api.storage.category_cache import (
+    CategoryBatch,
+    CategoryCache,
+    CategoryMatch,
+    PostgresCategoryCache,
+)
 
 EMBEDDING_MODEL = "@cf/baai/bge-small-en-v1.5"
 RERANK_MODEL = "@cf/baai/bge-reranker-base"
@@ -43,10 +73,12 @@ logger = logging.getLogger(__name__)
 
 def comment_point_id(batch_id: UUID, category: str, ref: str) -> str:
     # One run may index a city batch and an India-wide fallback batch; keep their points distinct.
+    """Return the stable Qdrant point ID for a research comment."""
     return str(uuid5(batch_id, f"{category}\0{ref}"))
 
 
 def qdrant_settings() -> tuple[str, str]:
+    """Return the configured Qdrant endpoint and credentials or fail when missing."""
     url = os.environ.get("QDRANT_URL", "").rstrip("/")
     key = os.environ.get("QDRANT_API_KEY", "")
     if not url.startswith("https://") or not key:
@@ -56,6 +88,7 @@ def qdrant_settings() -> tuple[str, str]:
 
 
 def cloudflare_model_url(account: str, model: str = EMBEDDING_MODEL) -> str:
+    """Build the Workers AI endpoint for an account and model."""
     return (
         f"https://api.cloudflare.com/client/v4/accounts/{quote(account, safe='')}"
         f"/ai/run/{model}"
@@ -64,6 +97,7 @@ def cloudflare_model_url(account: str, model: str = EMBEDDING_MODEL) -> str:
 
 @timed_step("provider.cloudflare.embed")
 def embed_texts(url: str, token: str, texts: list[str]) -> list[list[float]]:
+    """Return live embeddings for the supplied research texts."""
     vectors: list[list[float]] = []
     for start in range(0, len(texts), EMBED_BATCH):
         batch = texts[start:start + EMBED_BATCH]
@@ -86,6 +120,7 @@ def embed_texts(url: str, token: str, texts: list[str]) -> list[list[float]]:
 
 @timed_step("provider.cloudflare.rerank")
 def rerank_texts(url: str, token: str, query: str, passages: list[str]) -> list[tuple[int, float]]:
+    """Return the provider ranking for candidate excerpts and one query."""
     if not passages:
         return []
     response = request_json(
@@ -112,6 +147,7 @@ def rerank_texts(url: str, token: str, query: str, passages: list[str]) -> list[
 
 @lru_cache(maxsize=4)
 def prepare_collection(base: str, key: str) -> None:
+    """Ensure the configured Qdrant collection supports research indexing."""
     headers = {"api-key": key}
     try:
         request_json(base, headers)
@@ -135,6 +171,7 @@ def prepare_collection(base: str, key: str) -> None:
 
 
 class LiveResearch:
+    """Collect, index, and retrieve evidence with the configured live providers."""
     def __init__(
         self, run_id: UUID, cache: CategoryCache | None = None, *, sources: tuple[ResearchSource, ...] | None = None,
         owner_id: UUID | None = None, founder_rows: list[Comment] | None = None,
@@ -194,10 +231,12 @@ class LiveResearch:
         self.batch_committed = False
 
     def embed(self, texts: list[str]) -> list[list[float]]:
+        """Embed the supplied text using the configured live embedding model."""
         return embed_texts(self.cloudflare_url, self.cloudflare_token, texts)
 
     @timed_step("provider.qdrant.request")
     def qdrant(self, path: str, method: str, body: object) -> dict:
+        """Run a request against the configured research vector collection."""
         return request_json(
             f"{self.qdrant_base}{path}", {"api-key": self.qdrant_key}, method=method, body=body
         )
@@ -214,9 +253,11 @@ class LiveResearch:
         return CategoryMatch(scope, lambda: self.embed([category])[0])
 
     def index(self, category: str) -> list[Comment]:
+        """Build the category corpus and return its indexed evidence."""
         return self._index(category, match=self._category_match(category))
 
     def index_without_semantic(self, category: str) -> list[Comment]:
+        """Build an evidence corpus without querying the semantic cache."""
         return self._index(category, match=None)
 
     def _index(self, category: str, *, match: CategoryMatch | None) -> list[Comment]:
@@ -251,6 +292,7 @@ class LiveResearch:
         return [*public_comments, *self.founder_points.values()]
 
     def index_local(self, category: str) -> list[Comment]:
+        """Seed the run-local corpus with the supplied comments."""
         self.local = True
         try:
             return self.index(category)
@@ -258,6 +300,7 @@ class LiveResearch:
             self.local = False
 
     def index_founder(self) -> None:
+        """Index founder comments under the current run and owner scope."""
         if self.owner_id is None or self.founder_write is None:
             raise ResearchUnavailable()
         points = {comment_point_id(self.run_id, "founder", row.ref): row for row in self.founder_rows}
@@ -283,6 +326,7 @@ class LiveResearch:
         self.founder_created_at = datetime.fromtimestamp(observed_at, UTC)
 
     def refresh(self) -> CategoryBatch:
+        """Refresh the active research corpus for a category."""
         observed_at = datetime.now(UTC)
         sources = self.sources
         if package := self.play_packages.get(category_key(self.category)):
@@ -309,6 +353,7 @@ class LiveResearch:
         return CategoryBatch(self.run_id, comments, observed_at)
 
     def retrieve(self, queries: list[str], *, limit: int = EVIDENCE_LIMIT) -> list[list[Comment]]:
+        """Return bounded evidence matches for each query."""
         if not queries:
             return []
         limit = min(limit, EVIDENCE_LIMIT)
@@ -326,6 +371,7 @@ class LiveResearch:
         return [group[:limit] if len(group) >= MIN_RELEVANT_SOURCES else [] for group in results]
 
     def rank_queries(self, queries: list[str], limit: int) -> list[list[Comment]]:
+        """Rank bounded candidate sets for the supplied persona queries."""
         vector_rankings = self.vector_rankings(queries)
         if not any(vector_rankings):
             return [[] for _ in queries]
@@ -346,6 +392,7 @@ class LiveResearch:
             return [future.result() for future in futures]
 
     def vector_rankings(self, queries: list[str]) -> list[list[str]]:
+        """Return category-scoped vector search results for the query embeddings."""
         indexed_category = self.indexed_category or self.category
         public_restrictions = [
             {"key": "run_id", "match": {"value": str(self.batch_id)}},
@@ -399,6 +446,7 @@ class LiveResearch:
         return rankings
 
     def close(self) -> None:
+        """Release resources and outstanding leases owned by this instance."""
         if not self.upsert_attempted or self.batch_committed:
             return
         try:

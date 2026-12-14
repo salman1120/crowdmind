@@ -92,6 +92,7 @@ UNITS_MS = {"ms": 1, "s": 1000, "m": 60_000, "h": 3_600_000}
 
 
 def reset_ms(value: str | None) -> int:
+    """Return the next applicable budget reset time in milliseconds."""
     if not value or len(value) > 32:
         return 60_000
     parts = DURATION_PART.findall(value)
@@ -101,12 +102,14 @@ def reset_ms(value: str | None) -> int:
 
 
 def remaining_tokens(value: str | None) -> int:
+    """Return available tokens after applying the configured budget and usage."""
     if value is None or not value.isascii() or not value.isdecimal() or len(value) > 10:
         return -1
     return int(value)
 
 
 class ModelCapacityError(Exception):
+    """Raised when model dispatch exceeds the available provider budget."""
     def __init__(self, retry_after: int = 60) -> None:
         self.retry_after = retry_after
 
@@ -117,18 +120,22 @@ class ModelRequestTooLarge(Exception):
 
 @dataclass(frozen=True)
 class Reservation:
+    """Track budget reserved for an inference call and its validation retry."""
     model: str
     debit: str
     validation: str | None = None
 
 
 class GroqBudget:
+    """Reserve and settle per-model Groq token allocations in Redis."""
     minute_ms = 60_000
 
     def has_headroom(self, allocations: dict[str, int]) -> bool:
+        """Return whether all requested model allocations fit the current budget."""
         return all(self.command(model, "check", amount=tokens, count=8) == 0 for model, tokens in allocations.items())
 
     def daily_usage(self, model: str) -> int:
+        """Read today's recorded token use for the given model."""
         url, token = UpstashRateLimiter.settings()
         return UpstashRateLimiter.eval_command(url, token, [
             "EVAL", DAILY_USAGE, 1, f"crowdmind:groq:{{{model}}}:ledger",
@@ -136,6 +143,7 @@ class GroqBudget:
 
     def command(self, model: str, action: str, debit: str = "", hold: str = "", amount: int = 0,
                 count: int = 1, remaining: int = -1, reset: int = 60_000, provider_limit: int = 8_000) -> int:
+        """Execute a model budget operation against Redis."""
         url, token = UpstashRateLimiter.settings()
         key = f"crowdmind:groq:{{{model}}}"
         return UpstashRateLimiter.eval_command(url, token, [
@@ -144,6 +152,7 @@ class GroqBudget:
         ], 60)
 
     def reserve(self, model: str, tokens: int, *, validation: bool = False) -> Reservation:
+        """Reserve the estimated tokens for a dispatch or raise a capacity error."""
         identifier = uuid4().hex
         debit = f"{identifier}:r:{tokens}"
         hold = f"{identifier}-validation:r:{tokens}" if validation else None
@@ -153,6 +162,7 @@ class GroqBudget:
         return Reservation(model, debit, hold)
 
     def claim_validation(self, reservation: Reservation, tokens: int) -> Reservation:
+        """Claim the reserved validation retry for the current run step."""
         assert reservation.validation is not None
         wait = self.command(reservation.model, "claim", reservation.validation, amount=tokens)
         if wait:
@@ -161,6 +171,7 @@ class GroqBudget:
 
     def settle(self, reservation: Reservation, actual: int | None, remaining: str | None,
                reset: str | None, limit: str | None) -> None:
+        """Reconcile a model reservation with the provider's reported usage."""
         identifier = reservation.debit.split(":", 1)[0]
         limit_tokens = remaining_tokens(limit)
         self.command(reservation.model, "settle", reservation.debit, identifier,
@@ -168,13 +179,16 @@ class GroqBudget:
                      reset=reset_ms(reset), provider_limit=limit_tokens if limit_tokens > 0 else PUBLISHED_MINUTE_LIMIT)
 
     def release_undispatched(self, reservation: Reservation) -> None:
+        """Return an allocation that was reserved but never dispatched."""
         self.release(reservation.model, reservation.debit, reservation.validation or "")
 
     def release_validation(self, reservation: Reservation) -> None:
+        """Return any unused validation-retry reservation."""
         if reservation.validation is not None:
             self.release(reservation.model, hold=reservation.validation)
 
     def release(self, model: str, debit: str = "", hold: str = "") -> None:
+        """Release the unused remainder of a Groq reservation."""
         try:
             self.command(model, "release", debit, hold=hold)
         except RateLimitUnavailable:

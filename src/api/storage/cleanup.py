@@ -9,10 +9,14 @@ from time import monotonic
 import psycopg
 
 from src.api.core.live_queue import expire_queued_runs
-from src.api.research.evidence import ResearchUnavailable
-from src.api.research.research_providers import ProviderHttpError, qdrant_settings, request_json
 from src.api.observability.error_tracking import report_failure
 from src.api.observability.telemetry import event, timed_step
+from src.api.research.evidence import ResearchUnavailable
+from src.api.research.research_providers import (
+    ProviderHttpError,
+    qdrant_settings,
+    request_json,
+)
 
 CLEANUP_LOCK = 448_710_769_751
 BATCH_SIZE = 1000
@@ -92,11 +96,13 @@ FROM batch WHERE report.run_id = batch.run_id
 
 
 def cleanup_enabled() -> bool:
+    """Return whether the retention worker is configured to run."""
     value = os.environ.get("CLEANUP_ENABLED")
     return value.strip().lower() == "true" if value is not None else os.environ.get("AI_MODE") == "live"
 
 
 def cleanup_interval() -> int:
+    """Return the configured retention cycle interval."""
     value = os.environ.get("CLEANUP_INTERVAL_SECONDS", str(DEFAULT_INTERVAL))
     try:
         seconds = int(value)
@@ -106,6 +112,7 @@ def cleanup_interval() -> int:
 
 
 def cleanup_vectors(cutoff: int, now: int) -> bool:
+    """Remove expired research vectors for the specified cutoff."""
     base, key = qdrant_settings()
     try:
         response = request_json(
@@ -129,6 +136,7 @@ def cleanup_vectors(cutoff: int, now: int) -> bool:
 
 @timed_step("retention.database")
 def cleanup_once() -> None:
+    """Run one retention pass for expired run and research records."""
     started = monotonic()
     with psycopg.connect(os.environ["DATABASE_URL"], autocommit=True, connect_timeout=5) as conn:
         row = conn.execute("SELECT pg_try_advisory_lock(%s), clock_timestamp()", (CLEANUP_LOCK,)).fetchone()
@@ -164,6 +172,7 @@ def cleanup_once() -> None:
 
 
 async def cleanup_loop() -> None:
+    """Repeat retention passes at the configured interval until cancelled."""
     while True:
         started = monotonic()
         try:

@@ -4,11 +4,12 @@ import hashlib
 import json
 from decimal import Decimal
 
-from src.api.research.evidence import Comment
+from src.api.schemas.evidence import Comment
 from src.api.schemas.product import IdeaInput
 
 
 def response_key(idea: IdeaInput, live: bool, founder_rows: list[Comment] | None) -> str:
+    """Hash owner-run request inputs used for exact report-cache matching."""
     payload = [
         "product-v1", live, idea.name, idea.description, idea.target_customer,
         f"{Decimal(idea.price_inr):.2f}", idea.category or "",

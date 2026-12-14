@@ -173,7 +173,8 @@ def test_ordered_fallback_retries_gemini_once_within_deadline(status, delay, rem
 @pytest.mark.parametrize(("status", "has_workers"), [(429, True), (503, True), (429, False)])
 def test_dispatched_groq_error_survives_denied_retry(status, has_workers, monkeypatch):
     from src.api.providers.groq_budget import ModelCapacityError
-    from src.api.providers.model_providers import ProviderFailureCode, RoutedCapacityError
+    from src.api.schemas.provider_status import ProviderFailureCode
+    from src.api.providers.model_providers import RoutedCapacityError
 
     response = httpx.Response(status, headers={"Retry-After": "7"},
                               request=httpx.Request("POST", "https://test.example"))

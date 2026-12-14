@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 
 from src.api.research.extra_review_sources import DatasetSource, PlayStoreSource
-from src.api.research.evidence import MockResearch, ResearchUnavailable, SourceItem, clean_source_items
+from src.api.research.evidence import MockResearch, ResearchUnavailable, clean_source_items
+from src.api.schemas.evidence import SourceItem
 from src.api.research.research_agent import MAX_TOOL_CALLS, MOCK_PLAN, ResearchAgent
 
 

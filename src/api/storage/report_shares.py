@@ -3,50 +3,42 @@
 import hashlib
 import hmac
 import os
-from dataclasses import dataclass
 from time import time
 from uuid import UUID
 
-from pydantic import BaseModel, Field
-
 from src.api.research.evidence import clean_text
-from src.api.schemas.product import BetterOffer, Citation, ConfidenceRange, Decision, PanelReport, SimulationResult
+from src.api.schemas.product import BetterOffer, SimulationResult
+from src.api.schemas.shares import SharedCustomer, SharedReport, ShareKey
 
 SHARE_LIFETIME_SECONDS = 7 * 24 * 3600
 
 
 class ShareUnavailable(Exception):
+    """Raised when a signed report cannot be retrieved from storage."""
     pass
 
 
-class ShareInput(BaseModel):
-    token: str = Field(min_length=1, max_length=180, repr=False)
 
 
-class ShareLink(BaseModel):
-    token: str
-    expires_at: int
 
 
-@dataclass(frozen=True)
-class ShareKey:
-    run_id: UUID
-    nonce: UUID
-    expires_at: int
 
 
 def share_secret() -> bytes | None:
+    """Return the sufficiently long configured signing secret, or None."""
     secret = os.getenv("REPORT_SHARE_SECRET", "").encode()
     return secret if len(secret) >= 32 else None
 
 
 def sign_share(key: ShareKey, secret: bytes) -> str:
+    """Return a signed public link token for the supplied share key."""
     body = f"v1.{key.run_id.hex}.{key.nonce.hex}.{key.expires_at}"
     signature = hmac.new(secret, body.encode(), hashlib.sha256).hexdigest()
     return f"{body}.{signature}"
 
 
 def verify_share(token: str, secret: bytes) -> ShareKey | None:
+    """Return a verified, unexpired share key or None for an invalid token."""
     body, _, signature = token.rpartition(".")
     expected = hmac.new(secret, body.encode(), hashlib.sha256).hexdigest()
     if len(signature) != 64 or not signature.isascii() or not hmac.compare_digest(expected, signature):
@@ -61,21 +53,12 @@ def verify_share(token: str, secret: bytes) -> ShareKey | None:
         return None
 
 
-class SharedCustomer(BaseModel):
-    name: str
-    decision: Decision
-    reason: str
-    citation: Citation | None
 
 
-class SharedReport(BaseModel):
-    buyPercent: int
-    confidence_range: ConfidenceRange
-    customers: list[SharedCustomer]
-    report: PanelReport | None
 
 
 def public_report(result: SimulationResult, *, founder_run: bool) -> SharedReport:
+    """Return the public projection with founder evidence removed."""
     private_evidence = founder_run or bool(result.evidence and result.evidence.has_founder_evidence) or any(
         customer.citation and customer.citation.source == "founder" for customer in result.customers
     )

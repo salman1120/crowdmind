@@ -11,22 +11,24 @@ from uuid import UUID
 from fastapi import FastAPI
 from fastapi.concurrency import run_in_threadpool
 
-from src.api.storage.cleanup import cleanup_enabled, cleanup_loop
-from src.api.observability.error_tracking import configure_error_tracking, report_failure
-from src.api.providers.gemini_startup import check_gemini_startup
-from src.api.storage.migrate import migrate
+from src.api.core.config import require_https_origin
 from src.api.core.platform_status import StatusCache
 from src.api.core.run_capacity import RunCapacity
-
+from src.api.observability.error_tracking import (
+    configure_error_tracking,
+    report_failure,
+)
 from src.api.observability.telemetry import event
-from src.api.core.config import require_https_origin
+from src.api.providers.gemini_startup import check_gemini_startup
 from src.api.simulation.execution import recover_at_startup
-
+from src.api.storage.cleanup import cleanup_enabled, cleanup_loop
+from src.api.storage.migrate import migrate
 
 MAX_ACTIVE_SIMULATIONS = 5
 
 
 def supervise_task(task: asyncio.Task[None], step: str, run_id: UUID | None = None) -> None:
+    """Attach a callback that reports an uncaught task error with safe identifiers."""
     def completed(finished: asyncio.Task[None]) -> None:
         if not finished.cancelled() and (exc := finished.exception()) is not None:
             event(logging.ERROR, step, "failed", run_id=run_id, code="BACKGROUND_TASK_FAILED", error=exc)
@@ -37,6 +39,7 @@ def supervise_task(task: asyncio.Task[None], step: str, run_id: UUID | None = No
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Initialize dependencies on startup and drain background work at shutdown."""
     configure_error_tracking()
     started = monotonic()
     event(logging.INFO, "api.startup", "started")

@@ -1,7 +1,8 @@
 from time import time
 
 from src.api.core import rate_limit
-from src.api.storage.report_shares import SHARE_LIFETIME_SECONDS, ShareKey, share_secret, sign_share, verify_share
+from src.api.storage.report_shares import SHARE_LIFETIME_SECONDS, share_secret, sign_share, verify_share
+from src.api.schemas.shares import ShareKey
 from tests.api.test_auth_runs import IDEA
 from tests.api.test_auth_runs import auth_client, postgres_user  # noqa: F401
 from tests.api.test_simulate import wait_for_run

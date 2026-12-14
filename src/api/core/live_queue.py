@@ -8,7 +8,12 @@ from uuid import UUID
 import psycopg
 from psycopg.rows import tuple_row
 
-from src.api.core.rate_limit import LIVE_QUEUE_KEY, LIVE_QUEUE_SECONDS, RateLimitUnavailable, UpstashRateLimiter
+from src.api.core.rate_limit import (
+    LIVE_QUEUE_KEY,
+    LIVE_QUEUE_SECONDS,
+    RateLimitUnavailable,
+    UpstashRateLimiter,
+)
 
 LEASE_SECONDS = 120
 POLL_SECONDS = 3
@@ -62,11 +67,13 @@ return ((rank + 1) * 1000 + redis.call('ZCARD', KEYS[1])) * 10 + (available and 
 
 @dataclass(frozen=True)
 class QueuePosition:
+    """Queue position and estimated wait for an admitted live run."""
     position: int
     total: int
     estimated_wait_seconds: int
 
     def payload(self) -> dict[str, int]:
+        """Return the public queue snapshot as integer fields."""
         return {"position": self.position, "total": self.total, "estimated_wait_seconds": self.estimated_wait_seconds}
 
 
@@ -75,6 +82,7 @@ class QueuePosition:
 def expire_queued_runs(
     conn: psycopg.Connection[Any], user_id: UUID | None = None, *, run_id: UUID | None = None,
 ) -> int:
+    """Remove expired entries from the Redis waiting set."""
     with conn.transaction(), conn.cursor(row_factory=tuple_row) as cursor:
         rows = cursor.execute("""
             UPDATE private.runs
@@ -97,7 +105,9 @@ def expire_queued_runs(
 
 
 class LiveQueue:
+    """Coordinate durable run order and exclusive model leases in Redis."""
     def command(self, run: UUID, owner: str, action: str, entries: Sequence[tuple[int, UUID]] = ()) -> int:
+        """Apply the named queue operation for a run and lease owner."""
         url, token = UpstashRateLimiter.settings()
         return UpstashRateLimiter.eval_command(url, token, [
             "EVAL", QUEUE, 3, LIVE_QUEUE_KEY, LEASE_KEY, f"{{crowdmind:live-run-budget:v1}}:fallback:{run}",
@@ -107,6 +117,7 @@ class LiveQueue:
         ], 2**53 - 1)
 
     def active_owner(self) -> tuple[UUID, str] | None:
+        """Return the current model lease owner when the run holds it."""
         url, token = UpstashRateLimiter.settings()
         value = UpstashRateLimiter.command_result(url, token, ["GET", LEASE_KEY])
         if value is None:
@@ -120,6 +131,7 @@ class LiveQueue:
 
     @staticmethod
     def position(value: int) -> QueuePosition:
+        """Return the run's position and wait estimate, or None when absent."""
         position, total = divmod(value // 10, 1000)
         # A slot ahead can use up to 85 seconds, plus a short budget-recovery delay.
         estimate = (position - 1) * 90 or (60 if value % 10 == 0 else 90)

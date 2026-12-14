@@ -1,14 +1,20 @@
-from collections import defaultdict
+"""Pydantic contracts for product inputs, persona responses, debates, and purchase-intent reports."""
+
 from decimal import Decimal
-from math import sqrt
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
-
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 from pydantic_core import PydanticCustomError
 
-from src.api.simulation.demographics import PersonaProfile
 from src.api.core.input_policy import contains_instruction_override
+from src.api.schemas.personas import PersonaProfile
 
 RequiredText = Annotated[str, StringConstraints(strict=True, strip_whitespace=True, min_length=1, max_length=500)]
 CategoryText = Annotated[str, StringConstraints(strict=True, strip_whitespace=True, max_length=500)]
@@ -18,6 +24,7 @@ DebateText = Annotated[str, StringConstraints(strict=True, strip_whitespace=True
 ObjectionText = Annotated[str, StringConstraints(strict=True, strip_whitespace=True, min_length=1, max_length=60)]
 
 
+#: Product idea, target audience, INR price, and optional category.
 class IdeaInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -30,6 +37,7 @@ class IdeaInput(BaseModel):
     @field_validator("name", "description", "target_customer", "category")
     @classmethod
     def reject_instruction_overrides(cls, value: str | None) -> str | None:
+        """Return input text unchanged or reject embedded instruction overrides."""
         if value is not None and contains_instruction_override(value):
             raise PydanticCustomError(
                 "instruction_override", "Remove instructions to the AI, requests for secrets, or encoded text."
@@ -39,11 +47,13 @@ class IdeaInput(BaseModel):
     @field_validator("price_inr")
     @classmethod
     def require_positive_price(cls, value: str) -> str:
+        """Preserve the submitted price string after rejecting a nonpositive price."""
         if Decimal(value) <= 0:
             raise ValueError("Price must be positive")
         return value
 
 
+#: Source excerpt and attribution displayed with a customer's reason.
 class Citation(BaseModel):
     quote: str | None
     video_url: str
@@ -55,6 +65,7 @@ class Citation(BaseModel):
     is_fixture: bool = False
 
 
+#: Structured customer response before server-side citation binding.
 class CustomerDraft(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -64,11 +75,13 @@ class CustomerDraft(BaseModel):
     evidence_ref: RequiredText | None = None
 
 
+#: Customer response with optional validated citation and demographic profile.
 class Customer(CustomerDraft):
     citation: Citation | None = None
     profile: PersonaProfile | None = None
 
 
+#: Structured category search phrase with an optional city.
 class SearchPhrase(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -76,6 +89,7 @@ class SearchPhrase(BaseModel):
     city: str | None = None
 
 
+#: Validated set of five distinct customer drafts.
 class PersonaPanel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -83,6 +97,7 @@ class PersonaPanel(BaseModel):
 
     @model_validator(mode="after")
     def validate_panel(self) -> "PersonaPanel":
+        """Return the panel or reject incorrect size or duplicate names."""
         if len(self.customers) != 5:
             raise ValueError("Exactly five customers are required")
         if len({customer.name.casefold() for customer in self.customers}) != 5:
@@ -90,11 +105,13 @@ class PersonaPanel(BaseModel):
         return self
 
 
+#: Lower and upper purchase-intent confidence bounds in percent.
 class ConfidenceRange(BaseModel):
     low_percent: float
     high_percent: float
 
 
+#: Report metadata describing the research corpus and the search scope.
 class EvidenceSummary(BaseModel):
     search_phrase: str
     from_cache: Literal["exact", "semantic"] | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -113,6 +130,7 @@ class EvidenceSummary(BaseModel):
     city_mentions: int = 0
 
 
+#: One persona's debate argument, vote, and optional objection.
 class DebateTurn(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -122,6 +140,7 @@ class DebateTurn(BaseModel):
     objection: ObjectionText | None
 
 
+#: Structured recommended change to the price or plan.
 class BetterOffer(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -131,6 +150,7 @@ class BetterOffer(BaseModel):
 
     @model_validator(mode="after")
     def validate_price(self) -> "BetterOffer":
+        """Return the offer or reject a missing required price or a nonpositive price."""
         if self.price_inr is None and self.kind == "price":
             raise ValueError("A price offer requires an INR amount")
         if self.price_inr is not None and Decimal(self.price_inr) <= 0:
@@ -138,6 +158,7 @@ class BetterOffer(BaseModel):
         return self
 
 
+#: Ordered customer debate turns and the resulting proposed offer.
 class DebateRound(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -147,15 +168,18 @@ class DebateRound(BaseModel):
     @field_validator("turns")
     @classmethod
     def order_turns(cls, turns: list[DebateTurn]) -> list[DebateTurn]:
+        """Return one turn per persona ordered by ID or reject invalid coverage."""
         if len(turns) != 5 or {turn.persona_id for turn in turns} != {1, 2, 3, 4, 5}:
             raise ValueError("A debate round requires one turn for each persona")
         return sorted(turns, key=lambda turn: turn.persona_id)
 
     @property
     def vote_vector(self) -> tuple[Decision, ...]:
+        """Return the ordered decisions for checking when debate votes stabilize."""
         return tuple(turn.decision for turn in self.turns)
 
 
+#: One structured response in a repeated persona vote.
 class PersonaAnswer(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -164,6 +188,7 @@ class PersonaAnswer(BaseModel):
     reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
 
+#: Validated repeated answers used to determine the persona's vote.
 class PersonaAnswers(BaseModel):
     model_config = ConfigDict(extra="forbid")
     answers: list[PersonaAnswer]
@@ -171,11 +196,13 @@ class PersonaAnswers(BaseModel):
     @field_validator("answers")
     @classmethod
     def order_answers(cls, answers: list[PersonaAnswer]) -> list[PersonaAnswer]:
+        """Sort answers by persona ID and reject missing or duplicate personas."""
         if len(answers) != 5 or {answer.persona_id for answer in answers} != {1, 2, 3, 4, 5}:
             raise ValueError("Need one answer per persona")
         return sorted(answers, key=lambda answer: answer.persona_id)
 
 
+#: One persona's affordability or other decision blocker.
 class BiasFlag(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -183,16 +210,19 @@ class BiasFlag(BaseModel):
     blocker: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
 
+#: Structured set of model-proposed bias recheck flags.
 class BiasFlags(BaseModel):
     model_config = ConfigDict(extra="forbid")
     flags: list[BiasFlag] = Field(max_length=5)
 
 
+#: Count and percentage of BUY decisions in a panel.
 class VoteTally(BaseModel):
     buy_count: int
     buy_percent: int
 
 
+#: Before and after purchase intent for one demographic segment.
 class SegmentTally(BaseModel):
     label: str
     total: int
@@ -200,58 +230,36 @@ class SegmentTally(BaseModel):
     after: VoteTally
 
 
+#: Purchase-intent breakdowns by city tier, income, and age.
 class Segmentation(BaseModel):
     city_tier: list[SegmentTally]
     income_band: list[SegmentTally]
     age_band: list[SegmentTally]
 
 
-def segment_votes(customers: list[Customer], final_votes: list[Decision]) -> Segmentation | None:
-    groups: dict[str, dict[str, list[tuple[Decision, Decision]]]] = {
-        "city_tier": defaultdict(list), "income_band": defaultdict(list), "age_band": defaultdict(list),
-    }
-    for customer, final_vote in zip(customers, final_votes, strict=True):
-        profile = customer.profile
-        if profile is None:
-            continue
-        labels = {
-            "city_tier": profile.city_tier,
-            "income_band": f"₹{profile.income_min_inr:,}–₹{profile.income_max_inr:,}/month",
-            "age_band": profile.age_band,
-        }
-        for field, label in labels.items():
-            groups[field][label].append((customer.decision, final_vote))
-    if not groups["city_tier"]:
-        return None
-
-    def tally(votes: list[tuple[Decision, Decision]], position: int) -> VoteTally:
-        buyers = sum(vote[position] == "BUY" for vote in votes)
-        return VoteTally(buy_count=buyers, buy_percent=round(100 * buyers / len(votes)))
-
-    return Segmentation(**{
-        field: [SegmentTally(label=label, total=len(votes), before=tally(votes, 0), after=tally(votes, 1))
-                for label, votes in labels.items()]
-        for field, labels in groups.items()
-    })
 
 
+#: Normalized concern with the count and IDs of distinct personas who raised it.
 class Objection(BaseModel):
     label: str
     count: int
     persona_ids: list[int] = Field(default_factory=list)
 
 
+#: Structured candidate labels for objection clusters.
 class ObjectionNames(BaseModel):
     model_config = ConfigDict(extra="forbid")
     names: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=48)]] = Field(max_length=5)
 
 
+#: Numerical quality score and a short explanation.
 class QualityScore(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     score: int = Field(ge=1, le=5)
     note: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=140)]
 
 
+#: Report quality scores with the IDs of unsupported persona reasons.
 class QualityCheck(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     reason_support: QualityScore
@@ -262,11 +270,13 @@ class QualityCheck(BaseModel):
     @field_validator("unsupported_persona_ids")
     @classmethod
     def unique_ids(cls, ids: list[int]) -> list[int]:
+        """Return the IDs or reject duplicate persona identifiers."""
         if len(ids) != len(set(ids)):
             raise ValueError("Expected unique persona IDs")
         return sorted(ids)
 
 
+#: Final vote tallies, objections, debate, and the better offer.
 class PanelReport(BaseModel):
     before: VoteTally
     after: VoteTally
@@ -280,105 +290,10 @@ class PanelReport(BaseModel):
     quality_check: QualityCheck | None = None
 
 
+#: Customer panel, estimated purchase intent, and optional expanded report.
 class SimulationResult(BaseModel):
     customers: list[Customer]
     buyPercent: int
     confidence_range: ConfidenceRange
     evidence: EvidenceSummary | None = None
     report: PanelReport | None = None
-
-
-def build_result(
-    customers: list[Customer], rounds: list[DebateRound], evidence: EvidenceSummary | None,
-    *, bias_flags: list[BiasFlag] | None = None,
-) -> SimulationResult:
-    initial_votes = [customer.decision for customer in customers]
-    before = initial_votes.count("BUY")
-    final = rounds[-1]
-    reversed_votes = {flag.persona_id for flag in bias_flags or []}
-    final_votes: list[Decision] = [
-        "NO" if turn.persona_id in reversed_votes else turn.decision for turn in final.turns
-    ]
-    after = final_votes.count("BUY")
-    panel_size = len(customers)
-
-    labels: dict[str, str] = {}
-    raised_by: dict[str, set[int]] = defaultdict(set)
-    for debate_round in rounds:
-        for turn in debate_round.turns:
-            if turn.objection is not None:
-                label = " ".join(turn.objection.split())
-                key = label.casefold()
-                labels.setdefault(key, label)
-                raised_by[key].add(turn.persona_id)
-    objections = [
-        Objection(label=labels[key], count=len(raised_by[key]), persona_ids=sorted(raised_by[key]))
-        for key in sorted(raised_by, key=lambda key: (-len(raised_by[key]), key))
-    ]
-    stable = rounds[-2].vote_vector == final.vote_vector
-    report = PanelReport(
-        before=VoteTally(buy_count=before, buy_percent=100 * before // panel_size),
-        after=VoteTally(buy_count=after, buy_percent=100 * after // panel_size),
-        initial_votes=initial_votes,
-        objections=objections,
-        better_offer=final.better_offer,
-        debate=rounds,
-        stop_reason="stable_votes" if stable else "round_cap",
-        bias_flags=bias_flags,
-        segmentation=segment_votes(customers, final_votes),
-    )
-    return SimulationResult(
-        customers=[
-            customer.model_copy(update={"decision": decision})
-            for customer, decision in zip(customers, final_votes, strict=True)
-        ],
-        buyPercent=report.after.buy_percent,
-        confidence_range=wilson_confidence_range(after, panel_size),
-        evidence=evidence,
-        report=report,
-    )
-
-
-def wilson_confidence_range(buyers: int, total: int) -> ConfidenceRange:
-    """Return the two-sided 95% Wilson score range in percentage points."""
-    if total <= 0 or not 0 <= buyers <= total:
-        raise ValueError("Expected a positive total and a valid buyer count")
-
-    z = 1.959963984540054
-    proportion = buyers / total
-    z_squared = z * z
-    denominator = 1 + z_squared / total
-    center = (proportion + z_squared / (2 * total)) / denominator
-    margin = z * sqrt(
-        proportion * (1 - proportion) / total + z_squared / (4 * total**2)
-    ) / denominator
-    return ConfidenceRange(
-        low_percent=round(100 * max(0.0, center - margin), 2),
-        high_percent=round(100 * min(1.0, center + margin), 2),
-    )
-
-
-def mock_panel(price: Decimal, profiles: list[PersonaProfile] | None = None) -> PersonaPanel:
-    budgets: tuple[tuple[str, int, str], ...] = (
-        ("Anika", 500, "price"),
-        ("Dev", 1000, "convenience"),
-        ("Leena", 1800, "quality"),
-        ("Ravi", 2000, "flexibility"),
-        ("Sara", 3000, "reliability"),
-    )
-    if profiles is not None:
-        budgets = tuple(
-            (name, profile.budget_inr if profile.budget_inr is not None else budget, priority)
-            for (name, budget, priority), profile in zip(budgets, profiles, strict=True)
-        )
-    return PersonaPanel(customers=[
-        CustomerDraft(
-            name=name,
-            decision="BUY" if price <= budget else "NO",
-            reason=(
-                f"The offer {'fits' if price <= budget else 'exceeds'} my ₹{budget} budget. "
-                f"My main consideration is {priority}."
-            ),
-        )
-        for name, budget, priority in budgets
-    ])

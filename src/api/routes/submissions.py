@@ -7,42 +7,50 @@ from time import monotonic
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import Depends, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 from src.api.core.auth import require_user
-from src.api.observability.error_tracking import matched_route
-from src.api.schemas.learner_models import LearnerInput
-from src.api.simulation.offer_replay import OfferPersona, OfferReplay, revised_idea
+from src.api.core.lifecycle import supervise_task
 from src.api.core.rate_limit import (
-    ProviderBudgetExhausted, RateLimitUnavailable, UpstashRateLimiter, UserRateLimited, get_rate_limiter,
+    ProviderBudgetExhausted,
+    RateLimitUnavailable,
+    UpstashRateLimiter,
+    UserRateLimited,
+    get_rate_limiter,
 )
+from src.api.core.run_capacity import RunCapacity
+from src.api.observability.error_tracking import matched_route
+from src.api.observability.telemetry import event, run_context
+from src.api.routes.http import error_response
+from src.api.schemas.checkpoints import RunInputs
+from src.api.schemas.evidence import Comment
+from src.api.schemas.founder import FounderCSV, InvalidFounderCSV
+from src.api.schemas.learner_models import LearnerInput
+from src.api.schemas.offers import OfferPersona, OfferReplay
+from src.api.schemas.product import (
+    IdeaInput,
+    SimulationResult,
+)
+from src.api.schemas.runs import AcceptedRun, RunDetail
+from src.api.simulation.execution import execute_admitted_run
+from src.api.simulation.offer_replay import revised_idea
 from src.api.storage.report_shares import (
     share_secret,
 )
-from src.api.core.run_capacity import RunCapacity
-from src.api.storage.run_checkpoint import RunInputs
 from src.api.storage.response_cache import response_key
 from src.api.storage.runs import (
-    AcceptedRun, CachedSimulation, RunDetail, RunNoLongerActive, RunStore, get_store,
+    CachedSimulation,
+    RunNoLongerActive,
+    RunStore,
+    get_store,
 )
-from src.api.research.founder_evidence import FounderCSV, InvalidFounderCSV
-from src.api.research.evidence import Comment
-from src.api.schemas.product import (
-    IdeaInput, SimulationResult,
-)
-
-from src.api.observability.telemetry import event, run_context
-from fastapi import APIRouter
-from src.api.core.lifecycle import supervise_task
-from src.api.routes.http import error_response
-from src.api.simulation.execution import execute_admitted_run
-
 
 router = APIRouter()
 
 
+#: Accept a product idea or return an existing eligible report.
 @router.post("/simulate", response_model=AcceptedRun, status_code=202)
 async def simulate(
     idea: IdeaInput,
@@ -56,6 +64,7 @@ async def simulate(
     return await admit_simulation(idea, request, response, user_id, store, limiter, cache_only=cache_only)
 
 
+#: Accept a learner panel request and return its run ID.
 @router.post("/simulate/learners", response_model=AcceptedRun, status_code=202)
 async def simulate_learners(
     lesson: LearnerInput,
@@ -68,6 +77,7 @@ async def simulate_learners(
     return await admit_simulation(lesson, request, response, user_id, store, limiter)
 
 
+#: Validate the uploaded CSV and admit the product simulation.
 @router.post("/simulate/with-evidence", response_model=AcceptedRun, status_code=202)
 async def simulate_with_evidence(
     idea: IdeaInput,
@@ -87,6 +97,7 @@ async def simulate_with_evidence(
                                   founder_rows=rows, cache_only=cache_only)
 
 
+#: Admit a new run with fresh saved inputs from an eligible source report.
 @router.post("/runs/{run_id}/test-offer", response_model=AcceptedRun, status_code=202)
 async def test_offer(
     run_id: UUID, request: Request, response: Response,
@@ -118,6 +129,7 @@ async def admit_simulation(
     store: RunStore, limiter: UpstashRateLimiter, *, founder_rows: list[Comment] | None = None,
     offer_replay: OfferReplay | None = None, cache_only: bool = False,
 ) -> AcceptedRun | JSONResponse:
+    """Check cache and admission limits before scheduling the owner run."""
     mode = os.environ.get("AI_MODE", "mock")
     if mode not in {"mock", "live"}:
         return error_response(503, "LIVE_DISABLED", "This simulation mode is unavailable.")

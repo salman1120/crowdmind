@@ -13,27 +13,35 @@ from langchain_core.exceptions import OutputParserException
 from langchain_core.messages import AIMessage, SystemMessage
 from langchain_core.runnables import Runnable, RunnableLambda
 
-from src.api.providers.model_providers import (
-    WORKERS_AI_TIMEOUT_SECONDS, Messages, Model, ProviderFailureCode, WorkersAIRequestError, retry_after_seconds,
-)
 from src.api.observability.model_usage import current_usage
 from src.api.observability.telemetry import event, model_call_context
+from src.api.providers.model_providers import (
+    WORKERS_AI_TIMEOUT_SECONDS,
+    Messages,
+    Model,
+    WorkersAIRequestError,
+    retry_after_seconds,
+)
+from src.api.schemas.provider_status import ProviderFailureCode
 
 WORKERS_AI_MODEL = "@cf/openai/gpt-oss-20b"
 
 
 class WorkersAIProvider:
+    """Issue schema-constrained inference requests to Cloudflare Workers AI."""
     def __init__(self, account: str, api_token: str) -> None:
         self.url = f"https://api.cloudflare.com/client/v4/accounts/{quote(account, safe='')}/ai/v1/responses"
         self.api_token = api_token
 
     @classmethod
     def from_env(cls) -> "WorkersAIProvider | None":
+        """Return a configured Workers AI client or None when required settings are absent."""
         account = os.getenv("CLOUDFLARE_ACCOUNT_ID")
         token = os.getenv("CLOUDFLARE_API_TOKEN")
         return cls(account, token) if account and token else None
 
     def structured(self, schema: type[Model]) -> Runnable[Messages, Model]:
+        """Return a runnable that validates provider output against the supplied schema."""
         response_schema = schema.model_json_schema()
 
         def invoke(messages: Messages) -> Model:
@@ -109,6 +117,7 @@ class WorkersAIProvider:
 
 
 def workers_ai_error_code(error: HTTPError) -> int | None:
+    """Map a Workers AI failure to the public diagnostic code."""
     try:
         payload = json.loads(error.read(8192))
     except (OSError, HTTPException, ValueError, RecursionError):

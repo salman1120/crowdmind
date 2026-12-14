@@ -17,19 +17,28 @@ from langsmith import tracing_context
 from pydantic import BaseModel, ValidationError
 
 from src.api.observability.langfuse_tracing import graph_trace
-from src.api.schemas.learner_models import (
-    LearnerInput, LearnerOpinion, LearnerOutcome, LearnerPanel, LearnerResult, LearnerRewrite, LearnerRewriteDraft,
-    LearnerRoundDraft, LearnerVote, Level, Understanding,
-)
-from src.api.providers.model_providers import Messages
 from src.api.observability.model_usage import RunModelUsage, current_usage
-from src.api.simulation.panel_graph import wire_panel_graph
-from src.api.simulation.prompts import prompt_hashes, prompt_text
-from src.api.research.evidence import clean_text
-from src.api.storage.run_checkpoint import CheckpointSaver
-from src.api.storage.run_events import EventDraft
-from src.api.simulation.simulation_graph import InvalidPanelOutput, prompt_json
 from src.api.observability.telemetry import event
+from src.api.providers.model_providers import Messages
+from src.api.research.evidence import clean_text
+from src.api.schemas.events import EventDraft
+from src.api.schemas.learner_models import (
+    LearnerInput,
+    LearnerOpinion,
+    LearnerOutcome,
+    LearnerPanel,
+    LearnerResult,
+    LearnerRewrite,
+    LearnerRewriteDraft,
+    LearnerRoundDraft,
+    LearnerVote,
+    Level,
+    Understanding,
+)
+from src.api.simulation.panel_graph import wire_panel_graph
+from src.api.simulation.persona_evidence import InvalidPanelOutput
+from src.api.simulation.prompts import prompt_hashes, prompt_json, prompt_text
+from src.api.storage.run_checkpoint import CheckpointSaver
 
 LEARNERS: tuple[tuple[str, Level], ...] = (
     ("Mira", "beginner"), ("Kabir", "beginner"), ("Isha", "intermediate"),
@@ -38,14 +47,17 @@ LEARNERS: tuple[tuple[str, Level], ...] = (
 
 
 class ArticleInput(TypedDict):
+    """Initial state containing the lesson passed to the learner graph."""
     lesson: LearnerInput
 
 
 class LearnerReaction(TypedDict):
+    """State update containing the learner response assembled by a graph node."""
     opinion: LearnerVote
 
 
 class LearnerState(ArticleInput):
+    """Evidence, opinions, and report accumulated by learner graph nodes."""
     sentences: NotRequired[list[str]]
     panel: NotRequired[LearnerPanel]
     reactions: Annotated[list[LearnerVote], add]
@@ -57,11 +69,13 @@ class LearnerState(ArticleInput):
 
 def article_sentences(article: str) -> list[str]:
     # Keep the original punctuation and spelling so report excerpts are exact substrings.
+    """Extract source sentences for exact learner citation matching."""
     return [part.strip() for part in re.split(r'(?:(?<=[.!?।])|(?<=[.!?।]["”’]))\s+|\n[ \t]*\n+', article)
             if part.strip()]
 
 
 def mock_panel(sentences: list[str], level: Level, *, round_number: int = 0) -> LearnerPanel:
+    """Generate the deterministic fixture panel for the requested input."""
     level_weight = {"beginner": 0, "intermediate": 1, "advanced": 2}[level]
     difficult = max(range(len(sentences)), key=lambda i: len(sentences[i].split()))
     complexity = min(3, len(sentences[difficult].split()) // 12) + level_weight
@@ -78,6 +92,7 @@ def mock_panel(sentences: list[str], level: Level, *, round_number: int = 0) -> 
 
 
 def mock_rewrite(sentences: list[str], votes: list[LearnerVote]) -> LearnerRewriteDraft:
+    """Return a deterministic rewrite for the selected article sentence."""
     target = next((vote.sentence_id for vote in votes if vote.sentence_id is not None), 1)
     sentence = sentences[target - 1]
     clauses = re.split(r"[,;:]\s+", sentence.rstrip(".!?।"), maxsplit=1)
@@ -101,6 +116,7 @@ def run_learner_simulation(
     checkpointer: CheckpointSaver | None = None,
     checkpoint_thread: str = "",
 ) -> LearnerResult:
+    """Run the learner graph and return its validated report."""
     hashes = prompt_hashes()
 
     def frame(events: list[EventDraft]) -> list[EventDraft]:

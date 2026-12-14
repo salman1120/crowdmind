@@ -1,30 +1,40 @@
+"""Persist owner run lifecycle, queue state, shares, and graph checkpoints in PostgreSQL."""
+
 import json
 import logging
 import os
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
-from datetime import datetime
-from typing import Any, Literal
+from typing import Any
 from uuid import UUID, uuid4
 
 import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
-from pydantic import BaseModel, Field
 
 from src.api.core.live_queue import LiveQueue, expire_queued_runs
-from src.api.research.founder_evidence import delete_founder_vectors
-from src.api.schemas.learner_models import LearnerInput, LearnerResult
-from src.api.providers.model_providers import ProviderFailureCode
-from src.api.observability.model_usage import AIUsage
-from src.api.simulation.offer_replay import OfferComparison, SavedOfferEvidence, compare_offers
-from src.api.core.rate_limit import LIVE_QUEUE_SECONDS, RUN_LIMIT, RunQuota, UpstashRateLimiter, summarize_quota
-from src.api.storage.report_shares import ShareKey, ShareUnavailable, SharedReport, public_report
-from src.api.storage.run_checkpoint import RecoveryCandidate, RunInputs, RunLeaseBusy
-from src.api.storage.run_events import EventBatch, EventDraft, RunEvent
-from src.api.schemas.product import IdeaInput, SimulationResult
+from src.api.core.rate_limit import (
+    LIVE_QUEUE_SECONDS,
+    RUN_LIMIT,
+    UpstashRateLimiter,
+    summarize_quota,
+)
 from src.api.observability.telemetry import event as log_event
 from src.api.observability.telemetry import timed_step
+from src.api.research.founder_evidence import delete_founder_vectors
+from src.api.schemas.checkpoints import RecoveryCandidate, RunInputs
+from src.api.schemas.events import EventBatch, EventDraft, RunEvent
+from src.api.schemas.learner_models import LearnerInput, LearnerResult
+from src.api.schemas.offers import SavedOfferEvidence
+from src.api.schemas.product import IdeaInput, SimulationResult
+from src.api.schemas.provider_status import ProviderFailureCode
+from src.api.schemas.quota import RunQuota
+from src.api.schemas.runs import RunDetail, RunSummary
+from src.api.schemas.shares import SharedReport, ShareKey
+from src.api.schemas.usage import AIUsage
+from src.api.simulation.offer_replay import compare_offers
+from src.api.storage.report_shares import ShareUnavailable, public_report
+from src.api.storage.run_checkpoint import RunLeaseBusy
 
 
 class RunStoreUnavailable(Exception):
@@ -32,10 +42,12 @@ class RunStoreUnavailable(Exception):
 
 
 class RunNoLongerActive(Exception):
+    """Raised when a worker attempts an update after a run has stopped."""
     pass
 
 
 class RunInProgress(Exception):
+    """Raised when deleting a run that is still queued or executing."""
     pass
 
 
@@ -46,39 +58,14 @@ TRY_WORKER_LEASE = "SELECT pg_try_advisory_lock(hashtextextended(%s, 151))"
 REFUNDABLE_FAILURES = frozenset({"MODEL_BUSY", "PROVIDER_UNAVAILABLE"})
 
 
-class RunSummary(BaseModel):
-    id: UUID
-    idea_name: str
-    status: str
-    created_at: datetime
-    simulation_kind: Literal["product", "learners"] = "product"
 
 
-class RunDetail(RunSummary):
-    idea: IdeaInput | None = None
-    result: SimulationResult | LearnerResult | None = None
-    prompt_hashes: dict[str, str] | None = None
-    ai_usage: AIUsage | None = None
-    share_available: bool = False
-    can_test_offer: bool = False
-    rerun_of: UUID | None = None
-    offer_comparison: OfferComparison | None = None
-    current_step: str | None = None
-    progress: int = 0
-    failure_code: str | None = None
-    failure_message: str | None = None
-    provider_failure_code: ProviderFailureCode | None = None
-    provider_capacity_code: ProviderFailureCode | None = None
-    retry_after_seconds: int | None = None
-    queue: dict[str, int] | None = None
 
 
-class AcceptedRun(BaseModel):
-    runId: UUID
-    cachedRun: RunDetail | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class CachedSimulation(Exception):
+    """Carry a recent owner-scoped result found during admission."""
     def __init__(self, run: RunDetail) -> None:
         self.run = run
 
@@ -98,6 +85,7 @@ RUN_DETAIL = """
 
 
 def find_cached_run(conn: psycopg.Connection[dict[str, Any]], user_id: UUID, key: str) -> RunDetail | None:
+    """Read a reusable owner report matching the fingerprint within its cache window."""
     row = conn.execute(RUN_DETAIL + """
         WHERE r.user_id = %s AND r.response_cache_key = %s AND r.simulation_kind = 'product'
           AND r.status = 'succeeded' AND p.payload IS NOT NULL
@@ -108,14 +96,17 @@ def find_cached_run(conn: psycopg.Connection[dict[str, Any]], user_id: UUID, key
 
 
 def require_row(row: dict[str, Any] | None) -> dict[str, Any]:
+    """Raise when the expected run mutation did not return a row."""
     if row is None:
         raise RunStoreUnavailable()
     return row
 
 
 class RunStore:
+    """Manage owner-scoped runs, checkpoints, and related PostgreSQL transactions."""
     @contextmanager
     def connection(self, user_id: UUID) -> Iterator[psycopg.Connection[dict[str, Any]]]:
+        """Open a database connection for the operation or raise when storage is unavailable."""
         dsn = os.environ.get("DATABASE_URL")
         if not dsn:
             raise RunStoreUnavailable()
@@ -131,6 +122,7 @@ class RunStore:
             raise RunStoreUnavailable() from exc
 
     def is_disposable(self, user_id: UUID, email: str) -> bool:
+        """Check whether the given account is denied simulation admission by policy."""
         with self.connection(user_id) as conn:
             row = conn.execute(
                 "SELECT private.is_disposable_email(%s) AS blocked", (email,)
@@ -143,6 +135,7 @@ class RunStore:
         has_founder_vectors: bool = False, rerun_of: UUID | None = None,
         inputs: RunInputs | None = None, response_fingerprint: str | None = None,
     ) -> UUID:
+        """Atomically admit a run and return its ID, enforcing allowances and duplicate handling."""
         run_id = uuid4()
         product = idea if isinstance(idea, IdeaInput) else None
         if isinstance(idea, LearnerInput):
@@ -195,10 +188,12 @@ class RunStore:
         return run_id
 
     def cached_run(self, user_id: UUID, key: str) -> RunDetail | None:
+        """Return the owner's reusable report for a matching input fingerprint."""
         with self.connection(user_id) as conn:
             return find_cached_run(conn, user_id, key)
 
     def delete(self, user_id: UUID, run_id: UUID) -> bool:
+        """Delete the owner's terminal run, including associated private research."""
         with self.connection(user_id) as conn:
             deleted = conn.execute(
                 "DELETE FROM private.runs WHERE id = %s AND user_id = %s RETURNING has_founder_vectors", (run_id, user_id),
@@ -216,6 +211,7 @@ class RunStore:
     @contextmanager
     def founder_write(self, user_id: UUID, run_id: UUID) -> Iterator[None]:
         # Serialize the upsert with timeout and owner deletion. Never index after the run is terminal.
+        """Guard a founder-evidence write against concurrent run deletion."""
         with self.connection(user_id) as conn:
             row = conn.execute(
                 """SELECT 1 FROM private.runs WHERE id = %s AND user_id = %s AND status = 'running'
@@ -228,6 +224,7 @@ class RunStore:
 
     @timed_step("storage.run_quota")
     def quota(self, user_id: UUID) -> RunQuota:
+        """Return the owner's available slots in the rolling admission window."""
         with self.connection(user_id) as conn:
             expire_queued_runs(conn, user_id)
             window = require_row(conn.execute("""
@@ -242,10 +239,12 @@ class RunStore:
         return summarize_quota(window["now_ms"], window["used"], window["oldest_ms"])
 
     def durable_checkpoints(self) -> bool:
+        """Return whether this store persists graph checkpoints."""
         return bool(os.getenv("DATABASE_URL"))
 
     @contextmanager
     def worker_lease(self, run_id: UUID) -> Iterator[None]:
+        """Hold the database advisory lease while mutating a run."""
         dsn = os.getenv("DATABASE_URL")
         if not dsn or not self.durable_checkpoints():
             yield
@@ -262,6 +261,7 @@ class RunStore:
     @asynccontextmanager
     async def live_worker_lease(self, run_id: UUID) -> AsyncIterator[None]:
         # Hold the same lock older workers take during graph execution.
+        """Hold the live worker advisory lease or raise when another worker owns it."""
         dsn = os.getenv("DATABASE_URL")
         if not dsn:
             raise RunStoreUnavailable()
@@ -276,6 +276,7 @@ class RunStore:
             raise RunStoreUnavailable() from exc
 
     def live_queue_turn(self, queue: LiveQueue, run_id: UUID, owner: str) -> int:
+        """Coordinate the head-of-queue check and model lease for an admitted run."""
         dsn = os.getenv("DATABASE_URL")
         if not dsn:
             raise RunStoreUnavailable()
@@ -306,6 +307,7 @@ class RunStore:
             raise RunStoreUnavailable() from exc
 
     def live_queue_window(self, user_id: UUID, run_id: UUID) -> tuple[float, str] | None:
+        """Return the live run's remaining queue window and persisted state."""
         with self.connection(user_id) as conn:
             row = conn.execute("""
                 SELECT status, extract(epoch FROM (CASE WHEN status = 'queued'
@@ -317,10 +319,12 @@ class RunStore:
         return (float(row["remaining"]), row["status"]) if row else None
 
     def expire_live_queue(self, user_id: UUID, run_id: UUID) -> bool:
+        """Persist expiry for a run that exhausted its waiting window."""
         with self.connection(user_id) as conn:
             return bool(expire_queued_runs(conn, user_id, run_id=run_id))
 
     def set_queue_position(self, user_id: UUID, run_id: UUID, position: dict[str, int]) -> None:
+        """Store the latest queue snapshot for the owner run."""
         with self.connection(user_id) as conn:
             snapshot = Jsonb(position)
             conn.execute("""
@@ -330,6 +334,7 @@ class RunStore:
                 """, (snapshot, run_id, user_id, snapshot))
 
     def start_live(self, user_id: UUID, run_id: UUID, timeout: float) -> float | None:
+        """Commit a live run's dequeue and execution deadline."""
         with self.connection(user_id) as conn:
             row = conn.execute("""
                 UPDATE private.runs SET status = 'running', queue_snapshot = NULL,
@@ -344,6 +349,7 @@ class RunStore:
         return float(row["remaining"]) if row else None
 
     def startup_recovery(self) -> list[RecoveryCandidate]:
+        """Return runs eligible to resume after startup reconciliation."""
         dsn = os.getenv("DATABASE_URL")
         if not dsn:
             return []
@@ -369,6 +375,7 @@ class RunStore:
 
     def renew_for_recovery(self, user_id: UUID, run_id: UUID) -> float | None:
         # Only the recovery worker may extend a deadline, after taking the worker lease.
+        """Refresh the lease or expiry fields needed to recover a pending run."""
         dsn = os.getenv("DATABASE_URL")
         if not dsn:
             return None
@@ -386,6 +393,7 @@ class RunStore:
         return float(row["seconds"]) if row else None
 
     def load_checkpoints(self, user_id: UUID, run_id: UUID) -> list[tuple[str, bytes]]:
+        """Return serialized graph operations for the owner run."""
         with self.connection(user_id) as conn:
             rows = conn.execute("""
                 SELECT checkpoint.codec, checkpoint.data FROM private.run_checkpoints AS checkpoint
@@ -397,6 +405,7 @@ class RunStore:
     def save_checkpoint(
         self, user_id: UUID, run_id: UUID, codec: str, data: bytes, events: list[EventDraft],
     ) -> None:
+        """Persist graph state and its progress events in the same transaction."""
         with self.connection(user_id) as conn:
             if conn.execute("""
                 SELECT 1 FROM private.runs WHERE id = %s AND user_id = %s AND status IN ('queued', 'running')
@@ -409,6 +418,7 @@ class RunStore:
             self._insert_events(conn, run_id, events)
 
     def advance(self, user_id: UUID, run_id: UUID, step: str, progress: int) -> bool:
+        """Update the current step and progress for an active run."""
         with self.connection(user_id) as conn:
             updated = conn.execute("""
                 UPDATE private.runs SET status = 'running', current_step = %s,
@@ -436,6 +446,7 @@ class RunStore:
                 """, (run_id, event.key, event.kind, Jsonb(event.payload), run_id))
 
     def append_events(self, user_id: UUID, run_id: UUID, events: list[EventDraft]) -> None:
+        """Append journal events for an active owner run."""
         with self.connection(user_id) as conn:
             if conn.execute("""
                 SELECT 1 FROM private.runs
@@ -446,6 +457,7 @@ class RunStore:
             self._insert_events(conn, run_id, events)
 
     def events_since(self, user_id: UUID, run_id: UUID, after: int) -> EventBatch | None:
+        """Return journal entries after the cursor, together with the current run status."""
         with self.connection(user_id) as conn:
             self.reconcile(conn, user_id)
             rows = conn.execute("""
@@ -466,6 +478,7 @@ class RunStore:
         self, user_id: UUID, run_id: UUID, result: SimulationResult | LearnerResult, *, prompt_hashes: dict[str, str] | None = None,
         ai_usage: AIUsage | None = None, offer_evidence: SavedOfferEvidence | None = None,
     ) -> bool:
+        """Save the completed report and release the run's recovery state."""
         with self.connection(user_id) as conn:
             updated = conn.execute("""
                 UPDATE private.runs SET status = 'succeeded', current_step = 'done', progress = 100,
@@ -494,6 +507,7 @@ class RunStore:
         *, prompt_hashes: dict[str, str] | None = None, ai_usage: AIUsage | None = None,
         provider_failure_code: ProviderFailureCode | None = None, provider_capacity_code: ProviderFailureCode | None = None,
     ) -> None:
+        """Save terminal failure metadata and reconcile the admission when refundable."""
         with self.connection(user_id) as conn:
             row = conn.execute("""
                 UPDATE private.runs SET status = 'failed',
@@ -522,6 +536,7 @@ class RunStore:
                              (run_id, user_id))
 
     def reconcile(self, conn: psycopg.Connection[dict[str, Any]], user_id: UUID) -> None:
+        """Mark expired or interrupted runs terminal according to the current state."""
         expire_queued_runs(conn, user_id)
         conn.execute("""
             UPDATE private.runs SET status = 'failed', failure_code = 'RUN_INTERRUPTED',
@@ -537,6 +552,7 @@ class RunStore:
 
     @timed_step("storage.list_runs")
     def list_runs(self, user_id: UUID, limit: int) -> list[RunSummary]:
+        """Return the requested number of the owner's most recent runs."""
         with self.connection(user_id) as conn:
             self.reconcile(conn, user_id)
             rows = conn.execute(
@@ -550,6 +566,7 @@ class RunStore:
         return [RunSummary.model_validate(row) for row in rows]
 
     def create_share(self, user_id: UUID, key: ShareKey) -> bool:
+        """Persist the signed key for an eligible owner report."""
         with self.connection(user_id) as conn:
             return conn.execute("""
                 INSERT INTO private.report_shares (run_id, nonce, expires_at)
@@ -559,6 +576,7 @@ class RunStore:
                 """, (key.nonce, key.expires_at, key.run_id, user_id)).rowcount == 1
 
     def revoke_share(self, user_id: UUID, run_id: UUID) -> None:
+        """Remove any active share for the owner run."""
         with self.connection(user_id) as conn:
             conn.execute("""
                 DELETE FROM private.report_shares AS share USING private.runs AS owned
@@ -566,6 +584,7 @@ class RunStore:
                 """, (run_id, user_id))
 
     def read_share(self, key: ShareKey) -> SharedReport | None:
+        """Return the public report only when the supplied persisted share matches."""
         dsn = os.getenv("DATABASE_URL")
         if not dsn:
             raise ShareUnavailable()
@@ -586,6 +605,7 @@ class RunStore:
         return public_report(SimulationResult.model_validate(row["payload"]), founder_run=row["has_founder_vectors"])
 
     def get_offer_evidence(self, user_id: UUID, run_id: UUID) -> SavedOfferEvidence | None:
+        """Load saved evidence for a recent owner run eligible for offer replay."""
         with self.connection(user_id) as conn:
             row = conn.execute("""
                 SELECT replay.captured_at, replay.evidence FROM private.offer_replays AS replay
@@ -597,6 +617,7 @@ class RunStore:
 
     @timed_step("storage.get_run")
     def get(self, user_id: UUID, run_id: UUID) -> RunDetail | None:
+        """Return the owner-scoped saved run detail or None."""
         with self.connection(user_id) as conn:
             self.reconcile(conn, user_id)
             row = conn.execute(RUN_DETAIL + " WHERE r.id = %s AND r.user_id = %s", (run_id, user_id)).fetchone()
@@ -604,6 +625,7 @@ class RunStore:
 
 
 def detail_from_row(row: dict[str, Any]) -> RunDetail:
+    """Validate stored row fields and build the owner-visible run detail."""
     idea = None
     result: SimulationResult | LearnerResult | None = None
     comparison = None
@@ -630,4 +652,5 @@ def detail_from_row(row: dict[str, Any]) -> RunDetail:
 
 
 def get_store() -> RunStore:
+    """Provide the persistent run store for HTTP dependencies."""
     return RunStore()

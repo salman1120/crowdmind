@@ -1,3 +1,5 @@
+"""Read and store reusable category corpora in PostgreSQL and Redis."""
+
 import hashlib
 import json
 import logging
@@ -15,8 +17,9 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from src.api.research.evidence import Comment, ResearchUnavailable
 from src.api.observability.telemetry import event, timed_step
+from src.api.research.evidence import ResearchUnavailable
+from src.api.schemas.evidence import Comment
 
 SEMANTIC_THRESHOLD = 0.92
 SEMANTIC_CANDIDATES = 64
@@ -24,6 +27,7 @@ SEMANTIC_CANDIDATES = 64
 
 @dataclass(frozen=True)
 class CategoryBatch:
+    """Saved corpus and metadata for one category research batch."""
     id: UUID
     comments: list[Comment]
     created_at: datetime
@@ -33,16 +37,23 @@ class CategoryBatch:
 
 @dataclass(frozen=True)
 class CategoryMatch:
+    """Reusable category batch with its semantic similarity."""
     scope: str
     embed: Callable[[], list[float]]
 
 
 class CategoryCache(Protocol):
-    def load(self, category: str, refresh: Callable[[], CategoryBatch]) -> CategoryBatch: ...
-    def invalidate(self, category: str, batch_id: UUID) -> None: ...
+    """Contract for fetching or invalidating a saved category batch."""
+    def load(self, category: str, refresh: Callable[[], CategoryBatch]) -> CategoryBatch:
+        """Read the current category cache entry, or None on a miss."""
+        ...
+    def invalidate(self, category: str, batch_id: UUID) -> None:
+        """Remove the stored cache pointer for the requested category."""
+        ...
 
 
 def redis_manifest(command: list[str | int]) -> object:
+    """Return the Redis metadata for a cached category batch."""
     url = os.environ.get("UPSTASH_REDIS_REST_URL", "").rstrip("/")
     token = os.environ.get("UPSTASH_REDIS_REST_TOKEN", "")
     if not url.startswith("https://") or not token:
@@ -61,6 +72,7 @@ def redis_manifest(command: list[str | int]) -> object:
 
 
 def read_batch(row: dict, reuse: Literal["exact", "semantic"]) -> CategoryBatch:
+    """Read the stored batch record and its evidence from PostgreSQL."""
     return CategoryBatch(
         id=row["batch_id"], created_at=row["created_at"],
         reuse=reuse, indexed_category=row["indexed_category"] if reuse == "semantic" else None,
@@ -76,15 +88,18 @@ def read_batch(row: dict, reuse: Literal["exact", "semantic"]) -> CategoryBatch:
 
 
 class PostgresCategoryCache:
+    """Store category corpora in PostgreSQL and track cache pointers in Redis."""
     def __init__(self, index_namespace: str) -> None:
         self.namespace = index_namespace
 
     def key(self, category: str) -> str:
         # The model and collection namespace prevent reuse across incompatible indexes.
+        """Return the cache key for the category."""
         return hashlib.sha256(f"{self.namespace}\0{category}".encode()).hexdigest()
 
     @contextmanager
     def connection(self) -> Iterator[psycopg.Connection[dict]]:
+        """Open the PostgreSQL connection used for category cache queries."""
         dsn = os.environ.get("DATABASE_URL")
         if not dsn:
             raise ResearchUnavailable()
@@ -98,6 +113,7 @@ class PostgresCategoryCache:
     def load(
         self, category: str, refresh: Callable[[], CategoryBatch], *, semantic: CategoryMatch | None = None,
     ) -> CategoryBatch:
+        """Read the current category cache entry, or None on a miss."""
         key = self.key(category)
         redis_key = f"crowdmind:youtube-category:{key}"
         hint = redis_manifest(["GET", redis_key])
@@ -166,6 +182,7 @@ class PostgresCategoryCache:
         return batch
 
     def invalidate(self, category: str, batch_id: UUID) -> None:
+        """Remove the stored cache pointer for the requested category."""
         with self.connection() as conn:
             conn.execute("""
                 DELETE FROM private.youtube_category_cache WHERE cache_key = %s AND batch_id = %s
@@ -173,6 +190,7 @@ class PostgresCategoryCache:
 
 
 def category_vector(semantic: CategoryMatch | None) -> list[float] | None:
+    """Return the embedding representation used for category similarity search."""
     if semantic is None:
         return None
     try:
@@ -185,6 +203,7 @@ def category_vector(semantic: CategoryMatch | None) -> list[float] | None:
 
 
 def similar_batch(conn: psycopg.Connection[dict], scope: str, unit: list[float]) -> CategoryBatch | None:
+    """Find a reusable unexpired category batch that meets the similarity threshold."""
     row = conn.execute("""
         WITH candidates AS (
             SELECT cache_key, category_embedding, created_at FROM private.youtube_category_cache

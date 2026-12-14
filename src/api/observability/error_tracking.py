@@ -39,11 +39,13 @@ HTTP_METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTI
 
 @dataclass(frozen=True)
 class ErrorRoute:
+    """Allowlisted HTTP method and route template for error reporting."""
     method: str
     template: str
 
 
 def matched_route(request: Request) -> ErrorRoute | None:
+    """Return the matched route template and method, or None if unavailable."""
     route = request.scope.get("route")
     if isinstance(route, APIRoute) and route.methods and request.method in route.methods:
         return ErrorRoute(request.method, route.path_format)
@@ -51,10 +53,12 @@ def matched_route(request: Request) -> ErrorRoute | None:
 
 
 def safe_release(value: object) -> str:
+    """Return an allowlisted commit SHA, or an empty string."""
     return value if isinstance(value, str) and COMMIT.fullmatch(value) else ""
 
 
 def release_sha() -> str:
+    """Resolve the release from deployment configuration or the local Git checkout."""
     release = safe_release(os.getenv("SENTRY_RELEASE") or os.getenv("RENDER_GIT_COMMIT"))
     if release:
         return release
@@ -67,10 +71,12 @@ def release_sha() -> str:
 
 
 def safe_run_id(value: object) -> str | None:
+    """Return a valid UUID string, or None."""
     return value if isinstance(value, str) and RUN_ID.fullmatch(value) else None
 
 
 def scrub_error(event: Event, _hint: Hint) -> Event | None:
+    """Project an error envelope onto the safe fields and drop unsupported events."""
     tags = event.get("tags") or {}
     code = tags.get("error_code")
     if not isinstance(code, str) or code not in ERROR_CODES:
@@ -126,6 +132,7 @@ def scrub_error(event: Event, _hint: Hint) -> Event | None:
 
 
 def scrub_span(span: SpanJSON, _hint: Hint) -> SpanJSON:
+    """Reduce a performance span to allowlisted names and attributes."""
     name = span["name"] if span["name"] in PERFORMANCE_SPANS else "api.operation"
     attributes = span.get("attributes", {})
     safe: Attributes = {"sentry.platform": "python"}
@@ -147,6 +154,7 @@ def scrub_span(span: SpanJSON, _hint: Hint) -> SpanJSON:
 
 
 def configure_error_tracking() -> bool:
+    """Initialize error tracking from runtime configuration if a DSN is available."""
     dsn = os.getenv("SENTRY_DSN", "").strip()
     if not dsn:
         return False
@@ -170,6 +178,7 @@ def configure_error_tracking() -> bool:
 def report_failure(
     code: str, run_id: UUID | None = None, error: BaseException | None = None, *, route: ErrorRoute | None = None,
 ) -> None:
+    """Send an allowlisted error code with optional run, exception, and route metadata."""
     if code not in ERROR_CODES or not sentry_sdk.is_initialized():
         return
     tags = {"error_code": code, **({"run_id": str(run_id)} if run_id else {})}
@@ -186,6 +195,7 @@ def report_failure(
 
 @contextmanager
 def performance_span(name: Literal["api.request", "api.simulation"], run_id: UUID | None = None) -> Iterator[Span | None]:
+    """Yield a timing span when tracking is enabled, or None."""
     if not sentry_sdk.is_initialized():
         yield None
         return

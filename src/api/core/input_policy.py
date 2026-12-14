@@ -21,6 +21,7 @@ ENCODED = re.compile(r"(?<![\w+/-])[A-Za-z0-9+/_-]{96,}={0,2}(?![\w+/-])")
 
 
 def contains_instruction_override(text: str) -> bool:
+    """Return whether the submitted text matches an instruction override rule."""
     normalized = unicodedata.normalize("NFKC", unescape(text))
     normalized = "".join(char for char in normalized if unicodedata.category(char) != "Cf")
     flattened = " ".join(normalized.split())

@@ -1,11 +1,23 @@
+"""Search public Bluesky posts and normalize results into research items."""
+
 import re
 from functools import lru_cache
 from threading import Lock
 from urllib.parse import urlencode
 
-from src.api.research.evidence import MAX_COMMENT_BYTES, ResearchUnavailable, SourceItem, clean_text, normalize_source_date
-from src.api.research.research_http import ProviderHttpError, RequestJson, request_private_json
 from src.api.observability.telemetry import timed_step
+from src.api.research.evidence import (
+    MAX_COMMENT_BYTES,
+    ResearchUnavailable,
+    clean_text,
+    normalize_source_date,
+)
+from src.api.research.research_http import (
+    ProviderHttpError,
+    RequestJson,
+    request_private_json,
+)
+from src.api.schemas.evidence import SourceItem
 
 XRPC = "https://bsky.social/xrpc"
 HANDLE = re.compile(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+")
@@ -13,6 +25,7 @@ URI = re.compile(r"at://(did:(?:plc|web):[^/]+)/app\.bsky\.feed\.post/([A-Za-z0-
 
 
 class BlueskySource:
+    """Find public Bluesky posts for a category."""
     name = "bluesky"
     excerpt_limit = MAX_COMMENT_BYTES
 
@@ -24,6 +37,7 @@ class BlueskySource:
         self.lock = Lock()
 
     def search(self, category: str, lang: str) -> list:
+        """Return matching source items for the supplied search terms."""
         query = urlencode({"q": category, "lang": lang, "limit": 10})
         url = f"{XRPC}/app.bsky.feed.searchPosts?{query}"
         with self.lock:
@@ -51,6 +65,7 @@ class BlueskySource:
 
     @timed_step("provider.bluesky.fetch")
     def fetch(self, category: str) -> list[SourceItem]:
+        """Fetch the bounded set of source items for a research category."""
         if not self.handle or not self.password:
             return []
         items = []
@@ -85,10 +100,12 @@ class BlueskySource:
 
 @lru_cache(maxsize=4)
 def bluesky_source(handle: str, password: str) -> BlueskySource:
+    """Construct the configured Bluesky adapter when available."""
     return BlueskySource(handle, password)
 
 
 class FakeBlueskySource:
+    """Serve fixed Bluesky items for mock research."""
     name = BlueskySource.name
     excerpt_limit = BlueskySource.excerpt_limit
 
@@ -96,4 +113,5 @@ class FakeBlueskySource:
         self.text = text
 
     def fetch(self, category: str) -> list[SourceItem]:
+        """Fetch the bounded set of source items for a research category."""
         return [SourceItem(self.text, "https://bsky.app/profile/demo.bsky.social/post/demo", "2026-01-01")]

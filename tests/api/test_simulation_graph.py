@@ -12,8 +12,11 @@ from langchain_core.runnables import RunnableLambda
 
 from src.api import main
 from src.api.simulation import execution
-from src.api.schemas.product import DebateRound, IdeaInput, PersonaPanel, SimulationResult, mock_panel, wilson_confidence_range
-from src.api.simulation.simulation_graph import InvalidPanelOutput, mock_chat, run_simulation
+from src.api.schemas.product import DebateRound, IdeaInput, PersonaPanel, SimulationResult
+from src.api.simulation.mock_personas import mock_panel
+from src.api.simulation.results import wilson_confidence_range
+from src.api.simulation.persona_evidence import InvalidPanelOutput
+from src.api.simulation.simulation_graph import mock_chat, run_simulation
 from tests.api.test_simulate import wait_for_run
 
 IDEA = IdeaInput(

@@ -24,6 +24,7 @@ T = TypeVar("T")
 
 @dataclass
 class TokenCounts:
+    """Optional input and output token totals reported for a traced model call."""
     input: int = 0
     output: int = 0
 
@@ -33,6 +34,7 @@ node_tokens: ContextVar[TokenCounts | None] = ContextVar("langfuse_node_tokens",
 
 @dataclass(frozen=True)
 class Export:
+    """Allowlisted trace and observation data ready for export."""
     host: str
     port: int | None
     path: str
@@ -85,6 +87,7 @@ def _enqueue(batch: Export) -> None:
 
 
 class GraphTrace:
+    """Collect graph node timings and usage for a single run."""
     def __init__(
         self, name: Literal["product_panel", "learner_panel"],
         host: str = "", port: int | None = None, path: str = "", auth: str = "",
@@ -125,6 +128,7 @@ class GraphTrace:
         return span
 
     def node(self, name: str, operation: Callable[P, T]) -> Callable[P, T]:
+        """Wrap a graph node to capture timing, status, and usage without recording node inputs."""
         if not self.host:
             return operation
 
@@ -147,6 +151,7 @@ class GraphTrace:
         return traced
 
     def finish(self, succeeded: bool) -> None:
+        """Finalize the graph trace and export it when tracing is configured."""
         if not self.host:
             return
         with self._lock:
@@ -160,6 +165,7 @@ class GraphTrace:
 
 
 def graph_trace(name: Literal["product_panel", "learner_panel"]) -> GraphTrace:
+    """Create an optionally exporting trace for the named graph."""
     public_key = os.getenv("LANGFUSE_PUBLIC_KEY", "").strip()
     secret_key = os.getenv("LANGFUSE_SECRET_KEY", "").strip()
     if not public_key or not secret_key:

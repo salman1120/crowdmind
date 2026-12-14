@@ -11,14 +11,16 @@ from fastapi.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from src.api.core.auth import AuthFailure
-from src.api.observability.error_tracking import matched_route, performance_span, report_failure
+from src.api.observability.error_tracking import (
+    matched_route,
+    performance_span,
+    report_failure,
+)
+from src.api.observability.telemetry import event, run_context
+from src.api.schemas.founder import MAX_CSV_BYTES
 from src.api.storage.runs import (
     RunStoreUnavailable,
 )
-from src.api.research.founder_evidence import MAX_CSV_BYTES
-
-from src.api.observability.telemetry import event, run_context
-
 
 MAX_SIMULATION_BODY_BYTES = 32 * 1024
 MAX_UPLOAD_BODY_BYTES = MAX_SIMULATION_BODY_BYTES + 6 * MAX_CSV_BYTES
@@ -27,6 +29,7 @@ MAX_UPLOAD_BODY_BYTES = MAX_SIMULATION_BODY_BYTES + 6 * MAX_CSV_BYTES
 async def log_request(
     request: Request, call_next: Callable[[Request], Awaitable[Response]],
 ) -> Response:
+    """Measure one ASGI request and return its response or a safe server error."""
     started = monotonic()
     path = request.url.path
     run_id = None
@@ -69,6 +72,7 @@ def error_response(
     status: int, code: str, message: str, fields: dict[str, str] | None = None,
     *, retry_after: int | None = None, retryable: bool = False,
 ) -> JSONResponse:
+    """Build the public error envelope and optional retry header."""
     event(logging.WARNING if status < 500 else logging.ERROR, "api.response", status, code=code)
     headers = {"Cache-Control": "no-store"}
     if retry_after is not None:
@@ -88,6 +92,7 @@ def error_response(
 
 
 class SimulationBodyLimit:
+    """Bound request bodies for simulation submissions and shared-report reads."""
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
@@ -127,6 +132,7 @@ class SimulationBodyLimit:
 
 
 async def auth_error(_request: Request, exc: AuthFailure) -> JSONResponse:
+    """Convert a failed authentication check into a public response."""
     response = error_response(exc.status, exc.code, exc.message)
     if exc.status == 401:
         response.headers["WWW-Authenticate"] = "Bearer"
@@ -134,6 +140,7 @@ async def auth_error(_request: Request, exc: AuthFailure) -> JSONResponse:
 
 
 async def storage_error(request: Request, exc: RunStoreUnavailable) -> JSONResponse:
+    """Report a storage failure and return the public service-unavailable response."""
     report_failure("STORAGE_UNAVAILABLE", error=exc, route=matched_route(request))
     return error_response(503, "NOT_READY", "Run storage is temporarily unavailable.")
 
@@ -141,6 +148,7 @@ async def storage_error(request: Request, exc: RunStoreUnavailable) -> JSONRespo
 async def validation_error(
     _request: Request, exc: RequestValidationError
 ) -> JSONResponse:
+    """Translate FastAPI validation errors into the existing field error payload."""
     fields: dict[str, str] = {}
     blocked_instructions = False
     for error in exc.errors():

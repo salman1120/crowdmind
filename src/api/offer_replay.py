@@ -1,3 +1,3 @@
 """Import aliases for serialized checkpoints from earlier releases."""
 
-from src.api.simulation.offer_replay import OfferEvidence as OfferEvidence
+from src.api.schemas.offers import OfferEvidence as OfferEvidence

@@ -12,6 +12,7 @@ Vector = tuple[float, ...]
 
 
 class QueryEmbeddingCache:
+    """Cache and coalesce repeated query embeddings."""
     def __init__(self, capacity: int = 256, ttl_seconds: int = 3600) -> None:
         self.capacity = capacity
         self.ttl_seconds = ttl_seconds
@@ -23,6 +24,7 @@ class QueryEmbeddingCache:
         self, namespace: str, category: str, queries: list[str],
         embed: Callable[[list[str]], list[list[float]]],
     ) -> tuple[list[Vector], int]:
+        """Return cached query vectors and embed any missing inputs."""
         sources: list[Future[Vector] | Vector] = []
         misses: dict[Key, str] = {}
         with self._lock:

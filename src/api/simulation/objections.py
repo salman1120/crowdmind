@@ -10,6 +10,7 @@ from src.api.schemas.product import Objection
 def group_objections(
     objections: list[Objection], embed: Callable[[list[str]], list[list[float]]],
 ) -> list[list[Objection]]:
+    """Cluster objections using the supplied embeddings and similarity threshold."""
     if not objections:
         return []
     vectors = embed([row.label for row in objections])
@@ -61,6 +62,7 @@ def group_objections(
 
 
 def summarize_groups(groups: list[list[Objection]], names: list[str]) -> list[Objection]:
+    """Return counted objection clusters with their selected names."""
     result = []
     for group, name in zip(groups, names, strict=True):
         ids = sorted({persona_id for objection in group for persona_id in objection.persona_ids})

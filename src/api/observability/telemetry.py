@@ -1,3 +1,5 @@
+"""Emit scoped, privacy-safe application logs and timing events."""
+
 import logging
 import os
 import re
@@ -25,6 +27,7 @@ FORMAT = logging.Formatter("%(asctime)s %(levelname)s %(message)s")
 
 
 def configure_logging() -> None:
+    """Configure console and optional rotating file logging from the environment."""
     level = os.environ.get("LOG_LEVEL", "INFO").upper()
     logger.setLevel({
         "DEBUG": logging.DEBUG, "INFO": logging.INFO, "WARN": logging.WARNING,
@@ -53,6 +56,7 @@ def configure_logging() -> None:
 
 
 def exception_fields(error: BaseException) -> list[str]:
+    """Return safe exception class, rule, and application frame fields for logs."""
     fields = []
     for prefix, exc in (("exception", error), ("cause", error.__cause__)):
         if exc is None:
@@ -89,6 +93,7 @@ def event(
     provider: Literal["groq", "workers_ai", "gemini"] | None = None,
     model: str | None = None,
 ) -> None:
+    """Emit a structured Crowd Mind event with optional safe diagnostic fields."""
     fields = ["[CM]", f"step={step}", f"status={status}"]
     bound_run_id = run_id or run_context.get()
     if bound_run_id is not None:
@@ -116,6 +121,7 @@ def event(
 
 @contextmanager
 def timed_step(step: str, *, level: int = logging.DEBUG) -> Iterator[None]:
+    """Log a timed step and re-raise any exception after recording its safe fields."""
     started = monotonic()
     try:
         yield

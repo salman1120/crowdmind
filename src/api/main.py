@@ -11,7 +11,13 @@ from src.api.core.config import frontend_origins, load_local_config
 from src.api.core.lifecycle import lifespan
 from src.api.observability.telemetry import configure_logging
 from src.api.routes import runs, status, submissions
-from src.api.routes.http import SimulationBodyLimit, auth_error, log_request, storage_error, validation_error
+from src.api.routes.http import (
+    SimulationBodyLimit,
+    auth_error,
+    log_request,
+    storage_error,
+    validation_error,
+)
 from src.api.storage.runs import RunStoreUnavailable
 
 is_local_dev = load_local_config()

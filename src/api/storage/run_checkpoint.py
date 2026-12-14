@@ -1,40 +1,25 @@
 """Persist LangGraph's synchronous checkpoints and pending writes in Postgres."""
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 from threading import Lock
-from typing import Any, Literal
-from uuid import UUID
+from typing import Any
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.base import ChannelVersions, Checkpoint, CheckpointMetadata
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
-from pydantic import BaseModel, Field
 
-from src.api.schemas.learner_models import LearnerInput
-from src.api.observability.model_usage import AIUsage
-from src.api.simulation.offer_replay import OfferReplay
-from src.api.research.evidence import Comment
-from src.api.storage.run_events import EventDraft
+from src.api.schemas.events import EventDraft
+from src.api.schemas.usage import AIUsage
 
 
 class RunLeaseBusy(Exception):
+    """Raised when another worker already owns the run's advisory lease."""
     pass
 
 
-class RunInputs(BaseModel):
-    founder_rows: list[Comment] = Field(default_factory=list)
-    offer_replay: OfferReplay | None = None
-    learner: LearnerInput | None = None
 
 
-@dataclass(frozen=True)
-class RecoveryCandidate:
-    run_id: UUID
-    owner_id: UUID
-    mode: Literal["mock", "live"]
-    inputs: RunInputs
 
 
 class CheckpointSaver(InMemorySaver):
@@ -56,8 +41,8 @@ class CheckpointSaver(InMemorySaver):
                 "EvidenceSummary", "DebateRound", "DebateTurn", "BetterOffer", "PanelReport",
             )
         ] + [
-            ("src.api.research", "Comment"), ("src.api.research.evidence", "Comment"), ("src.api.run_events", "EventDraft"), ("src.api.storage.run_events", "EventDraft"),
-            ("src.api.offer_replay", "OfferEvidence"), ("src.api.simulation.offer_replay", "OfferEvidence"), ("langgraph.types", "Send"),
+            ("src.api.research", "Comment"), ("src.api.schemas.evidence", "Comment"), ("src.api.run_events", "EventDraft"), ("src.api.schemas.events", "EventDraft"),
+            ("src.api.offer_replay", "OfferEvidence"), ("src.api.schemas.offers", "OfferEvidence"), ("langgraph.types", "Send"),
         ] + [
             ("src.api.learner_models", name) for name in (
                 "LearnerInput", "LearnerPanel", "LearnerVote", "LearnerRoundDraft", "LearnerResult",
@@ -97,6 +82,7 @@ class CheckpointSaver(InMemorySaver):
     def put(
         self, config: RunnableConfig, checkpoint: Checkpoint, metadata: CheckpointMetadata, new_versions: ChannelVersions,
     ) -> RunnableConfig:
+        """Persist a graph checkpoint and return its updated runnable configuration."""
         with self.lock:
             config = self._config(config)
             self._save("put", (config, checkpoint, metadata, new_versions), [])
@@ -105,6 +91,7 @@ class CheckpointSaver(InMemorySaver):
     def put_writes(
         self, config: RunnableConfig, writes: Sequence[tuple[str, Any]], task_id: str, task_path: str = "",
     ) -> None:
+        """Persist completed node writes and their journal events for recovery."""
         with self.lock:
             config = self._config(config)
             # A failed in-flight node can be retried after a crash. Never persist an exception body.

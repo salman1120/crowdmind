@@ -5,7 +5,8 @@ import re
 from collections import Counter
 from dataclasses import replace
 
-from src.api.research.evidence import MAX_COMMENT_BYTES, Comment
+from src.api.research.evidence import MAX_COMMENT_BYTES
+from src.api.schemas.evidence import Comment
 
 CHUNK_OVERLAP_BYTES = 60
 MAX_CHUNKS_PER_BATCH = 170
@@ -17,6 +18,7 @@ MIN_RERANK_SCORE = 0.01
 
 
 def chunk_review(review: Comment) -> list[Comment]:
+    """Split a review into bounded excerpts for hybrid search."""
     raw = review.text.encode()
     chunks: list[Comment] = []
     start = 0
@@ -40,6 +42,7 @@ def chunk_review(review: Comment) -> list[Comment]:
 
 
 def chunk_corpus(reviews: list[Comment]) -> list[Comment]:
+    """Expand the supplied reviews into bounded searchable excerpts."""
     groups = [parts for review in reviews if (parts := chunk_review(review))]
     # Give every source a first chunk before filling the remaining embedding budget.
     return [chunk for layer in range(max(map(len, groups), default=0))
@@ -47,14 +50,17 @@ def chunk_corpus(reviews: list[Comment]) -> list[Comment]:
 
 
 def source_ref(comment: Comment) -> str:
+    """Return the parent evidence reference for a retrieved excerpt."""
     return comment.parent_ref or comment.ref
 
 
 def tokens(text: str) -> list[str]:
+    """Tokenize the supplied text for lexical retrieval."""
     return re.findall(r"[^\W_]+", text.casefold())
 
 
 class BM25:
+    """Rank corpus excerpts by lexical relevance to a search query."""
     def __init__(self, documents: dict[str, Comment]) -> None:
         self.frequencies = {key: Counter(tokens(comment.text)) for key, comment in documents.items()}
         self.lengths = {key: freq.total() for key, freq in self.frequencies.items()}
@@ -62,6 +68,7 @@ class BM25:
         self.document_frequency = Counter(term for freq in self.frequencies.values() for term in freq)
 
     def rank(self, query: str, limit: int = CANDIDATE_LIMIT) -> list[str]:
+        """Return the lexical ranking for the query against the indexed corpus."""
         terms = set(tokens(query))
         size = len(self.frequencies)
         weights = {
@@ -80,6 +87,7 @@ class BM25:
 
 
 def fuse_rankings(keyword: list[str], vector: list[str], limit: int = CANDIDATE_LIMIT) -> list[str]:
+    """Combine semantic and lexical rankings into one candidate order."""
     scores: dict[str, float] = {}
     for ranking in (keyword, vector):
         for rank, key in enumerate(dict.fromkeys(ranking), 1):
@@ -88,6 +96,7 @@ def fuse_rankings(keyword: list[str], vector: list[str], limit: int = CANDIDATE_
 
 
 def choose_sources(candidates: list[Comment], ranking: list[tuple[int, float]], limit: int) -> list[Comment]:
+    """Select distinct parent sources from ranked excerpts within the limit."""
     result = []
     seen = set()
     for index, score in sorted(ranking, key=lambda hit: (-hit[1], hit[0])):
@@ -100,6 +109,7 @@ def choose_sources(candidates: list[Comment], ranking: list[tuple[int, float]], 
 
 
 def add_broader_sources(specific: list[Comment], broad: list[Comment], limit: int) -> list[Comment]:
+    """Fill a thin excerpt pool from broader results while preserving source diversity."""
     chosen = {source_ref(comment): comment for comment in specific}
     for comment in broad:
         chosen.setdefault(source_ref(comment), comment)

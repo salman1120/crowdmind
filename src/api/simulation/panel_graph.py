@@ -12,6 +12,7 @@ def wire_panel_graph(
     fan_out: Callable[[Any], list[Send]],
     after_debate: Callable[[Any], str],
 ) -> None:
+    """Connect the shared panel nodes and debate routing on the supplied graph."""
     graph.add_edge(START, "research")
     graph.add_edge("research", "personas")
     graph.add_edge("personas", "prepare_reactions")
