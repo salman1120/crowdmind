@@ -73,7 +73,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [x] Add background simulation, saved node progress, polling, and the Upstash per-user limit.
 - [x] Implement bounded YouTube research, run-filtered retrieval and per-customer citation validation. Verify the keyless mock and provider contracts with test doubles.
 - **Risk accepted on 2026-12-04.** Temporary-email blocking, CAPTCHA, and an API edge rate-limit rule are outside the release scope. [S08 decision](security-operations.md#s08--otp-and-ingress)
-- [x] Verify the static public replay for fixed product and learner examples without authentication, backend requests, or history writes. [FR-02](requirements.md#fr-02--run-a-public-demo) · [Deployment evidence](../codex/07-deployment.md#static-public-demo)
+- [x] Verify the static public replay for fixed product and learner examples with visible scenario choices, in-page history, public source links, and local downloads. The replay makes no backend requests. [FR-02](requirements.md#fr-02--run-a-public-demo) · [Deployment evidence](../codex/07-deployment.md#static-public-demo)
 - [x] Add shared category TTLs with Upstash and Postgres and verify warm reuse.
 - [x] Add category-based research tool selection with a four-call budget, decision logs, and a fixed keyless mock plan. Verify with fake providers and disposable PostgreSQL. [Research agent verification](../codex/05-testing.md#research-agent)
 - [x] Verify the real YouTube fetch and verify real Cloudflare, category-filtered Qdrant retrieval, Upstash TTL reuse, and Groq citation validation separately with synthetic excerpts.

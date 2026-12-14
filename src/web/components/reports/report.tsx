@@ -49,11 +49,12 @@ function BuyerSegments({ segments }: { segments: Segmentation }) {
 }
 
 /** Render the supplied product or learner result with optional owner controls. */
-export function Report({ result, usage, comparison, fromResponseCache, onTestOffer }: {
+export function Report({ result, usage, comparison, fromResponseCache, onTestOffer, recorded }: {
   result: Simulation | LearnerSimulation;
   usage?: AIUsage | null;
   comparison?: OfferComparison | null;
   fromResponseCache?: boolean;
+  recorded?: boolean;
   onTestOffer?: () => void;
 }) {
   if ("mode" in result) return <LearnerReport result={result} usage={usage} />;
@@ -141,7 +142,7 @@ export function Report({ result, usage, comparison, fromResponseCache, onTestOff
             </p>}
             {report && <small className="muted">Initial reasoning</small>}
             <p>{reason}</p>
-            {citation && <CitationQuote citation={citation} name={name} />}
+            {citation && <CitationQuote citation={citation} name={name} recorded={recorded} />}
           </article>
         ))}
       </div>

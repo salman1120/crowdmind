@@ -1,21 +1,23 @@
 "use client";
 
 /** Read-only workspace and local replay of recorded keyless runs. */
-import { Activity, ArrowRight, ClipboardList, FlaskConical, PanelsTopLeft, Play } from "lucide-react";
+import { Activity, ArrowRight, Check, ClipboardList, Dumbbell, GraduationCap, Play, Trash2, Utensils } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import recordings from "../data/demo-runs.json";
 import type { LearnerSimulation, OfferComparison, Simulation } from "../types/reports";
 import type { Idea, LearnerLesson, LiveEvent, SimulationError } from "../types/runs";
+import { DemoReportTools, DemoSources } from "./demo-report-tools";
 import { CurrentRun } from "./current-run";
 
 const examples = {
-  tiffin: "Tiffin delivery · completed report",
-  "fitness-low-intent": "Fitness app · low purchase intent",
-  "fitness-failure": "Fitness app · research failure",
-  "fitness-csv": "Fitness app · sample CSV upload",
-  learner: "Emergency fund tutorial · learner panel",
-};
+  tiffin: { title: "Office lunch delivery", label: "Mixed votes", detail: "Compare a tiffin plan and revised offer.", topic: "tiffin", icon: Utensils },
+  "fitness-csv": { title: "Fitness app with CSV", label: "Sample evidence", detail: "Replay a run with five CSV responses.", topic: "fitness", icon: Dumbbell },
+  "fitness-low-intent": { title: "Premium fitness app", label: "Low intent", detail: "Test a higher-priced subscription.", topic: "fitness", icon: Dumbbell },
+  "fitness-failure": { title: "Fitness research failure", label: "Failure", detail: "Replay an insufficient-evidence error.", topic: "fitness", icon: Dumbbell },
+  learner: { title: "Emergency fund tutorial", label: "Learner panel", detail: "See where readers need a clearer lesson.", topic: "learner", icon: GraduationCap },
+} as const;
 type Example = keyof typeof examples;
+type HistoryEntry = { id: number; example: Example; revised: boolean; failed: boolean };
 type Recording = {
   idea?: Idea;
   lesson?: LearnerLesson;
@@ -43,7 +45,11 @@ export function DemoWorkspace() {
   const [example, setExample] = useState<Example>("tiffin");
   const [frame, setFrame] = useState(-1);
   const [revised, setRevised] = useState(false);
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [historyId, setHistoryId] = useState<number | null>(null);
+  const nextHistoryId = useRef(1);
   const heading = useRef<HTMLHeadingElement>(null);
+  const scenario = examples[example];
   const original = runs[example];
   const run = (revised && original.revised) || original;
   const mode = original.lesson ? "learners" : "product";
@@ -55,9 +61,30 @@ export function DemoWorkspace() {
     if (frame < 0 || frame >= end) return;
     const delay = frame < queue.length ? QUEUE_FRAME_MS
       : event?.kind === "progress" ? PROGRESS_FRAME_MS : PANEL_FRAME_MS;
-    const timer = window.setTimeout(() => setFrame(frame + 1), delay);
+    const timer = window.setTimeout(() => {
+      const nextFrame = frame + 1;
+      if (nextFrame === end) {
+        const entry = { id: nextHistoryId.current++, example, revised, failed: !!run.error };
+        setHistory((entries) => [entry, ...entries].slice(0, 8));
+        setHistoryId(entry.id);
+      }
+      setFrame(nextFrame);
+    }, delay);
     return () => window.clearTimeout(timer);
-  }, [frame, end, event]);
+  }, [frame, end, event, example, revised, run.error]);
+
+  useEffect(() => {
+    const report = new URLSearchParams(location.search).get("report");
+    const offer = report === "tiffin-revised";
+    const selection = offer ? "tiffin" : report;
+    if (!selection || !Object.hasOwn(examples, selection)) return;
+    const key = selection as Example;
+    const recording = offer ? runs[key].revised : runs[key];
+    if (!recording?.result) return;
+    setExample(key);
+    setRevised(offer);
+    setFrame(queue.length + recording.events.length);
+  }, []);
 
   const observed = run.events.slice(0, Math.max(0, frame - queue.length + 1));
   const checkpoint = observed.filter((item) => item.kind === "progress").at(-1);
@@ -67,10 +94,34 @@ export function DemoWorkspace() {
       : checkpoint ? { current_step: checkpoint.step, progress: checkpoint.progress } : null;
 
   const start = (offer = false) => {
+    setHistoryId(null);
     setRevised(offer);
     setFrame(0);
     heading.current?.focus();
   };
+  function select(key: Example) {
+    setExample(key);
+    setFrame(-1);
+    setRevised(false);
+    setHistoryId(null);
+  }
+
+  function open(entry: HistoryEntry) {
+    const recording = entry.revised ? runs[entry.example].revised : runs[entry.example];
+    if (!recording) return;
+    setExample(entry.example);
+    setRevised(entry.revised);
+    setHistoryId(entry.id);
+    setFrame(queue.length + recording.events.length);
+    heading.current?.focus();
+  }
+
+  function remove(id: number) {
+    setHistory((entries) => entries.filter((entry) => entry.id !== id));
+    if (id === historyId) select(example);
+  }
+
+  const reportKey = revised ? example + "-revised" : example;
   const terminal = frame === end && run.result ? { ...run.result, offer_comparison: run.comparison } : null;
   const revisedPrice = revised && original.result && !("mode" in original.result)
     ? original.result.report?.better_offer.price_inr : undefined;
@@ -81,31 +132,40 @@ export function DemoWorkspace() {
       <div className="brand"><span className="brand-mark"><Activity size={22} /></span>Crowd Mind</div>
       <a href="/" className="button secondary">Sign in</a>
     </div></header>
-    <main id="workspace" tabIndex={-1}>
-      <p className="card demo-banner">Demo — a recorded example. Sign in to run your own idea live.</p>
-      <div className="page-heading"><div>
-        <div className="breadcrumbs"><PanelsTopLeft size={15} /> Workspace <span>/</span> Demo</div>
-        <h1>{mode === "product" ? "Market simulation" : "Learner simulation"}</h1>
-        <p>The queue and timers are illustrative and sped up. Quotes come from synthetic source fixtures or the bundled sample CSV.</p>
-      </div></div>
+    <main id="workspace" className="demo-workspace" tabIndex={-1}>
+      <header className="demo-intro">
+        <p className="demo-banner">Demo — a recorded example. Sign in to run your own idea live.</p>
+        <h1>Choose a demo scenario</h1>
+        <p>Pick one of these five examples. The inputs are fixed, and each run replays in seconds.</p>
+      </header>
+      <fieldset className="demo-picker" disabled={loading}>
+        <legend className="sr-only">Recorded scenarios</legend>
+        {(Object.keys(examples) as Example[]).map((key) => {
+          const { title, label, detail, icon: Icon } = examples[key];
+          return <label className="demo-option" key={key}>
+            <input type="radio" className="sr-only" name="scenario" checked={example === key}
+              onChange={() => select(key)} />
+            <span className="demo-option-top"><span className="demo-option-icon"><Icon size={19} aria-hidden="true" /></span>
+              {example === key && <Check size={19} className="demo-option-selected" aria-hidden="true" />}
+            </span>
+            <strong>{title}</strong>
+            <span className="demo-option-detail">{detail}</span>
+            <span className="demo-option-label">{label}</span>
+          </label>;
+        })}
+      </fieldset>
       <div className="workspace-grid">
         <aside className="sidebar" aria-label="Run controls">
           <section className="card form-card" aria-labelledby="new-run-heading">
-            <div className="section-heading"><span className="icon-tile"><FlaskConical size={19} /></span>
-              <div><h2 id="new-run-heading">New simulation</h2><p>Choose a recorded example.</p></div>
+            <div className="section-heading"><span className="icon-tile"><scenario.icon size={19} /></span>
+              <div><h2 id="new-run-heading">{scenario.title}</h2><p>Read-only inputs</p></div>
             </div>
             <form onSubmit={(event) => { event.preventDefault(); if (!loading) start(); }}>
               <fieldset disabled={loading}>
-                <label>Recorded example<select value={example} onChange={(event) => {
-                  const selection = event.target.value;
-                  if (Object.hasOwn(examples, selection)) {
-                    setExample(selection as Example);
-                    setFrame(-1);
-                    setRevised(false);
-                  }
-                }}>
-                  {Object.entries(examples).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-                </select></label>
+                <button type="submit" className="button primary run-button" data-pending={loading}>
+                  <Play size={16} />{loading ? "Simulation in progress" : mode === "learners" ? "Run learner panel" : "Run simulation"}
+                  <ArrowRight size={17} />
+                </button>
                 {original.idea && <>
                   <label>Idea name<input value={original.idea.name} readOnly /></label>
                   <label>Description<textarea value={original.idea.description} readOnly rows={3} /></label>
@@ -122,17 +182,28 @@ export function DemoWorkspace() {
                   <p>Five synthetic responses. Text column: Feedback. Date column: Date.</p>
                   <pre>{original.file.content}</pre>
                 </details>}
-                <button type="submit" className="button primary run-button" data-pending={loading}>
-                  <Play size={16} />{loading ? "Simulation in progress" : mode === "learners" ? "Run learner panel" : "Run simulation"}
-                  <ArrowRight size={17} />
-                </button>
               </fieldset>
             </form>
           </section>
           <section className="card history-card" aria-labelledby="demo-history">
             <div className="section-heading"><span className="icon-tile"><ClipboardList size={18} /></span>
-              <div><h2 id="demo-history">Run history</h2><p>Demo runs aren’t saved.</p></div>
+              <div><h2 id="demo-history">Run history</h2><p>Kept until you reload this page.</p></div>
             </div>
+            {history.length ? <ul className="history-list">
+              {history.map((entry) => <li key={entry.id}>
+                <button type="button" className="history-row" disabled={loading}
+                  aria-pressed={historyId === entry.id}
+                  aria-label={`${examples[entry.example].title}${entry.revised ? ", revised offer" : ""}, ${entry.failed ? "failed" : "complete"}`}
+                  onClick={() => open(entry)}>
+                  <span><strong>{examples[entry.example].title}</strong>{entry.revised && <small>Revised offer</small>}</span>
+                  <span className={entry.failed ? "chip run-failed" : "chip run-succeeded"}>{entry.failed ? "Failed" : "Complete"}</span>
+                </button>
+                <button type="button" className="button history-delete" disabled={loading}
+                  aria-label={`Remove ${examples[entry.example].title} from history`} onClick={() => remove(entry.id)}>
+                  <Trash2 size={16} aria-hidden="true" />
+                </button>
+              </li>)}
+            </ul> : <p className="history-empty muted">Your demo runs will appear here.</p>}
           </section>
         </aside>
         <CurrentRun runHeading={heading} runTitle={frame < 0 ? "" : original.idea?.name ?? "Emergency fund tutorial"}
@@ -141,6 +212,8 @@ export function DemoWorkspace() {
           submitting={false} viewingSavedRun={false} runId={loading ? example : null}
           liveEvents={{ run: example, items: observed.filter((item) => item.kind !== "progress") }}
           canRun signingOut={false} accessToken={undefined} fromResponseCache={false} canSubmit={false}
+          reportTools={terminal && <DemoReportTools key={reportKey} reportKey={reportKey} />}
+          sourceContext={frame === end && <DemoSources topic={scenario.topic} />}
           replayOffer={terminal && !revised && original.revised ? () => start(true) : undefined} />
       </div>
     </main>

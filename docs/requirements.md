@@ -61,10 +61,10 @@ As a founder, I want to describe my offer and price so the panel evaluates the i
 
 The Vercel app delivers a [static replay at `/demo`](https://crowdmind-ruby.vercel.app/demo). The home page and email sign-in screen link to it before authentication.
 
-- Visitors select a fixed example and see the populated, read-only fields. Examples include a completed tiffin report and its revised offer, a fitness offer with zero purchase intent, a fitness research failure, a fitness run with bundled CSV evidence, and a learner panel.
+- Visitors see all five fixed scenario cards on entry and can select one to see its populated, read-only fields. Examples include a mixed-vote tiffin report and its revised offer, a fitness offer with zero purchase intent, a fitness research failure, a fitness run with bundled CSV evidence, and a learner panel.
 - The browser replays recorded progress and panel turns with shortened timers and an illustrative queue. It renders the existing report components and labels the experience as a recorded example.
-- Reports use the deterministic mock fixtures and a synthetic sample CSV. Fixture attribution describes the adapter being demonstrated. It does not identify a real source post.
-- The replay requires no account, API keys, backend requests, or history writes. A production browser check verifies this at 1440 px and 390 px.
+- Reports use deterministic mock fixtures and a synthetic sample CSV. Verified public links provide scenario context alongside the simulated panel.
+- The replay requires no account, API keys, or backend requests. Visitors can reopen or remove any recent run until reload, download its PDF or CSV, and copy a public example link. A production browser check verifies this at 1440 px and 390 px.
 
 ### FR-03 · Authenticate and enforce limits
 
