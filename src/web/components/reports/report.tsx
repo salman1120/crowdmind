@@ -1,4 +1,5 @@
 /** Dispatch a simulation result to the product or learner report. */
+import { AccuracyNotice } from "../accuracy-notice";
 import { ArrowDownRight, ArrowRight, ArrowUpRight, ChartNoAxesCombined, Info, Lightbulb, ListFilter } from "lucide-react";
 import type { AIUsage, Decision, LearnerSimulation, OfferComparison, Segmentation, Simulation } from "../../types/reports";
 import { LearnerReport } from "./learner-report";
@@ -62,6 +63,7 @@ export function Report({ result, usage, comparison, fromResponseCache, onTestOff
   const delta = report ? report.after.buy_percent - report.before.buy_percent : 0;
   const demo = result.customers.some((customer) => customer.citation?.is_fixture);
   return <div className="report">
+    <AccuracyNotice />
     <section className="card headline" aria-labelledby="purchase-heading">
       <div className="headline-label"><ChartNoAxesCombined size={17} /><h3 id="purchase-heading">Purchase intent</h3>
         {fromResponseCache ? <span className="chip">Report from cache</span>

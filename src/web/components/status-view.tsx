@@ -1,4 +1,5 @@
 /** Display for the service health and capacity snapshot. */
+import { AccuracyDetails } from "./accuracy-details";
 import { PublicPageHeader } from "./public-page-header";
 
 export type StatusSnapshot = {
@@ -50,5 +51,6 @@ export function StatusView({ snapshot, failed = false }: { snapshot: StatusSnaps
         </>}
       </section>
     </div>}
+    <AccuracyDetails />
   </main>;
 }

@@ -1,6 +1,7 @@
 "use client";
 
 /** Read-only workspace and local replay of recorded keyless runs. */
+import { AccuracyNotice } from "./accuracy-notice";
 import { Activity, ArrowRight, Check, ClipboardList, Dumbbell, GraduationCap, Play, Trash2, Utensils } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import recordings from "../data/demo-runs.json";
@@ -163,6 +164,7 @@ export function DemoWorkspace() {
             </div>
             <form onSubmit={(event) => { event.preventDefault(); if (!loading) start(); }}>
               <fieldset disabled={loading}>
+                <AccuracyNotice />
                 <button type="submit" className="button primary run-button" data-pending={loading}>
                   <Play size={16} />{loading ? "Simulation in progress" : mode === "learners" ? "Run learner panel" : "Run simulation"}
                   <ArrowRight size={17} />

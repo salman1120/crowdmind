@@ -33,8 +33,8 @@ export default function SharedReportPage() {
     });
     return () => controller.abort();
   }, []);
-  return <main className="privacy-page">
-    <h1>Shared report</h1>
+  return <main className="public-page">
+    <header className="public-page-header"><h1>Shared report</h1></header>
     {report ? <Report result={report} /> : <p role="status">
       {unavailable ? "This shared report is unavailable." : "Loading report…"}
     </p>}

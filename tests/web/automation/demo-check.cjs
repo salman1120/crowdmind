@@ -46,9 +46,15 @@ async function checkDemo(browser, width) {
     assert.ok(privacyBox && statusBox && statusBox.x - privacyBox.x - privacyBox.width >= 12);
     assert.equal(await page.getByLabel("Idea name").evaluate((input) => input.readOnly), true);
     const run = page.getByRole("button", { name: "Run simulation" });
+    const formNotice = page.getByRole("note", { name: "Simulation accuracy" });
+    await formNotice.waitFor();
+    assert.equal(await formNotice.getAttribute("aria-live"), null);
+    assert.equal(await formNotice.getByRole("link", { name: "About accuracy" }).getAttribute("href"), "/status#accuracy");
     await run.click();
     await page.getByText(/Queued, 3 of 5/).waitFor();
     await page.getByRole("heading", { name: "Purchase intent" }).waitFor();
+    assert.equal(await page.locator(".report > :first-child").getAttribute("role"), "note");
+    await page.getByText("This range reflects uncertainty within the simulated panel. Real customers may respond differently.").waitFor();
     assert.equal(await page.locator(".customer").count(), 5);
     assert.equal(await page.locator(".big-percent").textContent(), `${recordings.tiffin.result.buyPercent}%`);
     assert.deepEqual(await page.locator(".customer .quote a").evaluateAll((links) => links.map((link) => link.href)),
@@ -142,6 +148,7 @@ async function checkPublicPages(browser, width) {
     await footer.getByRole("link", { name: "Status" }).click();
     await page.getByRole("heading", { name: "API operational" }).waitFor();
     await page.getByText("28.6% of free limit").waitFor();
+    await page.getByRole("heading", { name: "About accuracy" }).waitFor();
     assert.ok(await page.locator("footer").evaluate((element) => element.getBoundingClientRect().bottom >= window.innerHeight - 1));
     await checkWidth();
     await footer.getByRole("link", { name: "Privacy" }).click();

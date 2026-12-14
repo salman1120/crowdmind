@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { StatusView } from "../../src/web/components/status-view";
 
@@ -9,4 +9,11 @@ it("shows anonymous counters and distinguishes unavailable telemetry from zero",
   expect(screen.getByText("0 of 5")).toBeTruthy();
   expect(screen.getByText("0% of free limit")).toBeTruthy();
   expect(screen.getByText("Unavailable")).toBeTruthy();
+});
+
+it("shows the measured accuracy and explains the panel even when status is unavailable", () => {
+  render(<StatusView snapshot={null} failed />);
+  const details = within(screen.getByRole("region", { name: "About accuracy" }));
+  expect(details.getByText(/17 right \(56.7%\)/)).toBeTruthy();
+  expect(details.getByText(/95% Wilson interval/)).toBeTruthy();
 });

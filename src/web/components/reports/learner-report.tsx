@@ -1,4 +1,5 @@
 /** Report for a learner simulation. */
+import { AccuracyNotice } from "../accuracy-notice";
 import { ArrowRight, ChartNoAxesCombined, Info, Lightbulb } from "lucide-react";
 import type { AIUsage, LearnerSimulation, Understanding } from "../../types/reports";
 import { Avatar } from "./avatar";
@@ -18,6 +19,7 @@ export function LearnerReport({ result, usage }: { result: LearnerSimulation; us
   const understood = result.learners.filter(({ after }) => after.decision === "UNDERSTOOD").length;
   const initialUnderstood = result.learners.filter(({ before }) => before.decision === "UNDERSTOOD").length;
   return <div className="report learner-report">
+    <AccuracyNotice />
     <section className="card headline" aria-labelledby="comprehension-heading">
       <div className="headline-label"><ChartNoAxesCombined size={17} /><h3 id="comprehension-heading">Comprehension</h3></div>
       <div className="purchase-summary">
