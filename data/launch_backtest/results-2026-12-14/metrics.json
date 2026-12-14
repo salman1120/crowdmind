@@ -1,0 +1,126 @@
+{
+  "original": {
+    "crowd_mind": {
+      "correct": 16,
+      "total": 30,
+      "accuracy": 0.5333333333333333,
+      "brier": 0.25966
+    },
+    "plain": {
+      "correct": 23,
+      "total": 30,
+      "accuracy": 0.7666666666666667,
+      "brier": 0.15055333333333332
+    },
+    "majority": {
+      "correct": 15,
+      "total": 30,
+      "accuracy": 0.5,
+      "brier": 0.25
+    },
+    "by_market": {
+      "India": {
+        "crowd_mind": {
+          "correct": 7,
+          "total": 14,
+          "accuracy": 0.5,
+          "brier": 0.23962857142857144
+        },
+        "plain": {
+          "correct": 10,
+          "total": 14,
+          "accuracy": 0.7142857142857143,
+          "brier": 0.19218571428571427
+        },
+        "majority": {
+          "correct": 7,
+          "total": 14,
+          "accuracy": 0.5,
+          "brier": 0.25
+        }
+      },
+      "United States": {
+        "crowd_mind": {
+          "correct": 9,
+          "total": 16,
+          "accuracy": 0.5625,
+          "brier": 0.2771875
+        },
+        "plain": {
+          "correct": 13,
+          "total": 16,
+          "accuracy": 0.8125,
+          "brier": 0.11412499999999999
+        },
+        "majority": {
+          "correct": 8,
+          "total": 16,
+          "accuracy": 0.5,
+          "brier": 0.25
+        }
+      }
+    }
+  },
+  "held-out": {
+    "crowd_mind": {
+      "correct": 16,
+      "total": 30,
+      "accuracy": 0.5333333333333333,
+      "brier": 0.28624666666666665
+    },
+    "plain": {
+      "correct": 13,
+      "total": 30,
+      "accuracy": 0.43333333333333335,
+      "brier": 0.26707333333333333
+    },
+    "majority": {
+      "correct": 15,
+      "total": 30,
+      "accuracy": 0.5,
+      "brier": 0.25
+    },
+    "by_market": {
+      "India": {
+        "crowd_mind": {
+          "correct": 7,
+          "total": 15,
+          "accuracy": 0.4666666666666667,
+          "brier": 0.3318333333333333
+        },
+        "plain": {
+          "correct": 3,
+          "total": 15,
+          "accuracy": 0.2,
+          "brier": 0.35076
+        },
+        "majority": {
+          "correct": 8,
+          "total": 15,
+          "accuracy": 0.5333333333333333,
+          "brier": 0.25
+        }
+      },
+      "United States": {
+        "crowd_mind": {
+          "correct": 9,
+          "total": 15,
+          "accuracy": 0.6,
+          "brier": 0.24066
+        },
+        "plain": {
+          "correct": 10,
+          "total": 15,
+          "accuracy": 0.6666666666666666,
+          "brier": 0.18338666666666667
+        },
+        "majority": {
+          "correct": 7,
+          "total": 15,
+          "accuracy": 0.4666666666666667,
+          "brier": 0.25
+        }
+      }
+    }
+  }
+}

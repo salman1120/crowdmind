@@ -84,4 +84,22 @@ python -m scripts.backtest_launches --dataset held-out --outlook --score-only --
 
 An initial provider smoke run hit rejected debate responses. The evaluation requires the revised debate format and separate `outlook-v2` files so smoke outputs cannot enter either comparison. The revised format asks for shorter turns and explicit nulls.
 
-New cohort metrics remain pending until each launch has both forecasts. The published accuracy and Brier scores above remain the historical baseline.
+### Original 30 launches
+
+| Market | Crowd Mind | Plain LLM prompt | Majority guess |
+| --- | ---: | ---: | ---: |
+| Overall | 16/30 (53.3%), Brier 0.2597 | 23/30 (76.7%), Brier 0.1506 | 15/30 (50.0%), Brier 0.2500 |
+| India | 7/14 (50.0%), Brier 0.2396 | 10/14 (71.4%), Brier 0.1922 | 7/14 (50.0%), Brier 0.2500 |
+| United States | 9/16 (56.2%), Brier 0.2772 | 13/16 (81.2%), Brier 0.1141 | 8/16 (50.0%), Brier 0.2500 |
+
+### Held-out 30 launches
+
+| Market | Crowd Mind | Plain LLM prompt | Majority guess |
+| --- | ---: | ---: | ---: |
+| Overall | 16/30 (53.3%), Brier 0.2862 | 13/30 (43.3%), Brier 0.2671 | 15/30 (50.0%), Brier 0.2500 |
+| India | 7/15 (46.7%), Brier 0.3318 | 3/15 (20.0%), Brier 0.3508 | 8/15 (53.3%), Brier 0.2500 |
+| United States | 9/15 (60.0%), Brier 0.2407 | 10/15 (66.7%), Brier 0.1834 | 7/15 (46.7%), Brier 0.2500 |
+
+On the original cohort, Crowd Mind's correct classifications went from 17/30 to 16/30 and its Brier score moved from 0.4227 to 0.2597. None of the new outlooks was 0% or 100% because of the fixed probability bounds. The old evaluation scored the raw panel vote, while this evaluation scores the separate forecaster. On the original U.S. slice, Crowd Mind improved from 7/16 to 9/16 correct. Its India accuracy fell from 10/14 to 7/14. On the held-out cohort, Crowd Mind classified three more launches correctly than the plain prompt, while the plain prompt had the lower Brier score. The public accuracy copy retains the original comparison because the new method did not win on both metrics. Both methods used the configured Groq models with Gemini Flash-Lite fallback when needed. These scores measure that provider mix on the two retrospective cohorts.
+
+[Saved forecasts and metrics](results-2026-12-14/)

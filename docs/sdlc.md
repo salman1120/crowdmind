@@ -90,7 +90,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 - [x] Run the three-minute loopback k6 test with 20 VUs and verify the live-mode Groq authentication failure and slot release. [Measured load and failure results](../codex/05-testing.md#local-mock-load-and-provider-authentication-failure)
 - [x] Freeze 30 new blinded launch briefs and their source-backed outcomes before inference.
-- [ ] Complete both launch outlook backtests and publish accuracy and Brier scores overall and by market.
+- [x] Complete both launch outlook backtests and publish accuracy and Brier scores overall and by market.
 - [x] Backtest 30 blinded historical launches against a plain LLM prompt and the majority baseline. Verify accuracy and Brier scores from all saved predictions. [Live results](../data/launch_backtest/README.md#live-results)
 - [x] Verify the shared free-tier accuracy notice above simulation controls and at the top of reports, including demo and shared reports. Check mobile layout and link to the [measured limits](../README.md#limits).
 - [x] Diagnose the launch backtest's extreme forecasts and affordability cap, then verify leave-one-out calibration on saved forecasts. The plain prompt still leads. [Offline recalibration](../data/launch_backtest/README.md#offline-recalibration)
