@@ -21,7 +21,7 @@ from src.api.core.auth import require_user
 from src.api.providers.groq_budget import GroqBudget
 from src.api.core.rate_limit import get_rate_limiter
 from src.api.research import MockResearch
-from src.api.runs import get_store
+from src.api.storage.runs import get_store
 from src.api.simulation import PersonaAnswer, PersonaAnswers, mock_panel
 from tests.api.persona_fixture import panel_for_assigned_evidence
 from tests.api.local_mock import LocalRateLimiter, MemoryRunStore

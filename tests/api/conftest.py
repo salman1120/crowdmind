@@ -10,7 +10,7 @@ import pytest
 from src.api.core.auth import require_user
 from src.api.main import app
 from src.api.core.rate_limit import get_rate_limiter
-from src.api.runs import get_store
+from src.api.storage.runs import get_store
 from tests.api.local_mock import LocalRateLimiter, MemoryRunStore
 
 

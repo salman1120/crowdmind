@@ -8,9 +8,9 @@ from fastapi import FastAPI
 
 from src.api import main
 from src.api.observability.model_usage import AIUsage
-from src.api.run_checkpoint import CheckpointSaver
+from src.api.storage.run_checkpoint import CheckpointSaver
 from src.api.core.run_capacity import RunCapacity
-from src.api.runs import RunStore
+from src.api.storage.runs import RunStore
 from src.api.simulation import IdeaInput
 from src.api.simulation_graph import mock_chat, run_simulation
 from tests.api.local_mock import LocalRateLimiter

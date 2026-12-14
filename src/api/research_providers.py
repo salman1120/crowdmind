@@ -16,7 +16,7 @@ from uuid import UUID, uuid5
 
 from src.api.app_store_source import AppStoreSource
 from src.api.bluesky_source import bluesky_source
-from src.api.category_cache import CategoryBatch, CategoryCache, CategoryMatch, PostgresCategoryCache
+from src.api.storage.category_cache import CategoryBatch, CategoryCache, CategoryMatch, PostgresCategoryCache
 from src.api.extra_review_sources import PACKAGE, DatasetSource, PlayStoreSource, category_key
 from src.api.founder_evidence import founder_filter
 from src.api.hybrid_search import (

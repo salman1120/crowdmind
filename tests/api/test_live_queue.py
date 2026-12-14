@@ -12,7 +12,8 @@ import psycopg
 import pytest
 from langchain_groq import ChatGroq
 
-from src.api import main, runs
+from src.api import main
+from src.api.storage import runs
 from src.api.providers import groq_routing
 from src.api.core import live_queue
 from src.api.core import rate_limit
@@ -227,8 +228,8 @@ def test_redis_handoff_preserves_fifo_and_the_one_call_fallback(queue_config):
 def test_startup_and_cleanup_respect_durable_queue_deadline(
     auth_client, queue_user, queue_config,  # noqa: F811
 ):
-    from src.api.cleanup import JOBS_EXPIRE
-    from src.api.runs import RunStore
+    from src.api.storage.cleanup import JOBS_EXPIRE
+    from src.api.storage.runs import RunStore
 
     client, keys = auth_client
     store = RunStore()

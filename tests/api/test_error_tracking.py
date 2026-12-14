@@ -9,7 +9,7 @@ from sentry_sdk.transport import Transport
 
 from src.api import main
 from src.api.observability import error_tracking
-from src.api.runs import get_store
+from src.api.storage.runs import get_store
 from tests.api.local_mock import LOCAL_USER, MemoryRunStore
 from tests.api.test_simulate import wait_for_run
 

@@ -1,7 +1,8 @@
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
-from src.api import cleanup, research_providers
+from src.api import research_providers
+from src.api.storage import cleanup
 from src.api.hacker_news_source import FakeHackerNewsSource, HackerNewsSource
 from src.api.research import MockResearch, clean_source_items
 from src.api.simulation import IdeaInput

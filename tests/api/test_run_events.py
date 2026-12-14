@@ -26,8 +26,8 @@ def test_stream_storage_error_after_headers_is_logged_privately(caplog, monkeypa
     from fastapi.testclient import TestClient
 
     from src.api.main import app
-    from src.api.run_events import EventBatch
-    from src.api.runs import RunStoreUnavailable, get_store
+    from src.api.storage.run_events import EventBatch
+    from src.api.storage.runs import RunStoreUnavailable, get_store
 
     calls = 0
 

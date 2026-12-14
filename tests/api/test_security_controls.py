@@ -8,7 +8,7 @@ from jwt.exceptions import PyJWKClientConnectionError
 
 from src.api.core import auth
 from src.api.main import require_https_origin
-from src.api.migrate import migrate
+from src.api.storage.migrate import migrate
 
 
 def test_jwks_network_errors_are_throttled_and_retried(

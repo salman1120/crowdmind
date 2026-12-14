@@ -9,7 +9,7 @@ from src.api.learner_graph import run_learner_simulation
 from src.api.learner_models import LearnerInput, LearnerPanel, LearnerRewriteDraft, LearnerRoundDraft, LearnerVote
 from src.api.main import app
 from src.api.observability.model_usage import RunModelUsage
-from src.api.run_checkpoint import CheckpointSaver
+from src.api.storage.run_checkpoint import CheckpointSaver
 from tests.api.test_auth_runs import auth_client, postgres_user  # noqa: F401
 from tests.api.test_simulate import IDEA, wait_for_run
 

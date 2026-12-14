@@ -5,7 +5,7 @@ from pathlib import Path
 import psycopg
 from psycopg.conninfo import conninfo_to_dict
 
-MIGRATIONS = Path(__file__).with_name("migrations")
+MIGRATIONS = Path(__file__).parent.parent.joinpath("migrations")
 LOCK_ID = 448_710_769_750
 logger = logging.getLogger(__name__)
 

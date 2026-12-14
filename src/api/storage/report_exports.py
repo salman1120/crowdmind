@@ -27,7 +27,7 @@ BOLD = "CrowdVeraBold"
 DEVANAGARI = "CrowdDevanagari"
 pdfmetrics.registerFont(TTFont(FONT, "Vera.ttf"))
 pdfmetrics.registerFont(TTFont(BOLD, "VeraBd.ttf"))
-pdfmetrics.registerFont(TTFont(DEVANAGARI, str(Path(__file__).with_name("assets") / "fonts" / "NotoSansDevanagari-Regular.ttf")))
+pdfmetrics.registerFont(TTFont(DEVANAGARI, str(Path(__file__).parent.parent.joinpath("assets") / "fonts" / "NotoSansDevanagari-Regular.ttf")))
 
 INK = HexColor("#19172b")
 MUTED = HexColor("#5e5c73")
