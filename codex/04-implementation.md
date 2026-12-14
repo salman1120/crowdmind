@@ -77,3 +77,7 @@ On 14 Dec 2026, [PR #47](https://github.com/salman1120/crowdmind/pull/47) groupe
 - Edge submitted the same synthetic Lunchbox Club offer through the keyless browser UI before and after. The terminal report JSON and rendered report text matched byte for byte at a 375 px viewport. The combined capture SHA-256 was `172b4a4f0501e283bc28bfd1321dabd3aec36544ddbe1a62f805d10e24f60fa3`.
 - The serialized OpenAPI and Pydantic schema sets matched the baseline. The existing golden prompt tests passed. A pre-refactor MessagePack sample with product and learner inputs, a journal event, and nested offer evidence decoded into the current classes.
 - The local Docker daemon was unavailable. The API CI job builds the container. The existing hosted Render start command can keep importing `src.api.main:app`.
+
+## Verified live demo recordings
+
+The public replay now uses frozen reports and event journals captured through the local live pipeline. Each successful product recording keeps its original persona, evidence reference, citation, vote, and score. The recorded learner and timeout use the ordinary live result models. The verifier checks public URLs and upstream excerpts, and bundled PDF and CSV exports come from the selected reports. [Selected recordings and verification](07-deployment.md#static-public-demo)

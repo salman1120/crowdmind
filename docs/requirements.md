@@ -59,12 +59,12 @@ As a founder, I want to describe my offer and price so the panel evaluates the i
 
 ### FR-02 · Run a public demo
 
-The Vercel app delivers a [static replay at `/demo`](https://crowdmind-ruby.vercel.app/demo). The home page and email sign-in screen link to it before authentication.
+The Vercel app serves a [static replay at `/demo`](https://crowdmind-ruby.vercel.app/demo). The public reports were frozen from live runs on 14 December 2026. Each scenario shows its recording date and the models that ran.
 
-- Visitors see all five fixed scenario cards on entry and can select one to see its populated, read-only fields. Examples include a mixed-vote tiffin report and its revised offer, a fitness offer with zero purchase intent, a fitness research failure, a fitness run with bundled CSV evidence, and a learner panel.
-- The browser replays recorded progress and panel turns with shortened timers and an illustrative queue. It renders the existing report components and labels the experience as a recorded example.
-- Reports use deterministic mock fixtures and a synthetic sample CSV. Verified public links provide scenario context alongside the simulated panel.
-- The replay requires no account, API keys, or backend requests. Visitors can reopen or remove any recent run until reload, download its PDF or CSV, and copy a public example link. A production browser check verifies this at 1440 px and 390 px.
+- Visitors select one of five scenarios and see its read-only inputs. The choices include the ₹1,799/month Pune tiffin subscription, a premium fitness app with weak demand, the same fitness idea with sample founder CSV feedback, the existing emergency-fund lesson, and a recorded timeout.
+- Product persona cards display their assigned excerpts. Public links open the provider page, and sample founder feedback appears as **Your data**. The timeout and learner views use their ordinary live report formats.
+- The recording process checks the selected source against its persona assignment and confirms that the excerpt appears in the upstream page or API. The [deployment evidence](../codex/07-deployment.md#static-public-demo) records the chosen runs and verification commands.
+- The browser replays progress using shortened timers and illustrative queue positions. It opens recent runs from page memory, downloads bundled reports, and copies public recording links. It requires no account, API keys or backend requests. The production browser check covers 1440 px and 390 px.
 
 ### FR-03 · Authenticate and enforce limits
 
