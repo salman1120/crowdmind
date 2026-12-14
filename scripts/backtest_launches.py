@@ -164,6 +164,8 @@ def score(results: dict[tuple[str, str], int], labels: dict[str, int], *, outloo
         raise ValueError("Scoring requires one observed forecast per launch and method.")
     if any(type(percent) is not int or not 0 <= percent <= 100 for percent in results.values()):
         raise ValueError("Forecasts must be integer percentages from 0 through 100.")
+    if outlook and any(not 5 <= results[launch_id, "crowd_mind"] <= 95 for launch_id in labels):
+        raise ValueError("Launch outlook forecasts must be between 5 and 95 percent.")
     if prevalence_percent is None:
         prevalence_percent = 100 * mean(labels.values())
     metrics = {}

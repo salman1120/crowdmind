@@ -50,7 +50,7 @@ export function SimulationForm({
           {market === "United States" && <label>Original price (USD)
             <input name="price_usd" inputMode="decimal" required />
           </label>}
-          <label>Price (INR)<span className="price-field"><span aria-hidden="true">₹</span>
+          <label>{market === "United States" ? "Price (INR equivalent)" : "Price (INR)"}<span className="price-field"><span aria-hidden="true">₹</span>
             <input name="price_inr" inputMode="decimal" placeholder="1799.00" required /></span></label>
           <label><span>Category <span className="muted">(optional)</span></span>
             <input name="category" placeholder="Auto-detect from your idea" maxLength={500} /></label>

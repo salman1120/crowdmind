@@ -40,3 +40,16 @@ def test_held_out_briefs_were_committed_without_the_results() -> None:
         cwd=DATA.parents[1], text=True,
     ).splitlines()
     assert {path.rsplit("/", 1)[-1] for path in files} == {"README.md", "briefs.json", "outcomes.json"}
+
+
+def test_launch_outlook_scoring_uses_a_fixed_cutoff_and_rejects_extremes() -> None:
+    import pytest
+
+    from scripts.backtest_launches import score
+
+    forecasts = {("a", "crowd_mind"): 40, ("a", "plain"): 40}
+    labels = {"a": 0}
+    assert score(forecasts, labels, outlook=True, prevalence_percent=50)["crowd_mind"]["correct"] == 1
+    assert score(forecasts, labels)["crowd_mind"]["correct"] == 0
+    with pytest.raises(ValueError, match="between 5 and 95"):
+        score({**forecasts, ("a", "crowd_mind"): 0}, labels, outlook=True)
