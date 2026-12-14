@@ -1,6 +1,8 @@
+/** Next.js server-side error instrumentation. */
 import type { Instrumentation } from "next";
-import { failureDetails } from "./app/failure-details";
+import { failureDetails } from "./lib/failure-details";
 
+/** Record an allowlisted server error from Next.js request instrumentation. */
 export const onRequestError: Instrumentation.onRequestError = (error, _request, context) => {
   const { errorType, reason } = failureDetails(error);
   console.error([

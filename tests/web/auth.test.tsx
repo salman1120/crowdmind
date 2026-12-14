@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { type ComponentProps, useEffect } from "react";
 import { expect, it, vi } from "vitest";
-import { EmailLogin } from "../../src/web/app/auth";
+import { EmailLogin } from "../../src/web/components/auth";
 
 let deferChallengeScript = false;
 let notifyChallengeReady: (() => void) | undefined;

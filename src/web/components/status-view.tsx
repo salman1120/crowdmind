@@ -1,3 +1,4 @@
+/** Display for the service health and capacity snapshot. */
 export type StatusSnapshot = {
   api_health: "ok";
   version: string;
@@ -12,6 +13,7 @@ export type StatusSnapshot = {
   workers_ai_configured?: boolean;
 };
 
+/** Render a public status snapshot or the supplied failure state. */
 export function StatusView({ snapshot, failed = false }: { snapshot: StatusSnapshot | null; failed?: boolean }) {
   return <main className="privacy-page">
     <section className="card" aria-labelledby="status-heading">

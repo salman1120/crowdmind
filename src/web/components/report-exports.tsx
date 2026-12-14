@@ -1,12 +1,14 @@
 "use client";
 
-import { log } from "./telemetry";
-import { ResponseFailure } from "./failure-details";
+/** Authenticated owner report download controls. */
+import { log } from "../lib/telemetry";
+import { ResponseFailure } from "../lib/failure-details";
 import { Download } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 type ReportFormat = "pdf" | "csv";
 
+/** Render the owner's report download controls for a run. */
 export function ReportExports({ api, runId, accessToken }: { api: string; runId: string; accessToken?: string }) {
   const [pending, setPending] = useState<ReportFormat | null>(null);
   const [error, setError] = useState<string | null>(null);

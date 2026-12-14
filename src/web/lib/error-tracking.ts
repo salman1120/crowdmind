@@ -1,3 +1,4 @@
+/** Initialize Sentry and scrub outbound browser diagnostics. */
 import { captureEvent, captureException, init, isInitialized, makeFetchTransport, startInactiveSpan, type BrowserOptions, type ErrorEvent } from "@sentry/browser";
 import { releaseSha, sentryDsn } from "./sentry-config";
 
@@ -28,6 +29,7 @@ function safeRun(value: unknown): string | undefined {
   return typeof value === "string" && runPattern.test(value) ? value : undefined;
 }
 
+/** Return only the allowlisted error fields, or null for an unsupported event. */
 export function scrubError(event: ErrorEvent): ErrorEvent | null {
   const code = event.tags?.error_code;
   if (typeof code !== "string" || !codes.has(code)) return null;
@@ -64,6 +66,7 @@ export function scrubError(event: ErrorEvent): ErrorEvent | null {
   };
 }
 
+/** Return the allowlisted projection of a browser timing span. */
 export const scrubSpan: NonNullable<BrowserOptions["beforeSendSpan"]> = (span) => {
   const runId = safeRun(span.attributes.run_id);
   const sha = releaseSha(span.attributes["sentry.release"]);
@@ -82,6 +85,7 @@ export const scrubSpan: NonNullable<BrowserOptions["beforeSendSpan"]> = (span) =
   };
 };
 
+/** Initialize the browser error reporter and return whether it is available. */
 export function initErrorTracking(): boolean {
   const dsn = sentryDsn(process.env.NEXT_PUBLIC_SENTRY_DSN);
   if (!dsn || isInitialized()) return false;
@@ -101,6 +105,7 @@ export function initErrorTracking(): boolean {
   }
 }
 
+/** Report an allowlisted browser failure with optional run and error context. */
 export function reportWebFailure(code: string, runId?: string, error?: unknown,
                                  details: { step?: string; reason?: string; errorType?: string; httpStatus?: number } = {}) {
   if (!isInitialized() || !codes.has(code) || (details.httpStatus && details.httpStatus < 500)) return;
@@ -114,6 +119,7 @@ export function reportWebFailure(code: string, runId?: string, error?: unknown,
   }
 }
 
+/** Record the elapsed time for an allowlisted browser operation. */
 export function reportWebTiming(step: string, status: string | number, started: number, runId?: string) {
   if (!isInitialized() || !operations.has(step)) return;
   const endTime = Date.now() / 1000;

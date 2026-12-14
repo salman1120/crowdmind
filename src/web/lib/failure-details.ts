@@ -1,15 +1,19 @@
+/** Allowlisted HTTP and protocol failure metadata. */
+/** Represent a failed API response by HTTP status without storing its body. */
 export class ResponseFailure extends Error {
   constructor(readonly httpStatus: number) {
     super("Request rejected");
   }
 }
 
+/** Identify an invalid API payload using a safe reason code. */
 export class ProtocolFailure extends Error {
   constructor(readonly reason: "timeout" | "content_type" | "invalid_payload" | "unexpected_eof" | "frame_too_large") {
     super("Invalid or interrupted response");
   }
 }
 
+/** Extract safe diagnostic fields from an unknown failure. */
 export function failureDetails(error: unknown) {
   if (error instanceof ResponseFailure) return { reason: "http", httpStatus: error.httpStatus };
   if (error instanceof ProtocolFailure) return { reason: error.reason };

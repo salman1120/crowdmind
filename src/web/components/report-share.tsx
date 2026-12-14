@@ -1,9 +1,11 @@
 "use client";
 
-import { log } from "./telemetry";
-import { ResponseFailure } from "./failure-details";
+/** Owner controls for creating and revoking share links. */
+import { log } from "../lib/telemetry";
+import { ResponseFailure } from "../lib/failure-details";
 import { useEffect, useRef, useState } from "react";
 
+/** Render sharing controls for the signed-in owner's run. */
 export function ReportShare({ api, runId, accessToken }: { api: string; runId: string; accessToken?: string }) {
   const [link, setLink] = useState("");
   const [pending, setPending] = useState(false);

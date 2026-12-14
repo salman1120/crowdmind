@@ -1,9 +1,10 @@
 "use client";
 
+/** Supabase passwordless sign-in and local-demo detection. */
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import Script from "next/script";
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { log } from "./telemetry";
+import { log } from "../lib/telemetry";
 
 const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? "")
   .trim().replace(/\/+$/, "").replace(/\/rest\/v1$/, "");
@@ -26,6 +27,7 @@ type Turnstile = {
 };
 type TurnstileWindow = Window & { turnstile?: Turnstile };
 
+/** Render the OTP sign-in flow for the configured Supabase client. */
 export function EmailLogin({ client }: { client: SupabaseClient }) {
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");

@@ -1,3 +1,4 @@
+/** Structured browser logging and safe error reporting. */
 import { failureDetails } from "./failure-details";
 import { reportWebFailure, reportWebTiming } from "./error-tracking";
 
@@ -9,6 +10,7 @@ const threshold = configured === "warning" ? levels.warn : (
 );
 const runIdPattern = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
 
+/** Log a structured browser event with optional safe timing and error context. */
 export function log(
   level: Level,
   step: string,

@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { expect, it } from "vitest";
-import { StatusView } from "../../src/web/app/status/status-view";
+import { StatusView } from "../../src/web/components/status-view";
 
 it("shows anonymous counters and distinguishes unavailable telemetry from zero", () => {
   render(<StatusView snapshot={{ api_health: "ok", version: "a123bcde", live_mode: true, active_runs: 0,

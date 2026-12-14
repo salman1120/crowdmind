@@ -1,13 +1,10 @@
+/** Decode and consume an authenticated run event stream. */
 import { log } from "./telemetry";
 import { ResponseFailure, ProtocolFailure } from "./failure-details";
 
-export type LiveEvent =
-  | { kind: "progress"; seq: number; step: string; progress: number }
-  | { kind: "reaction" | "debate_turn"; seq: number; name: string; text: string; decision: string; round?: number };
+import type { RunStreamEvent } from "../types/runs";
 
-export type QueuePosition = { position: number; total: number; estimated_wait_seconds: number };
-type RunStreamEvent = LiveEvent | { kind: "queue"; queue: QueuePosition };
-
+/** Decode one event frame, returning its payload, the done marker, or null. */
 export function parseEventFrame(frame: string): RunStreamEvent | "done" | null {
   const lines = frame.split(/\r?\n/);
   const event = lines.find((line) => line.startsWith("event:"))?.slice(6).trim();
@@ -40,6 +37,7 @@ export function parseEventFrame(frame: string): RunStreamEvent | "done" | null {
   return null;
 }
 
+/** Read authenticated events until completion or cancellation. Reject on HTTP or protocol failure. */
 export async function readRunStream(url: string, token: string | undefined, signal: AbortSignal,
                                     receive: (event: RunStreamEvent) => void): Promise<void> {
   if (signal.aborted || typeof ReadableStream === "undefined" || typeof TextDecoder === "undefined") return;

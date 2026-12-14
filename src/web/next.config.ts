@@ -1,6 +1,7 @@
+/** Build-time release metadata for the Next.js application. */
 import { execFileSync } from "node:child_process";
 import type { NextConfig } from "next";
-import { releaseSha, sentryDsn } from "./app/sentry-config";
+import { releaseSha, sentryDsn } from "./lib/sentry-config";
 
 function gitRelease() {
   const configured = releaseSha(process.env.NEXT_PUBLIC_SENTRY_RELEASE ?? process.env.VERCEL_GIT_COMMIT_SHA);

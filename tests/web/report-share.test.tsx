@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import { ReportShare } from "../../src/web/app/report-share";
+import { ReportShare } from "../../src/web/components/report-share";
 
 it("places the token in the link fragment and revokes through the owner endpoint", async () => {
   const fetcher = vi.spyOn(globalThis, "fetch")

@@ -1,10 +1,12 @@
 "use client";
 
+/** Founder CSV reading and column selection. */
 import { useRef, useState } from "react";
-import { log } from "./telemetry";
+import { log } from "../lib/telemetry";
 
 export const MAX_CSV_BYTES = 1_048_576;
 
+/** Decode the selected CSV file and return its contents and header columns. */
 export async function readCsv(file: File) {
   return new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
 }
@@ -32,6 +34,7 @@ function csvHeader(content: string): string[] {
   return [...fields, field];
 }
 
+/** Render the founder CSV picker and column mappings. */
 export function FounderEvidenceFields() {
   const [columns, setColumns] = useState<string[]>([]);
   const [error, setError] = useState("");

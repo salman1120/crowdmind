@@ -1,9 +1,12 @@
+/** Validate shared error-tracking configuration. */
 const commitPattern = /^[a-f0-9]{40}$/;
 
+/** Return an allowlisted release SHA or undefined. */
 export function releaseSha(value: unknown): string | undefined {
   return typeof value === "string" && commitPattern.test(value) ? value : undefined;
 }
 
+/** Parse and validate an allowed Sentry DSN, or return undefined. */
 export function sentryDsn(value: string | undefined): URL | undefined {
   if (!value?.trim()) return;
   try {

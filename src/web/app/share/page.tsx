@@ -1,10 +1,13 @@
 "use client";
 
-import { log } from "../telemetry";
-import { ResponseFailure } from "../failure-details";
+/** Client route for loading a signed public report. */
+import { log } from "../../lib/telemetry";
+import { ResponseFailure } from "../../lib/failure-details";
 import { useEffect, useState } from "react";
-import { Report, type Simulation } from "../run-view";
+import { Report } from "../../components/reports/report";
+import type { Simulation } from "../../types/reports";
 
+/** Read a share token from the URL and render the public report or error. */
 export default function SharedReportPage() {
   const [report, setReport] = useState<Simulation | null>(null);
   const [unavailable, setUnavailable] = useState(false);

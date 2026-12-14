@@ -1,8 +1,10 @@
+/** Public privacy notice route. */
 import type { Metadata } from "next";
 import Link from "next/link";
 
 export const metadata: Metadata = { title: "Privacy | Crowd Mind" };
 
+/** Render the public privacy notice. */
 export default function PrivacyPage() {
   return (
     <main className="privacy-page">
