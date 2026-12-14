@@ -33,6 +33,15 @@ class IdeaInput(BaseModel):
     target_customer: RequiredText
     price_inr: Price
     category: CategoryText | None = None
+    market: Literal["India", "United States"] = "India"
+    price_usd: Price | None = None
+
+    @model_validator(mode="after")
+    def require_market_price(self) -> "IdeaInput":
+        """Require a local USD price for a United States offer."""
+        if self.market == "United States" and self.price_usd is None:
+            raise ValueError("Enter the original offer price in USD for the United States market.")
+        return self
 
     @field_validator("name", "description", "target_customer", "category")
     @classmethod
@@ -291,9 +300,25 @@ class PanelReport(BaseModel):
 
 
 #: Customer panel, estimated purchase intent, and optional expanded report.
+class LaunchOutlook(BaseModel):
+    """A model's directional launch probability and brief explanation."""
+
+    percent: int = Field(ge=5, le=95)
+    reason: RequiredText
+
+    @field_validator("percent", mode="before")
+    @classmethod
+    def clamp_probability(cls, value: object) -> object:
+        """Bound integer model percentages and reject other input types."""
+        if type(value) is not int:
+            raise ValueError("Expected an integer percent.")
+        return min(95, max(5, value))
+
+
 class SimulationResult(BaseModel):
     customers: list[Customer]
     buyPercent: int
+    launch_outlook: LaunchOutlook | None = None
     confidence_range: ConfidenceRange
     evidence: EvidenceSummary | None = None
     report: PanelReport | None = None

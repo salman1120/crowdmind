@@ -13,3 +13,6 @@ class PersonaProfile(BaseModel):
     work_status: str
     occupation: str
     budget_inr: int | None = None
+    income_min_usd: int | None = None
+    income_max_usd: int | None = None
+    budget_usd: int | None = None

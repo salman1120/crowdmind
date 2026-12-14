@@ -2,6 +2,8 @@
 
 
 
+from decimal import Decimal
+
 from src.api.core.input_policy import contains_instruction_override
 from src.api.research.evidence import clean_text
 from src.api.schemas.offers import OfferComparison, VoteChange
@@ -17,7 +19,11 @@ def revised_idea(idea: IdeaInput, original: SimulationResult) -> IdeaInput:
         raise ValueError("The suggested offer cannot be tested.")
     # Put the change first so it survives the debate prompt's context limit.
     description = f"Test offer: {terms}. Product context: {idea.description}"[:500]
-    return idea.model_copy(update={"description": description, "price_inr": offer.price_inr or idea.price_inr})
+    price_usd = idea.price_usd
+    if price_usd is not None and offer.price_inr is not None and Decimal(idea.price_inr) > 0:
+        price_usd = f"{Decimal(price_usd) * Decimal(offer.price_inr) / Decimal(idea.price_inr):.2f}"
+    return idea.model_copy(update={"description": description, "price_inr": offer.price_inr or idea.price_inr,
+                                   "price_usd": price_usd})
 
 
 def compare_offers(original: SimulationResult, revised: SimulationResult) -> OfferComparison | None:

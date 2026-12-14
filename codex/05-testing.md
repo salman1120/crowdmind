@@ -274,3 +274,9 @@ Verified locally on 2026-12-03. Ruff, mypy, the web app TypeScript check and the
 | S11 | The resolved Python environment had no known vulnerabilities after updating pytest to 9.0.3 and installing the already-pinned dotenv 1.2.2. npm audit reported zero for browser automation, while the application and Vitest lockfile advisory requests got HTTP 429 from the work feed. Vitest and its typecheck remain unverified locally because the feed returned 404 for `ws@8.23.1`. [CI steps](../.github/workflows/ci.yml) |
 
 On 2026-12-04 the owner accepted the S08 CAPTCHA, temporary-email, and API edge-control risks. Supabase email limits, per-user run quotas, API admission limits, and the JWKS cooldown remain the controls. For S11, prior local API and web events were accepted by Sentry. Alert delivery and automated log thresholds remain separate checks. Dashboard and hosted evidence will follow the owner's confirmation. [Security release checks](../docs/security-operations.md)
+
+## Launch outlook evaluation · 14 December 2026
+
+The [precommitted held-out cohort](../data/launch_backtest/held_out/) covers 30 new launches and is separate from the original 30. [Evaluation protocol and resume commands](../data/launch_backtest/README.md#launch-outlook-evaluation--14-december-2026)
+
+The tests cover deterministic U.S. income and budget sampling, a high-price live-panel BUY surviving the initial and debate price checks, independent clamping of the outlook, and the held-out inputs matching their pre-inference commit. Accuracy and Brier scores for the new runs remain pending until both forecast methods complete on each cohort.

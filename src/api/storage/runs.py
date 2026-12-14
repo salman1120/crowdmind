@@ -73,12 +73,14 @@ class CachedSimulation(Exception):
 RUN_DETAIL = """
     SELECT r.id, r.idea_name, r.status, r.created_at, r.simulation_kind,
            r.description, r.target_customer, r.price_inr, r.category_input,
+           job.input ->> 'market' AS market, job.input ->> 'price_usd' AS price_usd,
            r.current_step, r.progress, r.failure_code, r.failure_message, r.retry_after_seconds,
            r.provider_failure_code, r.provider_capacity_code, r.queue_snapshot,
            r.prompt_hashes, r.ai_usage, r.rerun_of, p.payload, original_report.payload AS original_payload,
            EXISTS (SELECT 1 FROM private.offer_replays AS replay WHERE replay.run_id = r.id
              AND replay.captured_at > clock_timestamp() - interval '24 hours') AS can_test_offer
     FROM private.runs AS r LEFT JOIN private.reports AS p ON p.run_id = r.id
+    LEFT JOIN private.run_jobs AS job ON job.run_id = r.id
     LEFT JOIN private.runs AS original ON original.id = r.rerun_of AND original.user_id = r.user_id
     LEFT JOIN private.reports AS original_report ON original_report.run_id = original.id
 """
@@ -140,6 +142,10 @@ class RunStore:
         product = idea if isinstance(idea, IdeaInput) else None
         if isinstance(idea, LearnerInput):
             inputs = RunInputs(learner=idea)
+        elif product is not None and product.market != "India":
+            inputs = (inputs or RunInputs()).model_copy(update={
+                "market": product.market, "price_usd": product.price_usd,
+            })
         with self.connection(user_id) as conn:
             conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 37))", (str(user_id),))
             if response_fingerprint and (cached := find_cached_run(conn, user_id, response_fingerprint)):
@@ -634,6 +640,7 @@ def detail_from_row(row: dict[str, Any]) -> RunDetail:
         idea = IdeaInput.model_construct(
             name=row["idea_name"], description=row["description"], target_customer=row["target_customer"],
             price_inr=str(row["price_inr"]), category=row["category_input"],
+            market=row.get("market") or "India", price_usd=row.get("price_usd"),
         )
         if row["payload"] is not None:
             result = SimulationResult.model_validate(row["payload"])

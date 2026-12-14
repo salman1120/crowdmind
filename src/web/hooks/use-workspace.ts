@@ -153,6 +153,10 @@ export function useWorkspace() {
       price_inr: String(data.get("price_inr") ?? "").trim(),
       target_customer: String(data.get("target_customer") ?? "").trim(),
       ...(category ? { category } : {}),
+      ...(data.get("market") === "United States" ? {
+        market: "United States", price_usd: String(data.get("price_usd") ?? "").trim(),
+      } : {}),
+
     };
 
     const file = data.get("founder_csv");

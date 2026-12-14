@@ -105,5 +105,6 @@ def public_report(result: SimulationResult, *, founder_run: bool) -> SharedRepor
                               report.quality_check.offer_fit):
                     score.note = clean_text(score.note) or "The judge recorded this score."
     return SharedReport(
+        launch_outlook=result.launch_outlook if not private_evidence else None,
         buyPercent=result.buyPercent, confidence_range=result.confidence_range, customers=customers, report=report,
     )

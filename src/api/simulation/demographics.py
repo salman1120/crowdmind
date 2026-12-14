@@ -47,3 +47,22 @@ def sample_profiles(seed: str, count: int) -> list[PersonaProfile]:
             work_status=work["label"], occupation=weighted(rng, data["occupation"]["rows"])["label"], budget_inr=budget,
         ))
     return profiles
+
+
+# U.S. Census Bureau, Income in the United States: 2023, p. 7.
+# https://www.census.gov/library/publications/2024/demo/p60-282.html
+_US_ANNUAL_INCOME_BANDS = ((0, 33_000), (33_000, 62_200), (62_200, 101_000),
+                           (101_000, 165_300), (165_300, 316_100))
+
+
+def sample_us_budgets(seed: str, count: int) -> list[tuple[int, int, int]]:
+    """Return monthly USD household income bands and illustrative spare-money budgets."""
+    rng = Random(f"{seed}:us-budget")
+    model = demographic_data()["purchase_budget_model"]
+    budgets = []
+    for _ in range(count):
+        low, high = rng.choice(_US_ANNUAL_INCOME_BANDS)
+        amount = rng.randint(low, high)
+        share = rng.choices(model["income_shares"], weights=model["weights"], k=1)[0]
+        budgets.append((low // 12, high // 12, int(amount * share / 12)))
+    return budgets

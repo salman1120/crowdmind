@@ -17,3 +17,26 @@ def test_calibration_uses_a_half_probability_for_an_empty_training_group() -> No
     labels = {"only_low": 0, "high_one": 1, "high_two": 1}
 
     assert leave_one_out_probabilities(votes, labels)["only_low"] == 0.5
+
+
+def test_held_out_briefs_were_committed_without_the_results() -> None:
+    import json
+    from collections import Counter
+    from subprocess import check_output
+
+    from scripts.backtest_launches import DATA, HELD_OUT_COMMIT, verify_held_out
+
+    root = DATA / "held_out"
+    verify_held_out(root)
+    briefs = json.loads((root / "briefs.json").read_text())
+    labels = json.loads((root / "outcomes.json").read_text())
+    assert Counter(row["market"] for row in briefs) == {"India": 15, "United States": 15}
+    assert Counter(row["succeeded"] for row in labels) == {0: 15, 1: 15}
+    assert not ({row["product"] for row in labels} & {
+        row["product"] for row in json.loads((DATA / "outcomes.json").read_text())
+    })
+    files = check_output(
+        ("git", "ls-tree", "-r", "--name-only", HELD_OUT_COMMIT, "data/launch_backtest/held_out"),
+        cwd=DATA.parents[1], text=True,
+    ).splitlines()
+    assert {path.rsplit("/", 1)[-1] for path in files} == {"README.md", "briefs.json", "outcomes.json"}

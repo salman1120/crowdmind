@@ -64,3 +64,22 @@ Calibration improved Brier by 0.1473 and kept all classifications unchanged. Cal
 ```sh
 python -m scripts.backtest_launches --output data/launch_backtest/observations.jsonl --score-only --calibrate
 ```
+
+## Launch outlook evaluation · 14 December 2026
+
+The [held-out cohort](held_out/) was frozen in commit `b6403f653ff66c47210a0b1482c112749bb75c70` before inference. It contains 30 additional launches, 15 per market and 15 per outcome overall. Candidate names, sources, and later outcomes stay in the answer key. Both model methods see the same blinded launch information. The plain prompt is unchanged. The overall-majority baseline uses 50% and breaks the tie in favor of success in both market slices.
+
+The new Crowd Mind forecast is a reasoning-model probability based on the brief, panel tally, and top objections. Classification uses 50%, and Brier scoring uses the final probability clamped to 5–95%. This clamp was fixed independently of outcomes. The historical vote-group recalibration above is an offline comparison only. The new probability is evaluated separately from the five-person vote and its Wilson range.
+
+Indian sampling uses the existing documented local income model. The U.S. uses equal-weight bands from the [Census Bureau's 2023 household income quintile thresholds](https://www.census.gov/library/publications/2024/demo/p60-282.html), with the top band bounded by the published top-5% threshold for sampling. The spare-money assumptions are illustrative, not Census estimates. Historical nominal launch prices are compared with present-day reference budgets, so this evaluation does not model historical purchasing power. The live panel weighs affordability alongside evidence, considers installments or savings for durables, and compares subscription charges with monthly spare money.
+
+Use a separate output file for each set. Reuse those exact paths to resume. Individual model responses are checkpointed beside the forecasts. Raw model checkpoints stay local.
+
+```sh
+python -m scripts.backtest_launches --dataset original --outlook --output /tmp/crowdmind-outlook-original.jsonl --case L01 --case L02
+python -m scripts.backtest_launches --dataset held-out --outlook --output /tmp/crowdmind-outlook-held-out.jsonl --case H01 --case H02
+python -m scripts.backtest_launches --dataset original --outlook --score-only --output /tmp/crowdmind-outlook-original.jsonl
+python -m scripts.backtest_launches --dataset held-out --outlook --score-only --output /tmp/crowdmind-outlook-held-out.jsonl
+```
+
+New cohort metrics remain pending until each launch has both forecasts. The published accuracy and Brier scores above remain the historical baseline.

@@ -1,5 +1,6 @@
 /** Product and learner forms with run allowance and final-run confirmation. */
 import { AccuracyNotice } from "./accuracy-notice";
+import { useState } from "react";
 import { ArrowRight, ChevronDown, FlaskConical, Play } from "lucide-react";
 import type { Workspace } from "../hooks/use-workspace";
 import { FounderEvidenceFields } from "./founder-evidence-fields";
@@ -16,6 +17,7 @@ export function SimulationForm({
   loading, productRunButton, canSubmit, signingOut, simulationPending, simulationLabel,
   submitLesson, pendingIdea, setPendingIdea, startIdea,
 }: Props) {
+  const [market, setMarket] = useState("India");
   return (
     <section className="card form-card" aria-labelledby="new-run-heading">
       <div className="section-heading"><span className="icon-tile"><FlaskConical size={19} /></span>
@@ -36,6 +38,18 @@ export function SimulationForm({
           <label>Description<textarea name="description" placeholder="A weekday lunch subscription for office teams"
             required maxLength={500} rows={3} /></label>
           <label>Target customer<input name="target_customer" placeholder="Office workers in Pune" required maxLength={500} /></label>
+          <label>Launch market
+            <span className="learner-level-field">
+              <select name="market" value={market} onChange={(event) => setMarket(event.target.value)}>
+                <option>India</option>
+                <option>United States</option>
+              </select>
+              <ChevronDown size={17} aria-hidden="true" />
+            </span>
+          </label>
+          {market === "United States" && <label>Original price (USD)
+            <input name="price_usd" inputMode="decimal" required />
+          </label>}
           <label>Price (INR)<span className="price-field"><span aria-hidden="true">₹</span>
             <input name="price_inr" inputMode="decimal" placeholder="1799.00" required /></span></label>
           <label><span>Category <span className="muted">(optional)</span></span>

@@ -76,3 +76,45 @@ def test_high_buy_vote_can_survive_recheck() -> None:
     )
     assert result.report is not None and result.report.bias_flags == []
     assert result.buyPercent == 100
+
+
+def test_us_household_budget_is_seeded_in_monthly_dollars() -> None:
+    from src.api.simulation.demographics import sample_us_budgets
+
+    profiles = sample_us_budgets("fixed", 100)
+    assert profiles == sample_us_budgets("fixed", 100)
+    assert {lower for lower, _, _ in profiles} == {0, 33000 // 12, 62200 // 12, 101000 // 12, 165300 // 12}
+    assert all(0 <= budget < high for _, high, budget in profiles)
+
+
+def test_live_panel_price_is_a_consideration_and_outlook_is_separate() -> None:
+    from scripts.backtest_launches import Brief, FrozenEvidence
+    from src.api.schemas.product import LaunchOutlook, SearchPhrase
+    from src.api.simulation.prompts import prompt_text
+
+    expensive = IDEA.model_copy(update={"price_inr": "100000"})
+    panel = mock_panel(Decimal(IDEA.price_inr))
+    brief = Brief(id="soft", market="India", category="lunch", proposal="A lunch service",
+                  customer="Workers", launch_price="INR 100000", price_inr=100000,
+                  facts=["Reliable weekday delivery.", "Consistent portions.", "Vegetarian food.",
+                         "Meals arrive hot.", "The kitchen is nearby."])
+    for i, customer in enumerate(panel.customers):
+        customer.evidence_ref = f"c{i + 1}"
+        customer.reason = brief.facts[i]
+    baseline = run_simulation(IDEA, mock_chat_for_test := fake_chat(panel, type(panel)))
+    round_ = mock_debate_round(IDEA, baseline.customers, 1)
+
+    def debate(messages):
+        assert prompt_text("AFFORDABILITY_V2") in messages[0].content
+        return round_
+
+    result = run_simulation(
+        expensive, mock_chat_for_test, grounded=True, calibrate=True, research=FrozenEvidence(brief),
+        category_chat=fake_chat(SearchPhrase(phrase="weekday lunch"), SearchPhrase),
+        debate_chat=RunnableLambda(debate), outlook_chat=fake_chat(LaunchOutlook(percent=100, reason="Evidence"), LaunchOutlook),
+    )
+    assert result.report is not None
+    assert result.report.before.buy_percent == 100
+    assert result.buyPercent > 0
+    assert result.launch_outlook is not None and result.launch_outlook.percent == 95
+    assert LaunchOutlook(percent=0, reason="Limited evidence").percent == 5
