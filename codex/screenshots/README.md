@@ -4,7 +4,7 @@
 | --- | --- | --- |
 | [parallel-cloud-tasks.png](parallel-cloud-tasks.png) | 2026-11-28 | Two Codex cloud tasks running at the same time in the `crowdmind` environment (GPT-6.2 Sol, Medium effort): one analyses and adds tests for `src/api`, the other for `src/web`. Each task produces its own pull request. |
 | [code-review-cli-start.png](code-review-cli-start.png) | 2026-11-29 | Codex CLI `/review` started on commit `103b450` with GPT-6.2 Sol at Medium effort, reading the commit, AGENTS.md, and the architecture before judging the change. |
-| [code-review-cli-findings.png](code-review-cli-findings.png) | 2026-11-29 | The finished `/review`: one P2 finding that pending Sign out and retry buttons drop keyboard focus when a request fails. See [06-code-review.md](../06-code-review.md). |
+| [code-review-cli-findings.png](code-review-cli-findings.png) | 2026-11-29 | The finished `/review`, with the local file path redacted. One P2 finding shows that pending Sign out and retry buttons drop keyboard focus when a request fails. See [06-code-review.md](../06-code-review.md). |
 | [code-review-2-cli-start.png](code-review-2-cli-start.png) | 2026-12-13 | Round-two `/review` with custom instructions covering the live queue, provider fallback, refunds and the hosted probe. See [06-code-review.md](../06-code-review.md#round-2). |
 | [code-review-2-cli-findings.png](code-review-2-cli-findings.png) | 2026-12-13 | The finished round-two review: P1, P2 and P3 findings with file and line references (local paths redacted). |
 | [code-review-2-cli-fixed.png](code-review-2-cli-fixed.png) | 2026-12-13 | All ten findings fixed with regression tests, merged as PR #44 after CI passed. |
