@@ -18,30 +18,53 @@ from src.api.schemas.personas import PersonaProfile
 
 RequiredText = Annotated[str, StringConstraints(strict=True, strip_whitespace=True, min_length=1, max_length=500)]
 CategoryText = Annotated[str, StringConstraints(strict=True, strip_whitespace=True, max_length=500)]
+Currency = Literal["INR", "USD"]
 Price = Annotated[str, StringConstraints(strict=True, pattern=r"^[0-9]{1,12}(\.[0-9]{1,2})?$")]
 Decision = Literal["BUY", "NO"]
 DebateText = Annotated[str, StringConstraints(strict=True, strip_whitespace=True, min_length=1, max_length=220)]
 ObjectionText = Annotated[str, StringConstraints(strict=True, strip_whitespace=True, min_length=1, max_length=60)]
 
 
-#: Product idea, target audience, INR price, and optional category.
+#: Product idea, target audience, market-local price, and optional category.
 class IdeaInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: RequiredText
     description: RequiredText
     target_customer: RequiredText
-    price_inr: Price
+    price_inr: Price | None = Field(default=None, exclude_if=lambda value: value is None)
     category: CategoryText | None = None
     market: Literal["India", "United States"] = "India"
-    price_usd: Price | None = None
+    price_usd: Price | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def require_market_price(self) -> "IdeaInput":
-        """Require a local USD price for a United States offer."""
-        if self.market == "United States" and self.price_usd is None:
-            raise ValueError("Enter the original offer price in USD for the United States market.")
+        """Require a positive price in the selected market's currency."""
+        if self.currency == "USD":
+            if self.price_usd is None or self.price_inr is not None:
+                raise ValueError("Enter only the USD price for the United States market.")
+        elif self.price_inr is None or self.price_usd is not None:
+            raise ValueError("Enter only the INR price for the India market.")
         return self
+
+    @property
+    def currency(self) -> Currency:
+        return "USD" if self.market == "United States" else "INR"
+
+    @property
+    def price(self) -> str:
+        price = self.price_usd if self.currency == "USD" else self.price_inr
+        assert price is not None
+        return price
+
+    @property
+    def display_price(self) -> str:
+        symbol = "$" if self.currency == "USD" else "₹"
+        return f"{symbol}{Decimal(self.price):.2f}"
+
+    @property
+    def price_field(self) -> Literal["price_inr", "price_usd"]:
+        return "price_usd" if self.currency == "USD" else "price_inr"
 
     @field_validator("name", "description", "target_customer", "category")
     @classmethod
@@ -53,11 +76,11 @@ class IdeaInput(BaseModel):
             )
         return value
 
-    @field_validator("price_inr")
+    @field_validator("price_inr", "price_usd")
     @classmethod
-    def require_positive_price(cls, value: str) -> str:
+    def require_positive_price(cls, value: str | None) -> str | None:
         """Preserve the submitted price string after rejecting a nonpositive price."""
-        if Decimal(value) <= 0:
+        if value is not None and Decimal(value) <= 0:
             raise ValueError("Price must be positive")
         return value
 
@@ -155,29 +178,56 @@ class DebateTurn(BaseModel):
 
 
 #: Structured recommended change to the price or plan.
-class BetterOffer(BaseModel):
+class OfferTerms(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     kind: Literal["price", "plan"]
     summary: DebateText
-    price_inr: Price | None
+
+
+def validate_offer_price(kind: str, price: str | None) -> None:
+    if kind == "price" and price is None:
+        raise ValueError("A price offer requires an amount")
+    if price is not None and Decimal(price) <= 0:
+        raise ValueError("The offered price must be positive")
+
+
+class BetterOffer(OfferTerms):
+    price_inr: Price | None = Field(default=None, exclude_if=lambda value: value is None)
+    price_usd: Price | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def validate_price(self) -> "BetterOffer":
-        """Return the offer or reject a missing required price or a nonpositive price."""
-        if self.price_inr is None and self.kind == "price":
-            raise ValueError("A price offer requires an INR amount")
-        if self.price_inr is not None and Decimal(self.price_inr) <= 0:
-            raise ValueError("The offered price must be positive")
+        if self.price_inr is not None and self.price_usd is not None:
+            raise ValueError("Offer must use only its market currency")
+        validate_offer_price(self.kind, self.price)
+        return self
+
+    @property
+    def price(self) -> str | None:
+        return self.price_usd if self.price_usd is not None else self.price_inr
+
+    @property
+    def display_price(self) -> str:
+        if self.price is None:
+            return ""
+        symbol = "$" if self.price_usd is not None else "₹"
+        return f"{symbol}{Decimal(self.price):.2f}"
+
+
+class USOffer(OfferTerms):
+    price_usd: Price | None
+
+    @model_validator(mode="after")
+    def validate_price(self) -> "USOffer":
+        validate_offer_price(self.kind, self.price_usd)
         return self
 
 
-#: Ordered customer debate turns and the resulting proposed offer.
-class DebateRound(BaseModel):
+class DebateTurns(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     turns: list[DebateTurn]
-    better_offer: BetterOffer
 
     @field_validator("turns")
     @classmethod
@@ -191,6 +241,17 @@ class DebateRound(BaseModel):
     def vote_vector(self) -> tuple[Decision, ...]:
         """Return the ordered decisions for checking when debate votes stabilize."""
         return tuple(turn.decision for turn in self.turns)
+
+
+class DebateRound(DebateTurns):
+    better_offer: BetterOffer
+
+
+class USDebateRound(DebateTurns):
+    better_offer: USOffer
+
+    def to_debate_round(self) -> DebateRound:
+        return DebateRound(turns=self.turns, better_offer=BetterOffer.model_validate(self.better_offer.model_dump()))
 
 
 #: One structured response in a repeated persona vote.

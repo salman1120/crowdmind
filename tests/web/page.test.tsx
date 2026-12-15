@@ -354,3 +354,56 @@ it("shows the queue position and estimated wait in the current run", async () =>
   await submitIdea();
   expect(screen.getByText("Queued, 2 of 5, about 2 min")).toBeTruthy();
 });
+
+it.each([
+  { market: "United States", currency: "USD", field: "price_usd", price: "19.99", display: "$19.99", suggested: "$17.99", offer: "17.99" },
+  { market: "India", currency: "INR", field: "price_inr", price: "1799.00", display: "₹1799.00", suggested: "₹1,619.10", offer: "1619.10" },
+])("submits and reopens a $currency report from History", async ({
+  market, currency, field, price, display, suggested, offer,
+}) => {
+  const offerReport: Simulation = {
+    ...report,
+    report: {
+      before: { buy_percent: 40 }, after: { buy_percent: 60 }, objections: [], debate: [],
+      better_offer: {
+        summary: "Offer an introductory discount.",
+        ...(currency === "USD" ? { price_usd: offer } : { price_inr: offer }),
+      },
+    },
+  };
+  let submitted: unknown;
+  stubFetch((path, request) => {
+    if (path === "/simulate") {
+      submitted = JSON.parse(String(request.body));
+      return Response.json({ runId });
+    }
+    if (path === "/runs") return Response.json({
+      items: [{ ...savedRun(runId, "Saved offer"), display_price: display }],
+    });
+    if (path === `/runs/${runId}`) return Response.json({ ...completeRun, result: offerReport });
+  });
+  await renderWorkspace();
+  if (market === "United States") {
+    fireEvent.click(screen.getByRole("button", { name: /launch market/i }));
+    fireEvent.click(screen.getByRole("radio", { name: market }));
+  }
+  const input = screen.getByRole("textbox", { name: `Price (${currency})` });
+  expect(input).toHaveProperty("required", true);
+  expect(input.parentElement?.textContent).toBe(display[0]);
+  expect(screen.getAllByRole("textbox", { name: /price/i })).toHaveLength(1);
+
+  fireEvent.change(screen.getByLabelText("Idea name"), { target: { value: idea.name } });
+  fireEvent.change(screen.getByLabelText("Description"), { target: { value: idea.description } });
+  fireEvent.change(screen.getByLabelText("Target customer"), { target: { value: idea.target_customer } });
+  fireEvent.change(input, { target: { value: price } });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Run simulation" })); });
+  expect(submitted).toEqual({
+    name: idea.name, description: idea.description, target_customer: idea.target_customer, [field]: price,
+    ...(market === "United States" ? { market } : {}),
+  });
+  await screen.findByText(suggested);
+  const history = await screen.findByRole("button", { name: /^Saved offer/ });
+  expect(history.textContent).toContain(display);
+  await act(async () => { fireEvent.click(history); });
+  expect(await screen.findByText(suggested)).toBeTruthy();
+});

@@ -64,6 +64,7 @@ class MemoryRunStore(RunStore):
             run = RunDetail(
                 id=uuid4(), idea_name=idea.name, status="queued", created_at=now, rerun_of=rerun_of,
                 idea=idea if isinstance(idea, IdeaInput) else None,
+                display_price=idea.display_price if isinstance(idea, IdeaInput) else None,
                 simulation_kind="product" if isinstance(idea, IdeaInput) else "learners",
             )
             if live:

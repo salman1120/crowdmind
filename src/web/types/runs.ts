@@ -1,7 +1,7 @@
 /** Request, run, and stream payloads used by the simulation workspace. */
 import type { AIUsage, LearnerLevel, LearnerSimulation, OfferComparison, Simulation } from "./reports";
 
-export type Idea = { name: string; description: string; price_inr: string; target_customer: string; category?: string; market?: "India" | "United States"; price_usd?: string };
+export type Idea = { name: string; description: string; price_inr?: string; target_customer: string; category?: string; market?: "India" | "United States"; price_usd?: string };
 export type FounderUpload = { file: File; text_column: number; date_column: number | null };
 export type LearnerLesson = { article: string; level: LearnerLevel };
 export type Submission = { idea: Idea; upload?: FounderUpload } | { sourceRunId: string; title: string }
@@ -37,6 +37,7 @@ export interface RunSummary {
   status: Run["status"];
   simulation_kind?: WorkspaceMode;
   created_at: string;
+  display_price?: string;
 }
 
 export type LiveEvent =

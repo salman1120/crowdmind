@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 from fastapi import FastAPI
 from fastapi.concurrency import run_in_threadpool
 from groq import APIStatusError, APITimeoutError, GroqError
+from langchain_core.runnables import RunnableLambda
 
 from src.api.core.live_queue import POLL_SECONDS as QUEUE_POLL_SECONDS
 from src.api.core.live_queue import RENEW_SECONDS as QUEUE_RENEW_SECONDS
@@ -75,6 +76,7 @@ from src.api.schemas.product import (
     QualityCheck,
     SearchPhrase,
     SimulationResult,
+    USDebateRound,
 )
 from src.api.schemas.provider_status import ProviderFailureCode
 from src.api.schemas.usage import AIUsage
@@ -382,7 +384,10 @@ async def complete_run(
                 profile_seed=str(run_id),
                 grounded=True,
                 category_chat=provider.structured(SearchPhrase),
-                debate_chat=provider.structured(DebateRound, reasoning=True),
+                debate_chat=(
+                    provider.structured(USDebateRound, reasoning=True) | RunnableLambda(USDebateRound.to_debate_round)
+                    if idea.currency == "USD" else provider.structured(DebateRound, reasoning=True)
+                ),
                 step_scope=provider.step,
                 use_persona_pools=True,
                 calibrate=True,
@@ -392,7 +397,6 @@ async def complete_run(
                 objection_names=provider.optional(ObjectionNames, FAST_MODEL),
                 optional_deadline=deadline,
                 outlook_chat=provider.optional(LaunchOutlook, REASONING_MODEL),
-                market=idea.market, market_price=idea.price_usd,
                 quality_chat=provider.optional(QualityCheck, REASONING_MODEL),
                 used_prompt_hashes=used_prompt_hashes, run_usage=run_usage,
                 offer_replay=offer_replay, save_offer_evidence=save_offer_evidence, publish_events=publish_events,

@@ -20,6 +20,7 @@ class RunSummary(BaseModel):
     status: str
     created_at: datetime
     simulation_kind: Literal["product", "learners"] = "product"
+    display_price: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 #: Owner-visible run state, progress, diagnostics, and result.

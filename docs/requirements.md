@@ -54,7 +54,7 @@ Each requirement includes a user story and a Given/When/Then acceptance check.
 
 As a founder, I want to describe my offer and price so the panel evaluates the intended customer and proposition.
 
-- **Given** an idea name, description, target customer, and positive INR price, **when** I submit them, **then** the app accepts valid input and infers the category if I leave it blank.
+- **Given** an idea name, description, target customer, and positive price in the launch market’s currency, **when** I submit them, **then** the app accepts valid input and infers the category if I leave it blank. The India form requires one INR amount. The United States form requires one USD amount.
 - **Given** mixed English and Hindi in Latin script, **when** I submit valid fields, **then** the workflow accepts the text and returns an English report. Validate all text fields at up to 500 characters, including the optional category. Missing required fields, overlong text, or an invalid price produce field-level errors before a run starts.
 
 ### FR-02 · Run a public demo
@@ -94,7 +94,7 @@ As a founder, I want to see how the debate changed purchase intent and leave wit
 
 - **Given** an admitted live run, **when** the API accepts the submission, **then** it returns a run ID while the simulation runs in the background and the UI polls that ID to show progress for category and grounding, persona creation, initial votes, debate, and report assembly with final votes.
 - **Given** two valid debate rounds, **when** the second round ends, **then** the panel proceeds to the report if every vote stayed the same or runs exactly one more round if any vote changed.
-- **Given** a completed run, **when** I open the report, **then** it shows buy percentages before and after debate, the confidence range, ranked objections with counts, the debate itself, each persona's source quote and linked video, and one concrete revised offer such as an INR price or plan.
+- **Given** a completed run, **when** I open the report, **then** it shows buy percentages before and after debate, the confidence range, ranked objections with counts, the debate itself, each persona's source quote and linked video, and one concrete revised offer such as a price in the launch market’s currency or a plan.
 - **Given** a five-person panel, **when** the report is calculated, **then** each buy percentage comes from the corresponding recorded votes and each objection count reflects distinct personas raising that objection. Show counts alongside percentages. The report explains the confidence range in plain language and displays the simulation disclaimer. The range method is defined in stage 3.
 
 ### FR-06 · Recover from live failures
@@ -108,7 +108,7 @@ As a founder, I want to know what failed and choose how to continue.
 As a returning founder, I want to revisit my ideas and reports and decide which runs to keep.
 
 - The owner can read their runs and reports until they delete them. A different user receives 404.
-- The owner can download completed reports as a PDF and as a CSV with one row per persona. Product PDFs show the tally, objections, better offer, and available public citation links. Shared reports expose no downloads or founder CSV quotes.
+- The owner can download completed reports as a PDF and as a CSV with one row per persona. Product PDFs show the tally, objections, better offer, and available public citation links. The better-offer amount uses the market currency in saved reports, shares, and both export formats. History displays the original market price. Shared reports expose no downloads or founder CSV quotes.
 - When the owner confirms deletion of a completed or failed run, Crowd Mind removes the run and report. The shared research cache and existing quota charge stay in place.
 - Shared comments and vectors stay fresh for 24 hours from creation. An empty category result is reused for five minutes. Admissions count for one hour. The background cleanup removes aged cache, vector, and quota records.
 - After 30 days from report creation, cleanup removes quote text from the report. The source link and the rest of the report stay available.

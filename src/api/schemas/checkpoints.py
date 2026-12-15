@@ -16,8 +16,6 @@ class RunInputs(BaseModel):
     founder_rows: list[Comment] = Field(default_factory=list)
     offer_replay: OfferReplay | None = None
     learner: LearnerInput | None = None
-    market: Literal["India", "United States"] = "India"
-    price_usd: str | None = None
 
 
 @dataclass(frozen=True)

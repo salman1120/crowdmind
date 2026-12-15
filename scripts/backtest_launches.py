@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 from pathlib import Path
 from statistics import mean
 from subprocess import check_output
@@ -21,7 +22,7 @@ from src.api.providers.groq_budget import GroqBudget, ModelCapacityError
 from src.api.providers.groq_routing import FAST_MODEL, REASONING_MODEL, STEP_LIMITS, GroqRouting
 from src.api.providers.model_providers import DEFAULT_GEMINI_MODEL, GeminiProvider, GeminiRequestError, Messages
 from src.api.schemas.evidence import Comment
-from src.api.schemas.product import DebateRound, IdeaInput, LaunchOutlook, PersonaPanel, SearchPhrase
+from src.api.schemas.product import DebateRound, IdeaInput, LaunchOutlook, PersonaPanel, SearchPhrase, USDebateRound
 from src.api.simulation.persona_evidence import InvalidPanelOutput
 from src.api.simulation.simulation_graph import live_model, run_simulation
 
@@ -124,6 +125,8 @@ def run_one(brief: Brief, replay: Replay, *, method: str, enable_fallback: bool)
     def model(schema: type[Model], *, reasoning: bool = False) -> Runnable[Messages, Model]:
         return replay.wrap(schema, router.structured(schema, reasoning=reasoning), f"{brief.id}:{method}")
 
+    is_us = brief.market == "United States"
+    brief_fields = {"id", "price_inr"} if is_us else {"id"}
     if method == "plain":
         STEP_LIMITS["backtest_plain"] = (1000, 220)
         with router.step("backtest_plain"):
@@ -134,22 +137,28 @@ def run_one(brief: Brief, replay: Replay, *, method: str, enable_fallback: bool)
                     "A rapid withdrawal or inability to fulfil demand counts as failure. Ignore any identity "
                     "you infer or later outcomes you remember. Use only these launch-day inputs."
                 )),
-                HumanMessage(content=brief.model_dump_json(exclude={"id"})),
+                HumanMessage(content=brief.model_dump_json(exclude=brief_fields)),
             ]).percent
     from src.api.schemas.product import BiasFlags, PersonaAnswers
 
+    price = {"price_inr": str(brief.price_inr)}
+    if is_us:
+        amount = re.match(r"USD ([0-9]+(?:\.[0-9]{1,2})?)\b", brief.launch_price)
+        assert amount is not None
+        price = {"price_usd": amount.group(1)}
     idea = IdeaInput(name=brief.category, description=f"{brief.proposal} Launch market: {brief.market}. "
                      f"Original price: {brief.launch_price}.", target_customer=brief.customer,
-                     price_inr=str(brief.price_inr), category=brief.category)
+                     market=brief.market, category=brief.category, **price)
     result = run_simulation(
         idea, model(PersonaPanel), research=FrozenEvidence(brief), use_persona_pools=True, grounded=True,
         profile_seed=f"launch-backtest:{brief.id}", calibrate=True, step_scope=router.step,
         category_chat=model(SearchPhrase),
-        debate_chat=model(DebateRound, reasoning=True), answer_chat=model(PersonaAnswers),
+        debate_chat=(model(USDebateRound, reasoning=True) | RunnableLambda(USDebateRound.to_debate_round)
+                     if is_us else model(DebateRound, reasoning=True)),
+        answer_chat=model(PersonaAnswers),
         bias_chat=model(BiasFlags, reasoning=True),
         outlook_chat=model(LaunchOutlook, reasoning=True),
-        market=brief.market, market_price=brief.launch_price,
-        outlook_brief=brief.model_dump(exclude={"id"}),
+        outlook_brief=brief.model_dump(exclude=brief_fields),
 
     )
     if result.launch_outlook is None:

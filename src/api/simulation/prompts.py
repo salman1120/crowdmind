@@ -93,15 +93,29 @@ AFFORDABILITY_V1 = (
     "Do not invent objections or claim that a persona knows facts absent from the evidence."
 )
 
-AFFORDABILITY_V2 = (
+affordability_guidance = (
     "Vote at the original terms. Treat price as a strong practical consideration, never an automatic veto. "
     "Compare subscriptions to monthly spare money. For durable goods consider several months of savings "
     "or realistic monthly installments including financing costs. Above-budget BUY needs a specific plausible "
     "explanation such as installments, savings, a gift or work use. Do not assume financing is offered. "
+)
+
+AFFORDABILITY_V2 = affordability_guidance + (
     "Use price_context as authoritative for the market, original price and currency, including the units of the profiles, "
     "even if the rest of the prompt refers to INR. The INR price is a comparison amount for proposing a revised offer. "
     "Distinguish assumptions from evidence."
 )
+
+PERSONAS_US_V1 = PERSONAS_V1.replace("INR", "USD")
+PERSONAS_BY_LENS_US_V1 = PERSONAS_BY_LENS_V2.replace("INR", "USD")
+DEBATE_US_V1 = DEBATE_V1.replace("INR", "USD")
+DEBATE_FORMAT_US_V1 = DEBATE_FORMAT_V2.replace("price_inr", "price_usd")
+AFFORDABILITY_US_V1 = affordability_guidance + (
+    "Use price_context as authoritative for the market, original price and currency, including the units of the profiles. "
+    "Distinguish assumptions from evidence."
+)
+AFFORDABILITY_US_CEILING_V1 = AFFORDABILITY_V1.replace("INR", "USD")
+
 
 PERSONA_REANSWER_V2 = (
     "Independently answer as the same five named personas at the original price. "

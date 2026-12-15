@@ -7,14 +7,16 @@ from src.api.schemas.product import BetterOffer, Customer, DebateRound, IdeaInpu
 
 def mock_debate_round(idea: IdeaInput, customers: list[Customer], round_number: int) -> DebateRound:
     """Create a deterministic debate round and revised offer for the mock panel."""
-    price = Decimal(idea.price_inr)
+    price = Decimal(idea.price)
     reduced_price = max(Decimal("0.01"), (price * Decimal("0.9")).quantize(Decimal("0.01")))
+    discounted = reduced_price < price
+    amount = f"{reduced_price:.2f}" if discounted else idea.price
     offer = BetterOffer(
-        kind="price", summary="Keep the original terms and offer a lower introductory price.",
-        price_inr=f"{reduced_price:.2f}",
-    ) if reduced_price < price else BetterOffer(
-        kind="plan", summary="Offer a one-time purchase with no minimum order or recurring commitment.",
-        price_inr=idea.price_inr,
+        kind="price" if discounted else "plan",
+        summary=("Keep the original terms and offer a lower introductory price." if discounted else
+                 "Offer a one-time purchase with no minimum order or recurring commitment."),
+        price_usd=amount if idea.currency == "USD" else None,
+        price_inr=amount if idea.currency == "INR" else None,
     )
     return DebateRound.model_validate({
         "turns": [

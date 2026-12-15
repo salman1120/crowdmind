@@ -62,6 +62,9 @@ export function Report({ result, usage, comparison, fromResponseCache, onTestOff
   if ("mode" in result) return <LearnerReport result={result} usage={usage} />;
   const { low_percent: low, high_percent: high } = result.confidence_range;
   const report = result.report;
+  const offer = report?.better_offer;
+  const offerPrice = offer?.price_usd ?? offer?.price_inr;
+  const offerCurrency = offer?.price_usd != null ? "USD" : "INR";
   const delta = report ? report.after.buy_percent - report.before.buy_percent : 0;
   const demo = result.customers.some((customer) => customer.citation?.is_fixture);
   return <div className="report">
@@ -130,7 +133,11 @@ export function Report({ result, usage, comparison, fromResponseCache, onTestOff
       </section>
       <section className="card insight offer">
         <div className="insight-title"><Lightbulb size={18} /><h3>Better offer</h3></div>
-        {report.better_offer.price_inr !== null && <p className="offer-price">₹{Number(report.better_offer.price_inr).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>}
+        {offerPrice != null && <p className="offer-price">
+          {Number(offerPrice).toLocaleString(offerCurrency === "USD" ? "en-US" : "en-IN", {
+            style: "currency", currency: offerCurrency,
+          })}
+        </p>}
         <p>{report.better_offer.summary}</p>
         {onTestOffer && <button type="button" className="button secondary" onClick={onTestOffer}>Test this offer</button>}
       </section>
@@ -148,7 +155,7 @@ export function Report({ result, usage, comparison, fromResponseCache, onTestOff
               </span> : <span>{profile.age} · ₹{profile.income_min_inr / 1000}–{profile.income_max_inr / 1000}k/month · {profile.city_tier}</span>}
               <span>{profile.work_status} · {profile.occupation}</span>
               {profile.budget_usd != null ? <span>Monthly offer budget ${profile.budget_usd.toLocaleString("en-US")}</span>
-                : profile.budget_inr != null && <span>Offer budget ₹{profile.budget_inr.toLocaleString("en-IN")}</span>}
+                : profile.income_min_usd == null && profile.budget_inr != null && <span>Offer budget ₹{profile.budget_inr.toLocaleString("en-IN")}</span>}
             </p>}
             {report && <small className="muted">Initial reasoning</small>}
             <p>{reason}</p>

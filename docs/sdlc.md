@@ -24,6 +24,8 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 ## Stage 4 · Implementation
 
+- [x] Require one market-local price for each product run. Verified USD and INR model payloads, storage, revised offers, History, sharing, and PDF/CSV downloads. Migration 020 backfilled a seeded version-019 run and preserved both historical prices. All 288 API tests passed with disposable PostgreSQL and Redis, and all 50 web tests passed. Chromium at 1280 px and WebKit at 390 px verified the form, report, and History. The static demo passed at both of its configured widths.
+
 - [x] Explain Learners and Product in the workspace header. Add the Learners guide, beginner example, reader level hint, and a report preview shared with the recorded demo. Verified example submission and the completed report in Chromium and WebKit at 390 px. Both TypeScript checks and all 48 web tests passed.
 - [x] Cap editable and recorded workspace text fields at 14 rem and reuse the Topic level dropdown for Launch market. Verified keyboard selection, the submitted market, and internal scrolling in Chromium and WebKit at 390 px and 1280 px with keyless and stubbed signed-in sessions. The demo shows its recorded market as read-only text.
 - [x] Organize API and web source into packages and verify the refactor against the local baseline. API and web test counts, the keyless browser report, and the API schemas matched. [Refactor evidence](../codex/04-implementation.md#api-and-web-package-refactor)
@@ -93,6 +95,9 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [x] Complete and verify a live panel report with votes, objections, debate, citations, and a revised offer. [Hosted live run](../codex/07-deployment.md#hosted-capacity-probe) · [Verified replay](../codex/07-deployment.md#static-public-demo)
 
 ## Stage 5 · Verification
+
+- [x] Verify United States pricing with fresh source data and live inference. Two diagnostic runs used Qdrant hybrid retrieval and retained that ranking after Cloudflare reranking repeatedly timed out. Both bound five citations and completed the launch outlook and quality judge. The second returned a USD offer that appeared in its PDF and CSV.
+- [ ] Repeat the United States live smoke with the standard Cloudflare reranking step. The rerank requests timed out in the standard path and with a longer diagnostic timeout.
 
 - [x] Run the three-minute loopback k6 test with 20 VUs and verify the live-mode Groq authentication failure and slot release. [Measured load and failure results](../codex/05-testing.md#local-mock-load-and-provider-authentication-failure)
 - [x] Freeze 30 new blinded launch briefs and their source-backed outcomes before inference.
