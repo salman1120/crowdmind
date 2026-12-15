@@ -24,6 +24,8 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 ## Stage 4 · Implementation
 
+- [x] Explain Learners and Product in the workspace header. Add the Learners guide, beginner example, reader level hint, and a report preview shared with the recorded demo. Verified example submission and the completed report in Chromium and WebKit at 390 px. Both TypeScript checks and all 48 web tests passed.
+- [x] Cap editable and recorded workspace text fields at 14 rem and reuse the Topic level dropdown for Launch market. Verified keyboard selection, the submitted market, and internal scrolling in Chromium and WebKit at 390 px and 1280 px with keyless and stubbed signed-in sessions. The demo shows its recorded market as read-only text.
 - [x] Organize API and web source into packages and verify the refactor against the local baseline. API and web test counts, the keyless browser report, and the API schemas matched. [Refactor evidence](../codex/04-implementation.md#api-and-web-package-refactor)
 - [x] Bring the implementation log through PR #33 and record local follow-ups separately. [Implementation evidence](../codex/04-implementation.md#after-release-preparation)
 - [x] Verify exact owner-scoped product cache hits and fresh voting after semantic evidence reuse. [Cache verification](../codex/05-testing.md#response-cache-and-semantic-research)

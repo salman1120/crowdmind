@@ -46,7 +46,7 @@ export function CurrentRun({
       {(loading || error) && <div className="run-feedback">
         {loading && <div className="card loading-card" role="status">
           <p><Clock3 size={17} />{reconnecting ? "Reconnecting to your run…" : submitting
-            ? "Submitting your idea…" : progress?.queue
+            ? reportMode === "learners" ? "Submitting your lesson…" : "Submitting your idea…" : progress?.queue
               ? `Queued, ${progress.queue.position} of ${progress.queue.total}, about ${Math.max(1, Math.ceil(progress.queue.estimated_wait_seconds / 60))} min`
               : viewingSavedRun && !progress ? "Opening saved run…" : "Your panel is working on the report…"}</p>
           <div className="skeleton" aria-hidden="true" /><div className="skeleton short" aria-hidden="true" />
@@ -71,13 +71,21 @@ export function CurrentRun({
               <p>{item.text}</p></div>
           </li>)}</ol>
         </section>}
-      {!loading && !error && !result && <div className="card empty-state">
-        <div className="empty-icon"><Sparkles size={28} /></div>
-        <h3>{canRun ? "Ready when you are" : "Your research workspace"}</h3>
-        <p>{canRun && workspaceMode === "learners" ? "Run a learner panel to see confusing sentences and a suggested rewrite."
-          : canRun ? "Run a simulation to see purchase intent, customer objections, and an offer you can test."
-          : "Sign in to run a simulation and review your customer panel’s findings here."}</p>
-      </div>}
+      {!loading && !error && !result && (workspaceMode === "learners" && canRun
+        ? <div className="card learner-preview">
+          <div className="section-heading"><span className="icon-tile"><Sparkles size={19} aria-hidden="true" /></span>
+            <h3>What your report will show</h3></div>
+          <dl>
+            <div><dt>Comprehension</dt><dd>How many of the five readers understood the lesson.</dd></div>
+            <div><dt>Flagged sentences</dt><dd>The exact wording readers found confusing and what lost them.</dd></div>
+            <div><dt>Suggested rewrite</dt><dd>One clearer version of a confusing sentence.</dd></div>
+          </dl>
+        </div> : <div className="card empty-state">
+          <div className="empty-icon"><Sparkles size={28} /></div>
+          <h3>{canRun ? "Ready when you are" : "Your research workspace"}</h3>
+          <p>{canRun ? "Run a simulation to see purchase intent, customer objections, and an offer you can test."
+            : "Sign in to run a simulation and review your customer panel’s findings here."}</p>
+        </div>)}
       {result && selectedId && canRun && !signingOut &&
         <ReportExports key={`exports-${selectedId}`} api={apiUrl} runId={selectedId} accessToken={accessToken} />}
       {result && reportTools}
