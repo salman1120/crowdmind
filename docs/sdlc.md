@@ -97,6 +97,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [x] Verify the shared free-tier accuracy notice above simulation controls and at the top of reports, including demo and shared reports. Check mobile layout and link to the [measured limits](../README.md#limits).
 - [x] Diagnose the launch backtest's extreme forecasts and affordability cap, then verify leave-one-out calibration on saved forecasts. The plain prompt still leads. [Offline recalibration](../data/launch_backtest/README.md#offline-recalibration)
 - [x] Verify sampled offer budgets, three-answer majority voting, and the final bias recheck. Compare baseline and calibrated live buy percentages on five fixed ideas. [Persona calibration benchmark](../codex/05-testing.md#persona-vote-calibration)
+- [x] Verify the founder CSV sample download, collapsed format guide, and upload column selection at 390 px and 1440 px.
 - [x] Verify seeded Indian persona profiles, private CSV validation, run and owner filtering, and owner deletion. [Founder CSV test evidence](../codex/05-testing.md#persona-profiles-and-founder-csv)
 - [x] Close Q2h as skipped. The Amazon and Olist review datasets were excluded after checking licensing and category fit. [Skipped sources](architecture.md#skipped-sources)
 - [x] Verify Reddit's new-app access cutoff and commercial terms. [Skipped sources](architecture.md#skipped-sources)

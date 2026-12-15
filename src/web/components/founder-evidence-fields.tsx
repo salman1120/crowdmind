@@ -6,6 +6,12 @@ import { log } from "../lib/telemetry";
 
 export const MAX_CSV_BYTES = 1_048_576;
 
+const sampleRows = [
+  ["I would order lunch twice a week if it arrived before 1 pm.", "2026-11-24"],
+  ["I can pay 120 rupees per meal, but I want to pause when I work from home.", "2026-11-25"],
+  ["I would try it if the menu listed ingredients and allergens.", "2026-11-26"],
+];
+
 /** Decode the selected CSV file and return its contents and header columns. */
 export async function readCsv(file: File) {
   return new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
@@ -79,7 +85,26 @@ export function FounderEvidenceFields() {
       <input name="founder_csv" type="file" accept=".csv,text/csv" onChange={(e) => void selectFile(e.currentTarget)}
         aria-describedby="founder-csv-help" />
     </label>
-    <small id="founder-csv-help" className="muted">CSV, 1 MB and 500 rows max. Evidence is private to this run.</small>
+    <div className="founder-csv-help">
+      <small id="founder-csv-help" className="muted">CSV, 1 MB and 500 rows max. Evidence is private to this run.</small>
+      <a href="/founder-feedback-sample.csv" download>Download sample CSV</a>
+    </div>
+    <details className="demo-evidence founder-csv-format">
+      <summary>Format</summary>
+      <table>
+        <caption>Example with invented customer feedback</caption>
+        <thead><tr><th scope="col">Feedback</th><th scope="col">Date</th></tr></thead>
+        <tbody>{sampleRows.map(([feedback, date]) =>
+          <tr key={date}><td>{feedback}</td><td>{date}</td></tr>
+        )}</tbody>
+      </table>
+      <ul>
+        <li>Include a header row.</li>
+        <li>After upload, choose the feedback column and an optional date column.</li>
+        <li>Use YYYY-MM-DD for dates.</li>
+        <li>Emails, phone numbers, and supported IDs such as PAN, Aadhaar, and UPI are removed automatically.</li>
+      </ul>
+    </details>
     {loading && <small role="status" className="muted">Reading columns…</small>}
     {error && <small role="alert">{error}</small>}
     {columns.length > 0 && <>
