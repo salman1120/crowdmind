@@ -1,6 +1,7 @@
 "use client";
 
 /** Read-only workspace and local replay of recorded keyless runs. */
+import { learnerGoal } from "./learner-guide";
 import { AccuracyNotice } from "./accuracy-notice";
 import { Activity, ArrowRight, Check, ClipboardList, Dumbbell, GraduationCap, Play, Trash2, Utensils } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -15,7 +16,7 @@ const examples = {
   "fitness-csv": { title: "Fitness app with CSV", label: "Sample evidence", detail: "Replay a run with five CSV responses.", icon: Dumbbell },
   "fitness-low-intent": { title: "Premium fitness app", label: "Low intent", detail: "Test a higher-priced subscription.", icon: Dumbbell },
   "fitness-failure": { title: "Fitness run timeout", label: "Failure", detail: "Replay a live run that reached its execution deadline.", icon: Dumbbell },
-  learner: { title: "Emergency fund tutorial", label: "Learner panel", detail: "See where readers need a clearer lesson.", icon: GraduationCap },
+  learner: { title: "Emergency fund tutorial", label: "Learner panel", detail: learnerGoal, icon: GraduationCap },
 } as const;
 type Example = keyof typeof examples;
 type HistoryEntry = { id: number; example: Example; revised: boolean; failed: boolean };
@@ -42,6 +43,27 @@ const queue = [
 const QUEUE_FRAME_MS = 460;
 const PROGRESS_FRAME_MS = 420;
 const PANEL_FRAME_MS = 110;
+
+function RecordedText({ text }: { text: string }) {
+  const field = useRef<HTMLElement>(null);
+  const [scrollable, setScrollable] = useState(false);
+
+  useEffect(() => {
+    const element = field.current;
+    if (!element) return;
+    const measure = () => setScrollable(element.scrollHeight > element.clientHeight);
+    measure();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", measure);
+      return () => window.removeEventListener("resize", measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [text]);
+
+  return <dd ref={field} tabIndex={scrollable ? 0 : undefined}>{text}</dd>;
+}
 
 /** Replay a selected fixture and render its recorded outcome with the live report UI. */
 export function DemoWorkspace() {
@@ -160,7 +182,7 @@ export function DemoWorkspace() {
         <aside className="sidebar" aria-label="Run controls">
           <section className="card form-card" aria-labelledby="new-run-heading">
             <div className="section-heading"><span className="icon-tile"><scenario.icon size={19} /></span>
-              <div><h2 id="new-run-heading">{scenario.title}</h2><p>Recorded inputs</p></div>
+              <div><h2 id="new-run-heading">{scenario.title}</h2><p>{mode === "learners" ? "Recorded lesson and reader level" : "Recorded inputs"}</p></div>
             </div>
             <form onSubmit={(event) => { event.preventDefault(); if (!loading) start(); }}>
               <fieldset disabled={loading}>
@@ -172,13 +194,15 @@ export function DemoWorkspace() {
                 <dl className="demo-inputs">
                   {original.idea && <>
                     <div><dt>Idea name</dt><dd>{original.idea.name}</dd></div>
-                    <div><dt>Description</dt><dd>{original.idea.description}</dd></div>
+                    <div><dt>Description</dt><RecordedText text={original.idea.description} /></div>
                     <div><dt>Target customer</dt><dd>{original.idea.target_customer}</dd></div>
-                    <div><dt>Price (INR)</dt><dd>₹ {revisedPrice ?? original.idea.price_inr}</dd></div>
+                    <div><dt>Launch market</dt><dd>{original.idea.market ?? "India"}</dd></div>
+                    {original.idea.market === "United States" && <div><dt>Original price (USD)</dt><dd>{original.idea.price_usd}</dd></div>}
+                    <div><dt>{original.idea.market === "United States" ? "Price (INR equivalent)" : "Price (INR)"}</dt><dd>₹ {revisedPrice ?? original.idea.price_inr}</dd></div>
                     <div><dt>Category</dt><dd>{original.idea.category}</dd></div>
                   </>}
                   {original.lesson && <>
-                    <div><dt>Tutorial or article</dt><dd>{original.lesson.article}</dd></div>
+                    <div><dt>Tutorial or article</dt><RecordedText text={original.lesson.article} /></div>
                     <div><dt>Topic level</dt><dd>{original.lesson.level}</dd></div>
                   </>}
                 </dl>

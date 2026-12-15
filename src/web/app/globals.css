@@ -85,10 +85,15 @@ main { padding-block: var(--s8) 4rem; }
 fieldset { min-width: 0; margin: 0; border: 0; padding: 0; display: grid; gap: var(--s4); }
 legend { padding: 0; margin-bottom: var(--s4); font-size: 1.125rem; font-weight: 680; }
 label { display: grid; gap: .375rem; font-size: .84rem; font-weight: 650; }
-input, textarea, button, .learner-level-field select { font: inherit; }
-input, textarea, .learner-level-field select { display: block; padding: .65rem .75rem; min-height: 2.75rem; border-radius: var(--radius); border: 1px solid var(--control-line); width: 100%; background: var(--surface); color: var(--ink); font-size: 1rem; font-weight: 400; }
+input, textarea, button { font: inherit; }
+input, textarea { display: block; padding: .65rem .75rem; min-height: 2.75rem; border-radius: var(--radius); border: 1px solid var(--control-line); width: 100%; background: var(--surface); color: var(--ink); font-size: 1rem; font-weight: 400; }
 input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
 textarea { resize: vertical; }
+.form-card textarea, .demo-inputs dd, .demo-evidence pre {
+  max-height: 14rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
 .price-field { position: relative; }
 .price-field > span { position: absolute; top: .63rem; left: .75rem; color: var(--muted); font-size: 1rem; }
 .price-field input { padding-left: 1.8rem; }
@@ -386,9 +391,6 @@ textarea { resize: vertical; }
 .topic-level-option:hover:not(:has(input:checked)) { background: var(--neutral); }
 .topic-level-option:has(input:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .topic-level-option input { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; clip-path: inset(50%); }
-.learner-level-field { display: grid; position: relative; align-items: center; }
-.learner-level-field select { appearance: none; padding-inline-end: 2.25rem; }
-.learner-level-field svg { position: absolute; inset-inline-end: var(--s3); color: var(--muted); pointer-events: none; }
 .learner-rewrite blockquote, .learner-rewrite p { margin: var(--s2) 0 0; }
 
 .demo-evidence { min-width: 0; }
@@ -427,3 +429,30 @@ textarea { resize: vertical; }
   .demo-option { padding: .65rem; gap: .3rem; }
   .demo-intro { margin-top: .75rem; }
 }
+
+.learner-guide {
+  display: grid;
+  gap: var(--s2);
+  padding: var(--s3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--canvas);
+}
+.learner-guide strong { font-size: .875rem; }
+.learner-guide ol {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.learner-guide li { padding-inline-start: var(--s2); border-inline-start: 2px solid var(--accent); font-size: .8rem; font-weight: 650; }
+.learner-guide p, .learner-field-hint { margin: 0; color: var(--muted); font-size: .82rem; }
+.learner-text-field { display: grid; gap: var(--s2); min-width: 0; }
+.learner-text-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s1) var(--s2); }
+.learner-example { min-height: 2.75rem; font-size: .84rem; }
+.learner-preview dl { display: grid; gap: var(--s3); margin: var(--s4) 0 0; }
+.learner-preview dl > div { padding: var(--s3); border-radius: var(--radius); background: var(--canvas); }
+.learner-preview dt { font-weight: 650; }
+.learner-preview dd { margin: var(--s1) 0 0; color: var(--muted); font-size: .9rem; }

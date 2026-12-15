@@ -1,11 +1,18 @@
 /** Product and learner forms with run allowance and final-run confirmation. */
 import { AccuracyNotice } from "./accuracy-notice";
 import { useState } from "react";
-import { ArrowRight, ChevronDown, FlaskConical, Play } from "lucide-react";
+import { ArrowRight, FlaskConical, Play } from "lucide-react";
 import type { Workspace } from "../hooks/use-workspace";
 import { FounderEvidenceFields } from "./founder-evidence-fields";
 import { LastRunDialog, QuotaCard } from "./run-quota";
-import { TopicLevelField } from "./topic-level-field";
+import { FormDropdown } from "./form-dropdown";
+import { LearnerFields } from "./learner-fields";
+import { learnerGoal } from "./learner-guide";
+
+const markets = [
+  { value: "India", label: "India" },
+  { value: "United States", label: "United States" },
+] as const;
 
 type Props = Pick<Workspace, "workspaceMode" | "setWorkspaceMode" | "allowance" | "session" | "submitIdea"
   | "submitting" | "loading" | "productRunButton" | "canSubmit" | "signingOut"
@@ -18,13 +25,13 @@ export function SimulationForm({
   loading, productRunButton, canSubmit, signingOut, simulationPending, simulationLabel,
   submitLesson, pendingIdea, setPendingIdea, startIdea,
 }: Props) {
-  const [market, setMarket] = useState("India");
+  const [market, setMarket] = useState<(typeof markets)[number]["value"]>("India");
   return (
     <section className="card form-card" aria-labelledby="new-run-heading">
       <div className="section-heading"><span className="icon-tile"><FlaskConical size={19} /></span>
         <div><h2 id="new-run-heading">New simulation</h2>
-          <p>{workspaceMode === "product" ? "Define the offer your panel will evaluate."
-            : "Choose a topic level and paste your tutorial or article."}</p></div>
+          <p>{workspaceMode === "product" ? "Check if customers would buy your idea."
+            : learnerGoal}</p></div>
       </div>
       <div className="workspace-modes" role="group" aria-label="Simulation mode">
         <button type="button" className="button"
@@ -39,15 +46,8 @@ export function SimulationForm({
           <label>Description<textarea name="description" placeholder="A weekday lunch subscription for office teams"
             required maxLength={500} rows={3} /></label>
           <label>Target customer<input name="target_customer" placeholder="Office workers in Pune" required maxLength={500} /></label>
-          <label>Launch market
-            <span className="learner-level-field">
-              <select name="market" value={market} onChange={(event) => setMarket(event.target.value)}>
-                <option>India</option>
-                <option>United States</option>
-              </select>
-              <ChevronDown size={17} aria-hidden="true" />
-            </span>
-          </label>
+          <FormDropdown name="market" label="Launch market"
+            choices={markets} value={market} onChange={setMarket} />
           {market === "United States" && <label>Original price (USD)
             <input name="price_usd" inputMode="decimal" required />
           </label>}
@@ -70,9 +70,7 @@ export function SimulationForm({
       <form className="learner-form" hidden={workspaceMode !== "learners"} key={`learners-${session?.user.id ?? "demo"}`}
         onSubmit={submitLesson} aria-busy={submitting}>
         <fieldset disabled={loading}>
-          <label><span>Tutorial or article <span className="muted">(up to 3,000 characters)</span></span>
-            <textarea name="article" rows={7} maxLength={3000} required /></label>
-          <TopicLevelField />
+          <LearnerFields />
           <AccuracyNotice />
           <button className="button primary run-button" type="submit" disabled={!canSubmit || signingOut}
             data-pending={simulationPending} aria-describedby="run-allowance">

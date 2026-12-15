@@ -31,6 +31,16 @@ test("ships only live persona excerpts and original source URLs", () => {
   }
 });
 
+test("previews the learner report while keeping the recorded lesson read-only", () => {
+  render(<DemoPage />);
+  fireEvent.click(screen.getByRole("radio", { name: /Emergency fund tutorial/ }));
+  expect(screen.getByRole("heading", { name: "What your report will show" })).toBeTruthy();
+  expect(screen.getByText("Comprehension")).toBeTruthy();
+  expect(screen.getByText("Flagged sentences")).toBeTruthy();
+  expect(screen.getByText("Suggested rewrite")).toBeTruthy();
+  expect(screen.queryByRole("textbox")).toBeNull();
+});
+
 test("replays each fixed example without network or persistent storage writes", async () => {
   vi.useFakeTimers();
   const unexpectedRequest = vi.fn(() => { throw new Error("The demo attempted a network request"); });
