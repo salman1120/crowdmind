@@ -53,7 +53,7 @@ from src.api.research.hybrid_search import (
     source_ref,
 )
 from src.api.schemas.events import EventDraft
-from src.api.schemas.evidence import Comment
+from src.api.schemas.evidence import LEGACY_CITATION_SOURCES, Comment
 from src.api.schemas.offers import OfferEvidence, OfferReplay
 from src.api.schemas.personas import PersonaProfile
 from src.api.schemas.product import (
@@ -322,8 +322,12 @@ def run_simulation(
         progress("research", 0)
         if offer_replay is not None:
             snapshot = offer_replay.evidence
+            if any(item.source in LEGACY_CITATION_SOURCES for item in [
+                *snapshot.evidence, *snapshot.citations, *(item for pool in snapshot.pools for item in pool)
+            ]):
+                raise InsufficientEvidence()
             return {"category": snapshot.summary.search_phrase, "evidence": snapshot.evidence,
-                    "persona_evidence": snapshot.pools, "summary": snapshot.summary,
+                    "persona_evidence": snapshot.pools, "summary": snapshot.summary.without_legacy_flags(),
                     "evidence_captured_at": offer_replay.captured_at}
         input_idea = state["idea"]
         city = None
@@ -363,11 +367,9 @@ def run_simulation(
         has_stack_exchange = any(comment.source == "stack_exchange" for comment in evidence)
         has_bluesky = any(comment.source == "bluesky" for comment in evidence)
         has_mastodon = any(comment.source == "mastodon" for comment in evidence)
-        has_play_store = any(comment.source == "play_store" for comment in evidence)
-        has_dataset = any(comment.source == "dataset" for comment in evidence)
         has_founder = any(comment.source == "founder" for comment in evidence)
         counted_sources = evidence if any((has_founder, has_hacker_news, has_app_store, has_stack_exchange,
-                                           has_bluesky, has_mastodon, has_play_store, has_dataset)) else corpus
+                                           has_bluesky, has_mastodon)) else corpus
         return {"category": search_phrase, "evidence": evidence, "persona_evidence": pools,
                 "evidence_captured_at": getattr(index, "evidence_created_at", None) or datetime.now(UTC),
                 "mock_corpus": list(corpus) if isinstance(index, MockResearch) else [], "summary": EvidenceSummary(
@@ -376,7 +378,6 @@ def run_simulation(
             video_count=len({comment.video_url for comment in counted_sources if comment.source in (None, "youtube")}),
             has_hacker_news=has_hacker_news, has_app_store=has_app_store, has_stack_exchange=has_stack_exchange,
             has_bluesky=has_bluesky, has_mastodon=has_mastodon, has_founder_evidence=has_founder,
-            has_play_store=has_play_store, has_dataset=has_dataset,
             comment_count=len({source_ref(comment) for comment in evidence}), city_mentions=city_mentions,
         )}
 

@@ -13,7 +13,7 @@ from src.api.simulation import execution
 from src.api.storage.migrate import migrate
 from src.api.storage.report_exports import report_csv, report_pdf, source_url
 from src.api.storage.runs import get_store
-from src.api.schemas.product import Citation, IdeaInput
+from src.api.schemas.product import Citation, IdeaInput, SimulationResult
 from src.api.simulation.simulation_graph import mock_chat, run_simulation
 from tests.api.test_auth_runs import IDEA, auth_client  # noqa: F401
 from tests.api.test_simulate import wait_for_run
@@ -55,6 +55,28 @@ def test_product_exports_include_tally_links_and_formula_safe_rows() -> None:
     assert (rows[0]["initial_vote"], rows[0]["final_vote"]) == (initial, result.customers[0].decision)
     assert rows[0]["reason"] == "' \ufeff=1+1" and rows[0]["citation_quote"] == FOUNDER_QUOTE
     assert rows[1]["citation_url"] == SOURCE_URL
+
+
+def test_exports_older_report_with_retired_evidence() -> None:
+    saved = product_fixture().model_dump(mode="json")
+    assert "has_play_store" not in saved["evidence"] and "has_dataset" not in saved["evidence"]
+    saved["evidence"].update(has_play_store=True, has_dataset=True)
+    quote = "An excerpt from the earlier report."
+    saved["customers"][0]["citation"] = {"source": "dataset", "quote": quote, "video_url": ""}
+    saved["customers"][1]["citation"]["source"] = "play_store"
+
+    result = SimulationResult.model_validate(saved)
+    assert result.evidence is not None and result.evidence.has_play_store and result.evidence.has_dataset
+    new_summary = result.evidence.without_legacy_flags().model_dump()
+    assert "has_play_store" not in new_summary and "has_dataset" not in new_summary
+
+    rows = list(csv.DictReader(StringIO(report_csv(result).decode("utf-8-sig"))))
+    assert rows[0]["citation_quote"] == quote
+    assert [row["citation_url"] for row in rows[:2]] == ["", ""]
+
+    pdf = PdfReader(BytesIO(report_pdf("Earlier report", result)))
+    assert "Earlier source" in "\n".join(page.extract_text() for page in pdf.pages)
+    assert not any(page.get("/Annots") for page in pdf.pages)
 
 
 @pytest.mark.parametrize("backend", [

@@ -196,7 +196,7 @@ def live_environment(env_path: Path) -> dict:
     settings = dotenv_values(env_path, interpolate=False)
     for key, value in settings.items():
         if value and key.startswith(("GROQ_", "CLOUDFLARE_", "YOUTUBE_", "QDRANT_", "UPSTASH_",
-                                     "STACKEXCHANGE_", "MASTODON_", "BLUESKY_", "PLAY_STORE_")):
+                                     "STACKEXCHANGE_", "MASTODON_", "BLUESKY_")):
             os.environ[key] = value
     required = ("GROQ_API_KEY", "CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN",
                 "QDRANT_URL", "QDRANT_API_KEY", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN", "YOUTUBE_API_KEY")

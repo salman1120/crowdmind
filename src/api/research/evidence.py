@@ -330,8 +330,8 @@ class MockResearch:
             "youtube": [(i, SourceItem(texts[i - 1], f"https://www.youtube.com/watch?v=Demo{group}{i:06d}"))
                         for i in (1, 2)],
             "hacker_news": [(5, SourceItem(texts[4], "https://news.ycombinator.com/item?id=1001"))],
-            "play_store": [(3, SourceItem(texts[2], "https://play.google.com/store/apps/details?id=example.demo"))],
-            "dataset": [(4, SourceItem(texts[3], ""))],
+            "app_store": [(3, SourceItem(texts[2], "https://apps.apple.com/in/app/id1234567890"))],
+            "stack_exchange": [(4, SourceItem(texts[3], "https://fitness.stackexchange.com/q/12345"))],
         }
         fixture_comments = {}
         for name in MOCK_PLAN:

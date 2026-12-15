@@ -13,9 +13,7 @@ from dotenv import dotenv_values
 
 from src.api.research.app_store_source import AppStoreSource
 from src.api.research.evidence import MAX_REVIEW_BYTES, ResearchUnavailable, clean_comment, clean_text
-from src.api.research.extra_review_sources import PlayStoreSource
 from src.api.research.mastodon_source import mastodon_instances
-from src.api.research.research_http import request_private_json
 from src.api.research.stack_exchange_source import SITES
 from src.api.storage.report_exports import source_url
 from src.api.schemas.product import Citation
@@ -29,7 +27,6 @@ URLS = {
     "hacker_news": r"https://news\.ycombinator\.com/item\?id=([1-9][0-9]{0,15})",
     "stack_exchange": r"https://([a-z.]+)/([qa])/([1-9][0-9]{0,15})",
     "app_store": r"https://apps\.apple\.com/in/app/id([1-9][0-9]{0,15})",
-    "play_store": r"https://play\.google\.com/store/apps/details\?id=([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+)",
     "bluesky": r"https://bsky\.app/profile/([a-z0-9-]+(?:\.[a-z0-9-]+)+)/post/([A-Za-z0-9_-]{1,64})",
     "mastodon": r"https://([a-z0-9-]+(?:\.[a-z0-9-]+)+)/(?:@[A-Za-z0-9_.-]+/|users/[A-Za-z0-9_.-]+/statuses/)(\d{1,30})",
 }
@@ -75,10 +72,6 @@ def canonical_page(source: str, original: str, identifiers: tuple[str, ...], tar
     if source == "app_store":
         return parsed.hostname == "apps.apple.com" and bool(
             re.fullmatch(rf"/in/app/(?:[^/]+/)?id{identifiers[0]}/?", parsed.path)
-        )
-    if source == "play_store":
-        return parsed.hostname == "play.google.com" and parsed.path == "/store/apps/details" and bool(
-            re.search(rf"(?:^|&)id={re.escape(identifiers[0])}(?:&|$)", parsed.query)
         )
     return False
 
@@ -169,11 +162,6 @@ class CitationVerifier:
             rows = AppStoreSource().reviews(int(ids[0]))
             return [f"{clean_text(row.title).encode()[:72].decode(errors='ignore').rstrip()} — {clean_comment(row.text, max_bytes=MAX_REVIEW_BYTES)}"
                     if row.title else row.text for row in rows]
-        if source == "play_store":
-            token = self.settings.get("PLAY_STORE_ACCESS_TOKEN")
-            if not token:
-                raise VerificationError("Play Store review verification requires publisher access")
-            return [item.text for item in PlayStoreSource(ids[0], token, request_private_json).fetch("")]
         if source == "bluesky":
             host = "https://public.api.bsky.app/xrpc"
             identity = self.json(f"{host}/com.atproto.identity.resolveHandle", handle=ids[0])

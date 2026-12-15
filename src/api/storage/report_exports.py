@@ -23,6 +23,7 @@ from reportlab.platypus import (  # type: ignore[import-untyped]
     TableStyle,
 )
 
+from src.api.schemas.evidence import LEGACY_CITATION_SOURCES
 from src.api.schemas.learner_models import LearnerResult, Understanding
 from src.api.schemas.product import Citation, SimulationResult
 
@@ -55,15 +56,16 @@ HOST = re.compile(r"(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]+", re.IGNORECASE)
 FORMULA = re.compile(r"^[\s\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]*[=+\-@＝＋－＠]")
 
 SOURCE_NAMES = {
-    "youtube": "YouTube", "hacker_news": "Hacker News", "app_store": "App Store", "play_store": "Play Store",
+    "youtube": "YouTube", "hacker_news": "Hacker News", "app_store": "App Store",
     "stack_exchange": "Stack Exchange", "bluesky": "Bluesky", "mastodon": "Mastodon",
-    "dataset": "Offline dataset", "founder": "Your data",
+    "founder": "Your data",
+    **dict.fromkeys(LEGACY_CITATION_SOURCES, "Earlier source"),
 }
 
 
 def source_url(citation: Citation | None) -> str:
     """Return an allowlisted citation link suitable for exports."""
-    if citation is None or citation.is_fixture or citation.source in {"founder", "dataset"}:
+    if citation is None or citation.is_fixture or citation.source in ("founder", *LEGACY_CITATION_SOURCES):
         return ""
     url = citation.video_url
     if not url.isascii() or any(ord(char) <= 32 or ord(char) == 127 or char == "\\" for char in url):

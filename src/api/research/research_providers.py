@@ -11,7 +11,6 @@ from contextlib import AbstractContextManager
 from contextvars import copy_context
 from datetime import UTC, datetime
 from functools import lru_cache, partial
-from pathlib import Path
 from time import time
 from urllib.parse import quote
 from uuid import UUID, uuid5
@@ -23,12 +22,6 @@ from src.api.research.evidence import (
     InsufficientEvidence,
     ResearchSource,
     ResearchUnavailable,
-)
-from src.api.research.extra_review_sources import (
-    PACKAGE,
-    DatasetSource,
-    PlayStoreSource,
-    category_key,
 )
 from src.api.research.founder_evidence import founder_filter
 from src.api.research.hacker_news_source import HackerNewsSource
@@ -48,14 +41,13 @@ from src.api.research.research_agent import ResearchAgent, select_tools
 from src.api.research.research_http import (
     ProviderHttpError,
     request_json,
-    request_private_json,
 )
 from src.api.research.stack_exchange_source import (
     StackExchangeSource,
     site_for_category,
 )
 from src.api.research.youtube_source import YouTubeSource
-from src.api.schemas.evidence import Comment
+from src.api.schemas.evidence import LEGACY_CITATION_SOURCES, Comment
 from src.api.storage.category_cache import (
     CategoryBatch,
     CategoryCache,
@@ -68,7 +60,6 @@ RERANK_MODEL = "@cf/baai/bge-reranker-base"
 VECTOR_DIMENSIONS = 384
 EMBED_BATCH = 20
 QUERY_EMBEDDINGS = QueryEmbeddingCache()
-logger = logging.getLogger(__name__)
 
 
 def comment_point_id(batch_id: UUID, category: str, ref: str) -> str:
@@ -185,18 +176,6 @@ class LiveResearch:
 
         self.agent = ResearchAgent()
         self.local = False
-        self.play_token = os.getenv("PLAY_STORE_ACCESS_TOKEN", "") if sources is None else ""
-        self.play_packages: dict[str, str] = {}
-        if self.play_token:
-            try:
-                packages = json.loads(os.getenv("PLAY_STORE_PACKAGES", "{}"))
-                if not isinstance(packages, dict):
-                    raise ValueError
-                self.play_packages = {category_key(key): value for key, value in packages.items()
-                                      if isinstance(value, str) and PACKAGE.fullmatch(value)}
-            except ValueError:
-                logger.warning("[CM] step=research.tool_config tool=play_store status=invalid")
-
         youtube_key = os.environ.get("YOUTUBE_API_KEY", "")
         account = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
         self.cloudflare_token = os.environ.get("CLOUDFLARE_API_TOKEN", "")
@@ -211,8 +190,6 @@ class LiveResearch:
         bluesky_password = os.getenv("BLUESKY_APP_PASSWORD", "").strip()
         if sources is None and bluesky_handle and bluesky_password:
             self.sources += (bluesky_source(bluesky_handle, bluesky_password),)
-        if sources is None and (dataset_path := os.getenv("RESEARCH_DATASET_PATH")):
-            self.sources += (DatasetSource(Path(dataset_path)),)
         self.qdrant_base, self.qdrant_key = qdrant_settings()
         self.cloudflare_url = cloudflare_model_url(account)
         self.rerank_url = cloudflare_model_url(account, RERANK_MODEL)
@@ -229,6 +206,7 @@ class LiveResearch:
         self.keyword_index = BM25(self.comments)
         self.upsert_attempted = False
         self.batch_committed = False
+        self.retired_cache_sources: set[str] = set()
 
     def embed(self, texts: list[str]) -> list[list[float]]:
         """Embed the supplied text using the configured live embedding model."""
@@ -242,12 +220,9 @@ class LiveResearch:
         )
 
     def _category_match(self, category: str) -> CategoryMatch | None:
-        if (self.local or category_key(category) in self.play_packages
-                or not re.fullmatch(r"[a-z]{2,24}(?: [a-z]{2,24}){1,4}", category)):
+        if self.local or not re.fullmatch(r"[a-z]{2,24}(?: [a-z]{2,24}){1,4}", category):
             return None
         available = {source.name for source in self.sources}
-        if "dataset" in available:
-            return None
         tools = [name for name in select_tools(category, local=False) if name in available][:self.agent.remaining]
         scope = json.dumps(["public-category-v1", tools, site_for_category(category)])
         return CategoryMatch(scope, lambda: self.embed([category])[0])
@@ -264,6 +239,7 @@ class LiveResearch:
         self.category = category
         self.indexed_category = category
         self.evidence_cache = None
+        self.retired_cache_sources.clear()
         if self.founder_rows and not self.founder_points:
             self.index_founder()
         public_comments: list[Comment] = []
@@ -281,7 +257,11 @@ class LiveResearch:
             self.batch_id = batch.id
             self.indexed_category = batch.indexed_category or category
             self.evidence_cache = batch.reuse
-            public_comments = batch.comments
+            self.retired_cache_sources = {
+                comment.source for comment in batch.comments
+                if comment.source is not None and comment.source in LEGACY_CITATION_SOURCES
+            }
+            public_comments = [comment for comment in batch.comments if comment.source not in self.retired_cache_sources]
             self.evidence_created_at = min(batch.created_at, self.founder_created_at or batch.created_at)
         if not public_comments and not self.founder_points:
             raise InsufficientEvidence()
@@ -328,10 +308,7 @@ class LiveResearch:
     def refresh(self) -> CategoryBatch:
         """Refresh the active research corpus for a category."""
         observed_at = datetime.now(UTC)
-        sources = self.sources
-        if package := self.play_packages.get(category_key(self.category)):
-            sources += (PlayStoreSource(package, self.play_token, request_private_json),)
-        items = self.agent.collect(self.category, sources, local=self.local)
+        items = self.agent.collect(self.category, self.sources, local=self.local)
         comments = chunk_corpus(items)
         if not comments:
             return CategoryBatch(self.run_id, [], observed_at)
@@ -399,7 +376,9 @@ class LiveResearch:
             {"key": "category", "match": {"value": indexed_category}},
             {"key": "created_at", "range": {"gt": int(time()) - 24 * 3600}},
         ]
-        public_filter = {"must": public_restrictions, "must_not": [{"key": "source", "match": {"value": "founder"}}]}
+        public_filter = {"must": public_restrictions, "must_not": [
+            {"key": "source", "match": {"value": source}} for source in ("founder", *sorted(self.retired_cache_sources))
+        ]}
         search_filter: dict = public_filter
         if self.owner_id is not None and self.founder_points:
             search_filter = {"should": [public_filter, {"must": [

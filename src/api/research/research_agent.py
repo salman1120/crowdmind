@@ -17,7 +17,7 @@ from src.api.schemas.evidence import Comment
 MAX_TOOL_CALLS = 4
 LOCAL_TOOL_CALLS = 2
 logger = logging.getLogger(__name__)
-MOCK_PLAN = ("youtube", "hacker_news", "play_store", "dataset")
+MOCK_PLAN = ("youtube", "hacker_news", "app_store", "stack_exchange")
 
 
 def select_tools(category: str, *, local: bool) -> dict[str, str]:
@@ -26,14 +26,12 @@ def select_tools(category: str, *, local: bool) -> dict[str, str]:
     tools = {"youtube": "consumer_experience"}
     if local:
         return {**tools, "mastodon": "local_community", "bluesky": "local_discussion"}
-    tools["play_store"] = "authorized_app_for_category"
     if words & {"app", "apps", "android", "mobile", "fitness", "edtech", "delivery", "finance"}:
         tools["app_store"] = "mobile_app_reviews"
     if words & {"developer", "dev", "software", "saas", "coding", "programming", "api", "cloud", "tools"}:
         tools["hacker_news"] = "technical_discussion"
     if site_for_category(category):
         tools["stack_exchange"] = "category_questions"
-    tools["dataset"] = "category_dataset"
     tools.setdefault("hacker_news", "community_feedback")
     tools.update(bluesky="public_discussion", mastodon="hashtag_discussion")
     return tools

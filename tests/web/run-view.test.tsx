@@ -1,5 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import { expect, it } from "vitest";
+import { CitationQuote } from "../../src/web/components/reports/citation-quote";
 import { Report } from "../../src/web/components/reports/report";
 
 it("renders only canonical YouTube watch URLs as source links", () => {
@@ -20,6 +21,17 @@ it("renders only canonical YouTube watch URLs as source links", () => {
     .toBe("https://www.youtube.com/watch?v=abc123DEF45");
   expect(screen.getByText("Expensive lunch.")).toBeTruthy();
   expect(screen.queryByText("YouTube")).toBeNull();
+});
+
+it.each(["play_store", "dataset"])("renders a legacy %s citation without a link", (source) => {
+  render(<CitationQuote name="Asha" citation={{
+    source, quote: "Archived feedback.", video_url: "https://example.org/archived-review",
+    is_fixture: false, rating: 4,
+  }} />);
+  expect(screen.getByText("Earlier source")).toBeTruthy();
+  expect(screen.getByText("Archived feedback.")).toBeTruthy();
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(screen.queryByText(/stars/)).toBeNull();
 });
 
 it("labels new citations and links a retained Hacker News item after its quote is cleared", () => {

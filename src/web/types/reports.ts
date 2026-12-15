@@ -33,6 +33,7 @@ export interface Simulation {
     city_search_used: boolean;
     video_count: number;
     has_hacker_news?: boolean;
+    /** Flags present in saved reports and demo recordings from earlier versions. */
     has_play_store?: boolean;
     has_dataset?: boolean;
     has_app_store?: boolean;
