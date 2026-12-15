@@ -11,9 +11,10 @@ it("shows anonymous counters and distinguishes unavailable telemetry from zero",
   expect(screen.getByText("Unavailable")).toBeTruthy();
 });
 
-it("shows the measured accuracy and explains the panel even when status is unavailable", () => {
+it("explains the panel and confidence range even when status is unavailable", () => {
   render(<StatusView snapshot={null} failed />);
   const details = within(screen.getByRole("region", { name: "About accuracy" }));
-  expect(details.getByText(/17 right \(56.7%\)/)).toBeTruthy();
+  expect(details.queryByText("What the backtest found")).toBeNull();
+  expect(details.queryByRole("link", { name: "Read the backtest methods and results" })).toBeNull();
   expect(details.getByText(/95% Wilson interval/)).toBeTruthy();
 });

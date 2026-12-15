@@ -5,6 +5,7 @@ import { ArrowRight, ChevronDown, FlaskConical, Play } from "lucide-react";
 import type { Workspace } from "../hooks/use-workspace";
 import { FounderEvidenceFields } from "./founder-evidence-fields";
 import { LastRunDialog, QuotaCard } from "./run-quota";
+import { TopicLevelField } from "./topic-level-field";
 
 type Props = Pick<Workspace, "workspaceMode" | "setWorkspaceMode" | "allowance" | "session" | "submitIdea"
   | "submitting" | "loading" | "productRunButton" | "canSubmit" | "signingOut"
@@ -71,16 +72,7 @@ export function SimulationForm({
         <fieldset disabled={loading}>
           <label><span>Tutorial or article <span className="muted">(up to 3,000 characters)</span></span>
             <textarea name="article" rows={7} maxLength={3000} required /></label>
-          <label>Topic level
-            <span className="learner-level-field">
-              <select name="level" defaultValue="beginner">
-                <option value="beginner">Beginner</option>
-                <option value="intermediate">Intermediate</option>
-                <option value="advanced">Advanced</option>
-              </select>
-              <ChevronDown size={17} aria-hidden="true" />
-            </span>
-          </label>
+          <TopicLevelField />
           <AccuracyNotice />
           <button className="button primary run-button" type="submit" disabled={!canSubmit || signingOut}
             data-pending={simulationPending} aria-describedby="run-allowance">

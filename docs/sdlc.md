@@ -68,6 +68,9 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [x] Implement and test the deterministic keyless `POST /simulate` endpoint.
 - [x] Verify the mock personas and reactions graph, Wilson confidence range, and invalid-output retry.
 - [x] Verify the keyless browser idea form against the deterministic mock API.
+- [x] Verify the expired sign-in code alert remains readable and retry stays available at 390 px and 1440 px.
+- [x] Verify the learner topic-level menu submits the selected value and works with keyboard, touch, and mouse at 390 px and 1440 px in Chromium and WebKit.
+- [x] Verify that Status omits the backtest summary and still explains the simulated panel and confidence range.
 - [x] Implement email OTP screens and JWT-protected simulation and run history with Postgres RLS.
 - [x] Run pending database migrations automatically on API startup.
 - [x] Add background simulation, saved node progress, polling, and the Upstash per-user limit.
