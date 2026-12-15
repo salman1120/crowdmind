@@ -309,6 +309,16 @@ textarea { resize: vertical; }
 
 .founder-evidence-fields, .persona-profile { display: grid; gap: var(--s1); }
 .founder-evidence-fields select { width: 100%; padding: var(--s2); font: inherit; color: inherit; background: var(--surface); }
+.founder-csv-help { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s3); }
+.founder-csv-help a, .founder-csv-format { font-size: .85rem; }
+.founder-csv-format summary { width: fit-content; padding-block: var(--s1); cursor: pointer; font-weight: 650; }
+.founder-csv-format table { width: 100%; border-collapse: collapse; }
+.founder-csv-format caption { margin-bottom: var(--s1); color: var(--muted); text-align: left; }
+.founder-csv-format :is(th, td) { padding: var(--s2); border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.founder-csv-format th { background: var(--canvas); }
+.founder-csv-format td:first-child { overflow-wrap: anywhere; }
+.founder-csv-format td:last-child { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.founder-csv-format ul { margin-block: var(--s2) 0; padding-inline-start: var(--s5); color: var(--muted); }
 
 .bias-recheck { margin-top: var(--s3); color: var(--muted); font-size: .875rem; }
 .bias-recheck ul { margin: var(--s1) 0 0; padding-inline-start: 1.25rem; }
