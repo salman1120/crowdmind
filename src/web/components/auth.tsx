@@ -2,6 +2,7 @@
 
 /** Supabase passwordless sign-in and local-demo detection. */
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { CircleAlert } from "lucide-react";
 import Script from "next/script";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { log } from "../lib/telemetry";
@@ -144,7 +145,10 @@ export function EmailLogin({ client }: { client: SupabaseClient }) {
             }}>Change email or request a new code</button>
           </>
         )}
-        {error && <p role="alert">{error}</p>}
+        {error && <p className="auth-error" role="alert">
+          <CircleAlert size={17} aria-hidden="true" />
+          <span>{error}</span>
+        </p>}
       </fieldset>
     </form>
   );

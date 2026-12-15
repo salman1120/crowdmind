@@ -108,7 +108,10 @@ it("keeps verification available after rejection and allows another code or emai
   fireEvent.change(code, { target: { value: "123456" } });
   await clickButton("Verify code");
   expect(verifyOtp).toHaveBeenNthCalledWith(1, { email: "alice@example.test", token: "123456", type: "email" });
-  expect(screen.getByRole("alert").textContent).toContain("invalid or expired");
+  const alert = screen.getByRole("alert");
+  expect(alert.textContent).toContain("That code is invalid or expired. Try again or request a new code.");
+  expect(alert.classList.contains("auth-error")).toBe(true);
+  expect(alert.querySelector('svg[aria-hidden="true"]')).toBeTruthy();
   expect(code).toHaveProperty("value", "123456");
 
   fireEvent.change(code, { target: { value: "654321" } });
