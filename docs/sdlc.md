@@ -20,7 +20,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 - [x] Write [the architecture](architecture.md) with the web/API contract, persona grounding, and the mock and live flows.
 - [x] Record MVP dependencies, the semantic retrieval and Redis decision, and open provider checks in [the architecture record](../codex/03-architecture.md).
-- [ ] Verify provider account limits, fixture reuse, and permitted use of YouTube API data before enabling live grounding.
+- [ ] Confirm provider account limits, fixture reuse rights, and permitted use of YouTube API data for continued live operation.
 
 ## Stage 4 · Implementation
 
@@ -88,7 +88,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [x] Verify the service-status light, favicon, empty form placeholders, and 375 px keyless report in Chrome, Firefox, Edge, and Playwright WebKit.
 - [x] Expose the signed-in rolling allowance, confirm the last run, and preserve the draft during the cooldown. Verify owner-scoped quota in disposable Postgres and the admission, confirmation, and countdown flows with the keyless mock.
 - [x] Run the native Safari quota smoke test. The project owner passed the test in Safari 27.2 after running `safaridriver --enable` in Terminal. At 375 px, content width matched the viewport. The favicon, placeholders, status light, simulation report, last-run cancellation and confirmation, countdown, and exhausted allowance after reload all passed.
-- [ ] Complete the live panel report by the end of day 4.
+- [x] Complete and verify a live panel report with votes, objections, debate, citations, and a revised offer. [Hosted live run](../codex/07-deployment.md#hosted-capacity-probe) · [Verified replay](../codex/07-deployment.md#static-public-demo)
 
 ## Stage 5 · Verification
 
@@ -125,19 +125,21 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [x] Run the API suite and measure `src/api` coverage. All 60 tests passed with disposable PostgreSQL. See [API tests](../codex/05-testing.md#api-tests) for results and remaining gaps.
 - [x] Run the web Vitest suite and check application and test TypeScript. Verified 13 tests with 92.32% line and 68.07% branch coverage. See [Web tests](../codex/05-testing.md#web-tests) for results and remaining paths.
 - [x] Verify action feedback and recovery in Edge at desktop and 375 px. See [Interaction feedback](../codex/05-testing.md#interaction-feedback) for coverage and remaining checks.
-- [ ] Run the remaining stage-wide lint checks. The standalone web lint command is pending.
+- [x] Pass the configured static checks on main. API CI runs Ruff and both mypy checks. Web CI runs application and test TypeScript checks. [Main CI at `d20b506`](https://github.com/salman1120/crowdmind/actions/runs/49456160156)
 - [x] Keep browser smoke tests in `tests/web/automation`. Verified the repo’s quota command in Edge, Chrome for Testing, Firefox, and WebKit.
 - [x] Verify that identical inputs yield identical results without API keys in default and explicit mock mode.
 
 ## Stage 6 · Release and maintenance
 
+- [x] Audit the public README, keyless setup, open work, and tracked artifacts on [main at `d20b506`](https://github.com/salman1120/crowdmind/commit/d20b5062d98d4a152d8fd58f1a50153969219331). [Main CI passed](https://github.com/salman1120/crowdmind/actions/runs/49456160156). A clean checkout on Python 3.12 and Node 24 produced a five-person keyless report in Chrome, Firefox, and WebKit using cached npm packages and alternate loopback ports. The cold npm install failed on a registry connection error in the audit environment. Locally, 236 API tests passed with 46 skipped, all 46 web tests passed, and Ruff, mypy, and both web TypeScript checks passed. Gitleaks reported zero matches in the tracked tree, main history, and current screenshot OCR.
+- [x] Refresh the public README with clone instructions, a repository-wide map, and current live sources and retention behavior. Reconcile release checklist entries with recorded evidence and redact machine-specific paths in the prompt log and review screenshot in the working tree.
 - [x] Complete the [repository security review](security-review.md) and add regressions for the high-severity fixes. Deployment controls and blocked test reruns remain tracked in the review.
 - [x] Implement the S08–S11 repository controls and document hosted verification. [Security evidence](../codex/05-testing.md#s08-through-s11-security-checks)
-- [ ] Verify the remaining S08–S11 dashboard settings, latest main CI audit results, hosted smoke checks, and Sentry alert delivery. Automated thresholds for the remaining operational signals are open. [Security release checks](security-operations.md)
-- [ ] Deploy the complete MVP to Vercel and Render on the free tiers by the end of day 5.
+- [x] Pass the Python dependency and npm lockfile audits on [main at `d20b506`](https://github.com/salman1120/crowdmind/actions/runs/49456160156).
+- [ ] Verify the remaining S08–S11 hosted dashboard settings, smoke checks, and Sentry alert delivery. Automated thresholds for the remaining operational signals are open. [Security release checks](security-operations.md)
+- [x] Deploy the MVP web app to Vercel and the API to Render. [Deployment evidence](../codex/07-deployment.md#release-evidence) · [Hosted live report](../codex/07-deployment.md#hosted-capacity-probe)
 - [x] Resolve the keyboard retry focus finding and verify it in Chrome, Edge, Firefox, and WebKit at desktop and mobile widths. Mobile keyless run captured at 390 px with no horizontal scroll: [workspace](../codex/screenshots/mobile-workspace.png) · [report](../codex/screenshots/mobile-report.png). The [code review](../codex/06-code-review.md) records blockers for the locked web test dependencies and the native Safari rerun.
 - [x] Resolve the ten second-round code review findings with regressions. All 270 API tests and the web CI checks passed. [Review evidence](../codex/06-code-review.md#round-2)
-- [ ] Complete the remaining code, security, and performance reviews and capture release evidence.
 - [x] Measure and instrument local graph performance, verify parallel reactions and category cache reuse, and exercise five overlapping mock runs. See the [performance evidence](../codex/06-code-review.md#performance).
 - [x] Verify hosted five-run admission, sixth-request rejection, and slot recovery on 6 Dec 2026. [Probe results](../codex/07-deployment.md#hosted-capacity-probe)
 - [x] Reproduce and fix Groq capacity masking after Gemini fallback fails. Verify retry time, hourly refund, and owner-only diagnostic codes locally. [Probe follow-up](../codex/07-deployment.md#hosted-capacity-probe)
@@ -152,7 +154,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [x] Verify the Gemini startup probe in Render logs. Google returned HTTP 400 for a synthetic request from egress country SG. [Probe results](../codex/07-deployment.md#hosted-capacity-probe)
 - [x] Exercise privacy-safe diagnostics for background crashes, progress stream failures, and browser error payloads locally. Hosted alert delivery remains open.
 - [x] Validate deterministic persona excerpt assignment and rule-level logging locally. [Probe follow-up](../codex/07-deployment.md#hosted-capacity-probe)
-- [ ] Smoke-test the deployed mock flow and document the deployment URLs and known limits.
+- [ ] Smoke-test the authenticated flow in hosted mock mode. Deployment URLs and known limits are recorded. [Deployment evidence](../codex/07-deployment.md#release-evidence) · [Limits](../README.md#limits)
 - [ ] Complete judging sign-off. Confirm the judging window and uptime handoff, run the hosted fresh-user smoke including History deletion, and record the preflight and sign-off. The hosted static replay is covered by FR-02. [Release runbook](deployment.md#health-checks-and-smoke-tests)
 - [ ] Record post-release feedback and follow-up work.
 
@@ -161,10 +163,10 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [x] Add the pull-request and main-branch CI workflow and [deployment runbook](deployment.md).
 - [x] Observe both GitHub Actions jobs passing. Both passed on [PR #25](https://github.com/salman1120/crowdmind/pull/25) and [main at `79e03a4`](https://github.com/salman1120/crowdmind/actions/runs/46337337339). See the [screenshot](../codex/screenshots/ci-green-pr.png).
 - [x] Protect `main`: pull request required, **API checks** and **Web checks** required and up to date, no force pushes or deletions. Verified through the GitHub API on 2026-11-30. [Screenshot](../codex/screenshots/branch-protection-rule.png).
-- [ ] Turn on the Render release gate (deploy only after checks pass) and record it.
+- [x] Enable Render auto-deploy after CI checks pass. Recorded on 2026-12-02. [Release evidence](../codex/07-deployment.md#release-evidence)
 - [x] Verify the Vercel file filter locally against documentation, runtime assets, lockfiles, and deployment configuration.
 - [ ] Apply and verify the API path filters on the existing Render service. See the [deployment runbook](deployment.md#render-api).
-- [ ] Release a green main commit and record the smoke checks in the [deployment evidence](../codex/07-deployment.md).
+- [x] Release a green main commit and record the hosted health check. Both CI jobs passed on `79e03a4`, and its Render deployment returned HTTP 200 on `/health`. [Release evidence](../codex/07-deployment.md#release-evidence)
 - [x] Refresh the README and contributor commands against the current application, and verify the keyless demo screenshots and hosted landing URL.
 
-**Current status** · Architecture is documented. Provider prerequisites remain open. I1 health test and web build passed. The mock API simulation is verified. The web form is verified against the mock API. Web Vitest and TypeScript checks passed. The standalone browser demo and live workflow are pending.
+**Current status** · The local keyless mock, hosted static replay, and hosted live flow have recorded verification. CI passed on `d20b506`. Follow-ups include native Safari control layout, provider prerequisites, hosted security and alert checks, Render path filters, the authenticated hosted mock smoke test, and judging sign-off.

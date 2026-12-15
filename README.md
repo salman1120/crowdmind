@@ -10,6 +10,47 @@ A five-person simulated panel reacts, debates, and produces purchase intent befo
 
 **[See a demo without signing in](https://crowdmind-ruby.vercel.app/demo)** · Replay real live runs frozen on 14 December 2026. Open each persona’s verified source in the Customer panel, compare the tiffin offers, or try fitness, CSV evidence, the learner panel, and the timeout. Download PDF or CSV reports and reopen results until reload. [Recording and citation checks](codex/07-deployment.md#static-public-demo) · [Local keyless mock](#local-keyless-mock)
 
+## Run locally
+
+### Local keyless mock
+
+You can run a simulation with no account, API keys, `.env` files, or external services. Install Git, Python 3.12 (`python3.12`), and Node.js 24 with npm. These commands use a shell on macOS or Linux, including WSL on Windows. Dependency installation requires internet access. Keep ports `8000` and `3000` free.
+
+1. Clone the repository and install dependencies.
+
+   ```bash
+   git clone https://github.com/salman1120/crowdmind.git
+   cd crowdmind
+   python3.12 -m venv .venv
+   .venv/bin/python -m pip install -r src/api/requirements-dev.txt
+   npm ci --prefix src/web
+   ```
+
+2. Start the mock API from the repository root and leave it running.
+
+   ```bash
+   APP_ENV=test FRONTEND_ORIGIN=http://127.0.0.1:3000 .venv/bin/python -m tests.api.local_mock
+   ```
+
+3. Open another terminal at the same repository root and start the web app.
+
+   ```bash
+   NEXT_PUBLIC_SUPABASE_URL= NEXT_PUBLIC_SUPABASE_ANON_KEY= NEXT_PUBLIC_TURNSTILE_SITE_KEY= \
+     NEXT_PUBLIC_API_URL=http://127.0.0.1:8000 npm --prefix src/web run dev -- --hostname 127.0.0.1
+   ```
+
+4. Open <http://127.0.0.1:3000>, enter an idea, audience, and price, then select **Run simulation**. The mock uses a local identity, deterministic fixtures, and in-memory history. Restart the API to reset demo history and allowance. Press `Ctrl+C` in each terminal to stop the servers.
+
+### Mock versus live
+
+| Mode | Data and inference | Sign-in and storage |
+| --- | --- | --- |
+| Local keyless mock | Synthetic comments, fake embeddings, and deterministic fake model replies | Dev-only loopback launcher with in-memory runs |
+| Hosted or authenticated mock, `AI_MODE=mock` | Same fixture and fake-model pipeline | Supabase email OTP, Postgres, and Upstash admission |
+| Live, `AI_MODE=live` | Category-selected public evidence, Cloudflare embeddings, Qdrant retrieval, and structured model replies | Same authenticated admission and persisted history |
+
+For authenticated local development, put the public Supabase URL and browser key in `src/web/.env.local`, and configure the API variables in `src/api/.env`. Set `FRONTEND_ORIGIN` to the running web origin. Start the API with `.venv/bin/python -m uvicorn src.api.main:app --reload --no-access-log` and the web with `npm --prefix src/web run dev`. Startup applies pending migrations when `DATABASE_URL` is present. Use a direct or session-mode database connection. For email OTP, live provider credentials, and release checks, follow the [deployment runbook](docs/deployment.md).
+
 ## Screenshots
 
 **New simulation** with the idea form, hourly allowance, and progress steps.
@@ -44,37 +85,19 @@ flowchart LR
 
 In live mode, research resolves the category and selects up to four source tool calls per run. Postgres stores the redacted category corpus for 24 hours, and Upstash tracks cache pointers and rolling quotas. Qdrant retrieves relevant excerpts within a category and batch. The graph binds exact quotes from the retrieved set, runs two debate rounds and a third if votes changed in round two, then calculates the report server-side. [Research architecture](docs/architecture.md#preview-retrieval-and-cache-design)
 
-## Source layout
+## Repository layout
 
-- `src/api/main.py` wires the FastAPI app. Its packages own routes, runtime services, simulation, research, providers, storage, telemetry, and schemas.
-- `src/web/app/` contains Next.js routes. `components/` renders the workspace and reports, `hooks/` manages state, `lib/` handles API requests, streaming, and telemetry, and `types/` defines shared payloads.
-- The [architecture folder map](docs/architecture.md#source-layout) describes the package boundaries. The [deployment runbook](docs/deployment.md#render-api) covers the Render start script and API container.
+| Path | Purpose |
+| --- | --- |
+| [`src/web/`](src/web) | Next.js routes, UI components, state hooks, API client, and static replay assets. |
+| [`src/api/`](src/api) | FastAPI routes, LangGraph simulations, providers, research, and storage. [`migrations/`](src/api/migrations) runs at startup with a configured database. [`migrations_later/`](src/api/migrations_later) holds staged SQL outside startup. |
+| [`tests/`](tests) | API and database tests, the keyless launcher, web tests, browser automation, and load tests. |
+| [`scripts/`](scripts) | Benchmarks, provider smoke checks, and demo recording and verification tools. |
+| [`data/`](data) | Historical launch briefs, outcomes, and evaluation results. |
+| [`docs/`](docs) and [`codex/`](codex) | Architecture, deployment and security instructions, and project evidence. |
+| [`.github/workflows/`](.github/workflows) and [`Dockerfile`](Dockerfile) | CI checks and the API container definition. |
 
-## Run locally
-
-### Local keyless mock
-
-Install Python 3.12 and Node.js 24, then run these five commands from the repository root. Start command 5 in a second terminal while command 4 is running.
-
-```bash
-python3.12 -m venv .venv
-.venv/bin/python -m pip install -r src/api/requirements-dev.txt
-npm ci --prefix src/web
-APP_ENV=test FRONTEND_ORIGIN=http://127.0.0.1:3000 .venv/bin/python -m tests.api.local_mock
-NEXT_PUBLIC_SUPABASE_URL= NEXT_PUBLIC_SUPABASE_ANON_KEY= NEXT_PUBLIC_TURNSTILE_SITE_KEY= NEXT_PUBLIC_API_URL=http://127.0.0.1:8000 npm --prefix src/web run dev -- --hostname 127.0.0.1
-```
-
-Open <http://127.0.0.1:3000>, enter an idea and select **Run simulation**. The loopback launcher supplies a local identity, in-memory history, and deterministic fixtures. Restart it to reset the demo history and allowance.
-
-### Mock versus live
-
-| Mode | Data and inference | Sign-in and storage |
-| --- | --- | --- |
-| Local keyless mock | Synthetic comments, fake embeddings, and deterministic fake model replies | Dev-only loopback launcher with in-memory runs |
-| Hosted or authenticated mock, `AI_MODE=mock` | Same fixture and fake-model pipeline | Supabase email OTP, Postgres, and Upstash admission |
-| Live, `AI_MODE=live` | Redacted YouTube comments, Cloudflare embeddings, Qdrant retrieval, and Groq structured replies | Same authenticated admission and persisted history |
-
-For authenticated local development, put the public Supabase URL and browser key in `src/web/.env.local`, and configure the API variables in `src/api/.env`. Set `FRONTEND_ORIGIN` to the running web origin. Start the API with `.venv/bin/python -m uvicorn src.api.main:app --reload --no-access-log` and the web with `npm --prefix src/web run dev`. Startup applies pending migrations when `DATABASE_URL` is present. Use a direct or session-mode database connection. For email OTP, live provider credentials, and release checks, follow the [deployment runbook](docs/deployment.md).
+See the [architecture folder map](docs/architecture.md#source-layout) for package boundaries and [repository conventions](AGENTS.md) for contributor commands.
 
 ## Tests
 
@@ -125,7 +148,7 @@ In another terminal, run `npm --prefix tests/web/automation run test:keyboard`.
 | --- | --- |
 | Web and API | Next.js App Router, React, and TypeScript on Vercel. FastAPI and Pydantic on Render. |
 | Identity and data | Supabase email OTP and JWT verification. Postgres row-level security isolates run history. Upstash Redis enforces rolling admission quotas. |
-| Retrieval-augmented generation (RAG) | YouTube supplies source material. Cloudflare Workers AI embeds redacted text, and Qdrant filters semantic search by category, batch, and expiry. Verified source references become citations. |
+| Retrieval-augmented generation (RAG) | The research agent selects public sources by category, including YouTube and the other sources listed above. Cloudflare Workers AI embeds redacted text, and Qdrant filters semantic search by category, batch, and expiry. Verified source references become citations. |
 | Structured generation and orchestration | LangChain requests Pydantic-shaped replies from Groq. LangGraph coordinates research, personas, parallel citation binding with `Send`, debate, and report assembly. |
 | Aggregation and uncertainty | Application code tallies the before and after votes, deduplicates objections per persona, and computes a Wilson confidence range from the final simulated votes. |
 
@@ -139,7 +162,7 @@ On 30 blinded historical launches, Crowd Mind classified 17 correctly (56.7%, Br
 
 Signed-in runs store the submitted idea, audience, INR price, run status, and generated report so the account owner can reopen their history. Supabase Auth handles the sign-in email. The app scopes run reads to the signed-in owner, and authorized operators manage the service and storage. The keyless local demo keeps its runs in memory until the process stops.
 
-Live providers receive the data needed for their step, including redacted category excerpts and the relevant idea fields for inference. Account email, tokens, and credentials stay out of those model inputs. Shared research caches support source retrieval, and Redis tracks quota and cache metadata. Run history stops being readable after its 30-day window. Owner deletion and scheduled physical cleanup are deferred for the hackathon. See the [scope decision](docs/requirements.md#hackathon-scope-decision) and [security review](docs/security-review.md).
+Live providers receive the data needed for their step, including redacted category excerpts and the relevant idea fields for inference. Account email, tokens, and credentials stay out of model inputs. Owners can delete completed or failed runs from History. Runs and reports remain readable by their owner until deletion. The scheduled cleanup, enabled by default in live mode, clears stored citation quotes on reports older than 30 days. The source links and the rest of the report remain available. The cleanup also expires shared research cache records. See the [retention details](docs/architecture.md#retention-cleanup) and [security review](docs/security-review.md).
 
 ## Logging and verification tools
 

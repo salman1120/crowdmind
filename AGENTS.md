@@ -30,7 +30,7 @@ See [docs/architecture.md](docs/architecture.md) for service boundaries, the Lan
 
 ## Commands
 
-Run commands from the repository root. Python commands assume the Python 3.12 virtual environment is active. See [README.md](README.md#run-locally) for the five-command keyless setup and [the API contract](docs/architecture.md#http-api) for preview and target endpoints.
+Run commands from the repository root. Python commands assume the Python 3.12 virtual environment is active. See the [keyless quickstart](README.md#local-keyless-mock) to clone and run locally and [the API contract](docs/architecture.md#http-api) for preview and target endpoints.
 
 | Task | Command |
 | --- | --- |
