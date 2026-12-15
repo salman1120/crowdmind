@@ -2,6 +2,8 @@
 
 [![CI](https://github.com/salman1120/crowdmind/actions/workflows/ci.yml/badge.svg)](https://github.com/salman1120/crowdmind/actions/workflows/ci.yml)
 
+Not affiliated with other projects named CrowdMind. [See how it differs.](docs/comparison.md)
+
 Founders can spend weeks building something customers won’t buy. Surveys take time to recruit and run, and generic chatbot feedback can lack sources. Crowd Mind gives early-stage founders, students, and product managers in India a quick way to explore an idea, an audience, and a price in INR before testing the offer with real customers.
 
 A five-person simulated panel reacts, debates, and produces purchase intent before and after the debate, a confidence range, ranked objections, and one revised offer. Live runs include a source quote and video link for each persona. The confidence range describes uncertainty within the simulated panel. Use the report to decide what to test next with real customers.
