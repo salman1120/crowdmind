@@ -133,6 +133,11 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 ## Stage 6 · Release and maintenance
 
+- [x] Reconcile the final documentation and screenshot review turns in the [model usage ledger](../codex/model-usage.md). Record verified token usage and explain gaps in historical records.
+
+- [x] Create submit-final [release notes](../RELEASE_NOTES.md) and verify the copied keyless setup and word count.
+
+- [x] Assemble the Codex evidence pack from the eight available local chats, the usage ledger, project records, screenshots, and Git history. Verified 210 turn records, 24 bookmarks, and selectable text in one PDF under 10 MB. Cloud workflow evidence comes from the repository and linked PRs. Submission is pending.
 - [x] Edit the public prompt archive for readability and redact personal and machine-specific details. Reconcile the model-usage table with available session evidence, recover 35 token totals, and verify all 137 prompt links. The prompt archive keeps its original IDs. Secret scans passed for both logs.
 - [x] Audit the public README, keyless setup, open work, and tracked artifacts on [main at `d20b506`](https://github.com/salman1120/crowdmind/commit/d20b5062d98d4a152d8fd58f1a50153969219331). [Main CI passed](https://github.com/salman1120/crowdmind/actions/runs/49456160156). A clean checkout on Python 3.12 and Node 24 produced a five-person keyless report in Chrome, Firefox, and WebKit using cached npm packages and alternate loopback ports. The cold npm install failed on a registry connection error in the audit environment. Locally, 236 API tests passed with 46 skipped, all 46 web tests passed, and Ruff, mypy, and both web TypeScript checks passed. Gitleaks reported zero matches in the tracked tree, main history, and current screenshot OCR.
 - [x] Refresh the public README with clone instructions, a repository-wide map, and current live sources and retention behavior. Reconcile release checklist entries with recorded evidence and redact machine-specific paths in the prompt log and review screenshot in the working tree.

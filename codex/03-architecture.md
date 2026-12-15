@@ -22,7 +22,7 @@
 
 ## Changed later
 
-The integrated [simulation model](../src/api/simulation.py), [graph](../src/api/simulation_graph.py), and [email form](../src/web/app/auth.tsx) show the Wilson calculation, two-to-three-round debate, and optional Turnstile. See [e35ff84](https://github.com/salman1120/crowdmind/commit/e35ff84) and [5bc259f](https://github.com/salman1120/crowdmind/commit/5bc259f). The [security review](../docs/security-review.md) and [6e44f5c](https://github.com/salman1120/crowdmind/commit/6e44f5c) record process-local capacity and the shared live admission cap. See the [current graph design](../docs/architecture.md#2-langgraph-design) and [ADR-003](../docs/architecture.md#adr-003--email-otp-login-instead-of-google-oauth).
+The integrated [simulation model](../src/api/schemas/product.py), [graph](../src/api/simulation/simulation_graph.py), and [email form](../src/web/components/auth.tsx) show the Wilson calculation, two-to-three-round debate, and optional Turnstile. See [e35ff84](https://github.com/salman1120/crowdmind/commit/e35ff84) and [5bc259f](https://github.com/salman1120/crowdmind/commit/5bc259f). The [security review](../docs/security-review.md) and [6e44f5c](https://github.com/salman1120/crowdmind/commit/6e44f5c) record process-local capacity and the shared live admission cap. See the [current graph design](../docs/architecture.md#2-langgraph-design) and [ADR-003](../docs/architecture.md#adr-003--email-otp-login-instead-of-google-oauth).
 
 ## Open checks and ownership
 
