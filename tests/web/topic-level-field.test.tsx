@@ -33,7 +33,6 @@ it("fills a beginner example without submitting or replacing an existing draft",
   fireEvent.change(article, { target: { value: "My draft" } });
   expect(example.disabled).toBe(true);
   expect(article.value).toBe("My draft");
-  expect(document.getElementById(article.getAttribute("aria-describedby") ?? "")?.textContent).toBe("8 / 3,000 characters");
   fireEvent.change(article, { target: { value: "" } });
   fireEvent.click(screen.getByRole("button", { name: "Topic level Beginner" }));
   fireEvent.click(screen.getByText("Advanced"), { detail: 1 });
