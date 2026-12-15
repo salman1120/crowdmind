@@ -7,7 +7,6 @@ from typing import Literal
 from src.api.research.evidence import InsufficientEvidence
 from src.api.research.hybrid_search import MIN_RELEVANT_SOURCES, source_ref
 from src.api.schemas.evidence import Comment
-from src.api.schemas.personas import PersonaProfile
 from src.api.schemas.product import Citation, Customer, CustomerDraft, PersonaPanel
 
 
@@ -82,8 +81,8 @@ def validate_persona_evidence(panel: PersonaPanel, pools: list[list[Comment]]) -
     return panel
 
 
-def over_budget_reason(price: Decimal, profile: PersonaProfile) -> str | None:
+def over_budget_reason(price: Decimal, budget: int | None, symbol: str) -> str | None:
     """Return the persona's affordability objection if the offer exceeds budget."""
-    if profile.budget_inr is None or price <= profile.budget_inr:
+    if budget is None or price <= budget:
         return None
-    return f"The original price is above my ₹{profile.budget_inr:,} budget."
+    return f"The original price is above my {symbol}{budget:,} budget."

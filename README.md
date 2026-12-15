@@ -4,7 +4,7 @@
 
 Not affiliated with other projects named CrowdMind. [See how it differs.](docs/comparison.md)
 
-Founders can spend weeks building something customers won’t buy. Surveys take time to recruit and run, and generic chatbot feedback can lack sources. Crowd Mind gives early-stage founders, students, and product managers in India a quick way to explore an idea, an audience, and a price in INR before testing the offer with real customers.
+Founders can spend weeks building something customers won’t buy. Surveys take time to recruit and run, and generic chatbot feedback can lack sources. Crowd Mind gives early-stage founders, students, and product managers in India a quick way to explore an idea, an audience, and a price in INR for India or USD for the United States before testing the offer with real customers.
 
 A five-person simulated panel reacts, debates, and produces purchase intent before and after the debate, a confidence range, ranked objections, and one revised offer. Live runs ground personas in excerpts from YouTube, the Apple App Store, Hacker News, Stack Exchange, Bluesky, and Mastodon. Public excerpts link to their sources. Private founder CSV excerpts appear as **Your data**. The confidence range describes uncertainty within the simulated panel. Use the report to decide what to test next with real customers.
 
@@ -72,7 +72,7 @@ For authenticated local development, put the public Supabase URL and browser key
 
 ```mermaid
 flowchart LR
-    A["Idea, customer and INR price"] --> B["FastAPI admits run and returns run ID"]
+    A["Idea, customer and market price"] --> B["FastAPI admits run and returns run ID"]
     B --> R["Research category and retrieve evidence"]
     R --> P["Generate five persona drafts"]
     P --> C["Bind each persona's source in parallel"]
@@ -160,7 +160,7 @@ On 30 blinded historical launches, Crowd Mind classified 17 correctly (56.7%, Br
 
 ## Privacy
 
-Signed-in runs store the submitted idea, audience, INR price, run status, and generated report so the account owner can reopen their history. Supabase Auth handles the sign-in email. The app scopes run reads to the signed-in owner, and authorized operators manage the service and storage. The keyless local demo keeps its runs in memory until the process stops.
+Signed-in runs store the submitted idea, audience, market price, run status, and generated report so the account owner can reopen their history. Supabase Auth handles the sign-in email. The app scopes run reads to the signed-in owner, and authorized operators manage the service and storage. The keyless local demo keeps its runs in memory until the process stops.
 
 Live providers receive the data needed for their step, including redacted category excerpts and the relevant idea fields for inference. Account email, tokens, and credentials stay out of model inputs. Owners can delete completed or failed runs from History. Runs and reports remain readable by their owner until deletion. The scheduled cleanup, enabled by default in live mode, clears stored citation quotes on reports older than 30 days. The source links and the rest of the report remain available. The cleanup also expires shared research cache records. See the [retention details](docs/architecture.md#retention-cleanup) and [security review](docs/security-review.md).
 

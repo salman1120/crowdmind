@@ -50,7 +50,8 @@ CITATION_HEADING = ParagraphStyle("Report citation", parent=DETAIL, keepWithNext
 CELL = ParagraphStyle("Report table cell", parent=BODY, spaceAfter=0)
 CELL_HEADER = ParagraphStyle("Report table header", parent=CELL, fontName=BOLD, fontSize=9, textColor=ACCENT)
 
-DEVA = re.compile(r"([\u0900-\u097f\u200c\u200d]+(?: [\u0900-\u097f\u200c\u200d]+)*)")
+# Keep each rupee amount in one font run so ReportLab shapes the full token with that font.
+DEVA = re.compile(r"(\S*₹\S*|[\u0900-\u097f\u200c\u200d]+(?: [\u0900-\u097f\u200c\u200d]+)*)")
 DASHES = str.maketrans({char: "-" for char in "‐‑‒–—−"})
 HOST = re.compile(r"(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]+", re.IGNORECASE)
 FORMULA = re.compile(r"^[\s\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]*[=+\-@＝＋－＠]")
@@ -98,12 +99,13 @@ def report_csv(result: ReportResult) -> bytes:
                  learner.after.confused_sentence or "") for i, learner in enumerate(result.learners, 1)]
     else:
         writer.writerow(("persona_id", "name", "initial_vote", "final_vote", "reason",
-                         "citation_source", "citation_url", "citation_quote"))
+                         "citation_source", "citation_url", "citation_quote", "suggested_price"))
         initial = result.report.initial_votes if result.report else []
+        suggested_price = result.report.better_offer.display_price if result.report else ""
         rows = [
             (i, customer.name, initial[i - 1] if len(initial) >= i else customer.decision, customer.decision,
              customer.reason, (customer.citation.source or "youtube") if customer.citation else "",
-             source_url(customer.citation), (customer.citation.quote or "") if customer.citation else "")
+             source_url(customer.citation), (customer.citation.quote or "") if customer.citation else "", suggested_price)
             for i, customer in enumerate(result.customers, 1)
         ]
     for row in rows:
@@ -183,8 +185,8 @@ def product_content(result: SimulationResult) -> list[Flowable]:
         if not report.objections:
             content.append(paragraph("No objections recorded."))
         content.extend([paragraph("Better offer", SECTION), paragraph(report.better_offer.summary)])
-        if report.better_offer.price_inr is not None:
-            content.append(paragraph(f"Suggested price  INR {report.better_offer.price_inr}"))
+        if report.better_offer.display_price:
+            content.append(paragraph(f"Suggested price  {report.better_offer.display_price}"))
     content.append(paragraph("Citations", SECTION))
     for customer in result.customers:
         if customer.citation:

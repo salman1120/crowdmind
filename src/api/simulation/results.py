@@ -28,9 +28,12 @@ def segment_votes(customers: list[Customer], final_votes: list[Decision]) -> Seg
         profile = customer.profile
         if profile is None:
             continue
+        income = f"₹{profile.income_min_inr:,}–₹{profile.income_max_inr:,}/month"
+        if profile.income_min_usd is not None and profile.income_max_usd is not None:
+            income = f"${profile.income_min_usd:,}–${profile.income_max_usd:,}/month"
         labels = {
             "city_tier": profile.city_tier,
-            "income_band": f"₹{profile.income_min_inr:,}–₹{profile.income_max_inr:,}/month",
+            "income_band": income,
             "age_band": profile.age_band,
         }
         for field, label in labels.items():

@@ -5,6 +5,7 @@ import re
 from src.api.research.evidence import clean_text
 from src.api.schemas.product import (
     Customer,
+    IdeaInput,
     DebateRound,
     PanelReport,
     QualityCheck,
@@ -13,9 +14,12 @@ from src.api.schemas.product import (
 from src.api.simulation.prompts import prompt_json
 
 
-def quality_payload(customers: list[Customer], rounds: list[DebateRound], panel: PanelReport) -> str:
+def quality_payload(
+    customers: list[Customer], rounds: list[DebateRound], panel: PanelReport, idea: IdeaInput,
+) -> str:
     """Serialize redacted report evidence and arguments for the quality judge."""
     return prompt_json({
+        "original_offer": {"currency": idea.currency, "price": idea.price},
         "panel": [
             [i, clean_text(customer.reason)[:150], clean_text(customer.citation.quote or "") if customer.citation else ""]
             for i, customer in enumerate(customers, 1)
@@ -25,7 +29,7 @@ def quality_payload(customers: list[Customer], rounds: list[DebateRound], panel:
              for turn in round_.turns] for round_ in rounds
         ],
         "objections": [[clean_text(item.label), item.persona_ids] for item in panel.objections],
-        "better_offer": [panel.better_offer.kind, clean_text(panel.better_offer.summary), panel.better_offer.price_inr],
+        "better_offer": [panel.better_offer.kind, clean_text(panel.better_offer.summary), panel.better_offer.price],
     })
 
 

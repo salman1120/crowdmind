@@ -35,7 +35,7 @@ export function RunHistory({
         : <ul className="history-list">{history.map((run) => (
           <li key={run.id}><button type="button" className="history-row" disabled={loading}
             aria-pressed={selectedId === run.id} onClick={() => openRun(run)}>
-            <span><strong>{run.idea_name}</strong><small>{historyDate.format(new Date(run.created_at))}</small></span>
+            <span><strong>{run.idea_name}</strong><small>{historyDate.format(new Date(run.created_at))}{run.display_price && ` · ${run.display_price}`}</small></span>
             <span className={`chip run-${run.status}`}>
               {{ succeeded: "Complete", failed: "Failed", queued: "Queued", running: "Running" }[run.status]}
             </span>

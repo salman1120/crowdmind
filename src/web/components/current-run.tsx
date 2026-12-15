@@ -13,6 +13,7 @@ const fieldLabels: Record<string, string> = {
   name: "Idea name",
   description: "Description",
   price_inr: "Price",
+  price_usd: "Price (USD)",
   target_customer: "Audience",
   category: "Category",
   article: "Tutorial or article",

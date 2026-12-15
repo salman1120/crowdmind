@@ -150,13 +150,11 @@ export function useWorkspace() {
     const idea: Idea = {
       name: String(data.get("name") ?? "").trim(),
       description: String(data.get("description") ?? "").trim(),
-      price_inr: String(data.get("price_inr") ?? "").trim(),
       target_customer: String(data.get("target_customer") ?? "").trim(),
       ...(category ? { category } : {}),
       ...(data.get("market") === "United States" ? {
         market: "United States", price_usd: String(data.get("price_usd") ?? "").trim(),
-      } : {}),
-
+      } : { price_inr: String(data.get("price_inr") ?? "").trim() }),
     };
 
     const file = data.get("founder_csv");

@@ -78,6 +78,7 @@ from src.api.simulation.debate import mock_debate_round
 from src.api.simulation.demographics import sample_profiles, sample_us_budgets
 from src.api.simulation.judge import mock_quality_check, quality_payload
 from src.api.simulation.mock_personas import mock_panel
+from src.api.simulation.offer_replay import local_rounds
 from src.api.simulation.objections import group_objections, summarize_groups
 from src.api.simulation.panel_graph import wire_panel_graph
 from src.api.simulation.persona_evidence import (
@@ -138,9 +139,23 @@ def mock_chat(
     idea: IdeaInput, *, use_budgets: bool = False, profiles: list[PersonaProfile] | None = None,
 ) -> Runnable[Messages, PersonaPanel]:
     """Return the deterministic persona generation runnable for the idea and profiles."""
-    if profiles is None and use_budgets:
-        profiles = sample_profiles(idea.model_dump_json(exclude={"market", "price_usd"}), 5)
-    return fake_chat(mock_panel(Decimal(idea.price_inr), profiles), PersonaPanel)
+    if idea.currency == "USD":
+        profiles = us_profiles(profiles or sample_profiles(profile_input(idea), 5), profile_input(idea))
+    elif profiles is None and use_budgets:
+        profiles = sample_profiles(profile_input(idea), 5)
+    return fake_chat(mock_panel(Decimal(idea.price), profiles, currency=idea.currency), PersonaPanel)
+
+
+def profile_input(idea: IdeaInput) -> str:
+    return idea.model_dump_json(exclude={"market", "price_inr" if idea.currency == "USD" else "price_usd"})
+
+
+def us_profiles(profiles: list[PersonaProfile], seed: str) -> list[PersonaProfile]:
+    return [
+        profile if profile.income_min_usd is not None and profile.income_max_usd is not None
+        else profile.model_copy(update={"income_min_usd": low, "income_max_usd": high, "budget_usd": budget})
+        for profile, (low, high, budget) in zip(profiles, sample_us_budgets(seed, len(profiles)), strict=True)
+    ]
 
 
 def live_model(model_name: str | None = None) -> ChatGroq:
@@ -168,8 +183,6 @@ def run_simulation(
     profile_seed: str | None = None,
     calibrate: bool = False,
     outlook_chat: Runnable[Messages, LaunchOutlook] | None = None,
-    market: Literal["India", "United States"] = "India",
-    market_price: str | None = None,
     outlook_brief: object | None = None,
     answer_chat: Runnable[Messages, PersonaAnswers] | None = None,
     bias_chat: Runnable[Messages, BiasFlags] | None = None,
@@ -187,25 +200,27 @@ def run_simulation(
 ) -> SimulationResult:
     """Run the product graph and return its validated customer panel report."""
     index = research if research is not None else MockResearch()
+    market, currency = idea.market, idea.currency
+    is_us = currency == "USD"
+    symbol = "$" if is_us else "₹"
+    seed = profile_seed or profile_input(idea)
     profiles = ([persona.profile for persona in offer_replay.personas] if offer_replay is not None
-                else sample_profiles(profile_seed or idea.model_dump_json(exclude={"market", "price_usd"}), 5))
-    price = Decimal(idea.price_inr)
+                else sample_profiles(seed, 5))
+    if is_us:
+        profiles = us_profiles(profiles, seed)
+    budgets = [
+        (p.income_min_usd, p.income_max_usd, p.budget_usd) if is_us
+        else (p.income_min_inr, p.income_max_inr, p.budget_inr)
+        for p in profiles
+    ]
+    price = Decimal(idea.price)
     soft_price = grounded and calibrate
-    budget_reasons = [over_budget_reason(price, profile) for profile in profiles] if calibrate and not soft_price else [None] * 5
-    budgets: list[tuple[int, int, int | None]] = [(p.income_min_inr, p.income_max_inr, p.budget_inr) for p in profiles]
-    if market == "United States":
-        sampled = sample_us_budgets(profile_seed or idea.model_dump_json(), 5)
-        budgets = [
-            (p.income_min_usd, p.income_max_usd, p.budget_usd)
-            if p.income_min_usd is not None and p.income_max_usd is not None else draw
-            for p, draw in zip(profiles, sampled, strict=True)
-        ]
-        profiles = [
-            p.model_copy(update={"income_min_usd": low, "income_max_usd": high, "budget_usd": budget})
-            for p, (low, high, budget) in zip(profiles, budgets, strict=True)
-        ]
-    price_context = {"market": market, "currency": "USD" if market == "United States" else "INR",
-                     "original_price": market_price or idea.price_inr,
+    affordability = "AFFORDABILITY_US_V1" if is_us else "AFFORDABILITY_V2"
+    budget_reasons = [
+        over_budget_reason(price, budget, symbol) if calibrate and not soft_price else None
+        for _, _, budget in budgets
+    ]
+    price_context = {"market": market, "currency": currency, "original_price": idea.price,
                      "columns": ["monthly_income_low", "monthly_income_high", "monthly_spare_money"]}
     retry_available = True
     usage = run_usage if run_usage is not None else RunModelUsage()
@@ -350,11 +365,11 @@ def run_simulation(
         found = None
         if city is not None:
             try:
-                found = search(f"{category} {city}", input_idea.description, local=True)
+                found = search(f"{category} {city}", idea.description, local=True)
                 search_phrase, city_search_used = f"{category} {city}", True
             except InsufficientEvidence:
                 event(logging.DEBUG, "research.city_search", "failed", code="CITY_EVIDENCE_TOO_THIN")
-        corpus, evidence, pools = found if found is not None else search(category, input_idea.description)
+        corpus, evidence, pools = found if found is not None else search(category, idea.description)
         # Free-text comments often write the city in lowercase, so count whole-word mentions in any case.
         mention = re.compile(rf"\b{re.escape(city)}\b", re.IGNORECASE) if city else None
         city_mentions = len({source_ref(comment) for comment in evidence if mention and mention.search(comment.text)})
@@ -384,10 +399,11 @@ def run_simulation(
     @timed_step("graph.personas", level=logging.INFO)
     def personas(state: SimulationState) -> dict[str, PersonaPanel]:
         progress("personas", 33)
-        idea_data = state["idea"].model_dump(exclude={"category", "market", "price_usd"})
-        idea_data = {key: clean_text(value) if key != "price_inr" else value
-                     for key, value in idea_data.items()}
-        idea_data["category"] = state["category"]
+        idea_data = {
+            "name": clean_text(idea.name), "description": clean_text(idea.description),
+            "target_customer": clean_text(idea.target_customer), idea.price_field: idea.price,
+            "category": state["category"],
+        }
         pools = state.get("persona_evidence", [])
         evidence = state["evidence"]
         payload: dict[str, object] = {"idea": idea_data}
@@ -426,8 +442,11 @@ def run_simulation(
             return validate_reason_evidence(panel, evidence) if grounded else panel
 
         system: tuple[str, ...] = ("PERSONAS_BY_LENS_V2" if pools else "PERSONAS_V1",)
-        if calibrate and grounded:
-            system += ("AFFORDABILITY_V2",)
+        if is_us:
+            system = ("PERSONAS_BY_LENS_US_V1" if pools else "PERSONAS_US_V1",)
+        if soft_price:
+            system += (affordability,)
+        if soft_price or is_us:
             payload["price_context"] = price_context
         if offer_replay is not None:
             system += ("OFFER_REPLAY_PERSONAS_V1",)
@@ -444,8 +463,8 @@ def run_simulation(
         drafts = panel.customers
         cited = {comment.ref: comment.text for comment in evidence}
         vote_payload = prompt_json({
-            "idea": [idea_data["name"], str(idea_data["description"])[:220], idea_data["price_inr"]],
-            **({"price_context": price_context} if soft_price else {}),
+            "idea": [idea_data["name"], str(idea_data["description"])[:220], idea.price],
+            **({"price_context": price_context} if soft_price or is_us else {}),
             "personas": [
                 [i, draft.name, low, high, budget,
                  profile.city_tier, profile.occupation, cited.get(draft.evidence_ref or "", "")]
@@ -462,7 +481,7 @@ def run_simulation(
 
         repeated = [
             invoke(f"persona_vote_{number}", answer,
-                   ("PERSONA_REANSWER_V2", "AFFORDABILITY_V2") if soft_price else ("PERSONA_REANSWER_V1",),
+                   ("PERSONA_REANSWER_V2", affordability) if soft_price else ("PERSONA_REANSWER_V1",),
                    vote_payload, "PERSONA_REANSWER_RETRY_V1",
                    InvalidPanelOutput).answers
             for number in (2, 3)
@@ -541,20 +560,19 @@ def run_simulation(
 
     @timed_step("graph.debate", level=logging.INFO)
     def debate(state: SimulationState) -> dict[str, object]:
-        rounds = state.get("debate_rounds", [])
+        rounds = local_rounds(state.get("debate_rounds", []), state["idea"].price_inr, idea.price_usd)
         progress("debate", 78 + 5 * len(rounds))
         round_number = len(rounds) + 1
-        input_idea = state["idea"]
         customers = state["customers"]
         chat_model = debate_chat if debate_chat is not None else fake_chat(
-            mock_debate_round(input_idea, customers, round_number), DebateRound,
+            mock_debate_round(idea, customers, round_number), DebateRound,
         )
         context = {
             "round": round_number,
             "idea": {
-                "name": clean_text(input_idea.name)[:120],
-                "description": clean_text(input_idea.description)[:300],
-                "price_inr": input_idea.price_inr,
+                "name": clean_text(idea.name)[:120],
+                "description": clean_text(idea.description)[:300],
+                idea.price_field: idea.price,
             },
             "panel": [
                 {"persona_id": persona_id, "initial_vote": customer.decision,
@@ -564,7 +582,7 @@ def run_simulation(
             "previous_round": rounds[-1].model_dump() if rounds else None,
         }
 
-        if soft_price:
+        if soft_price or is_us:
             context["price_context"] = {**price_context, "monthly_budgets": [budget for _, _, budget in budgets]}
         elif calibrate:
             context["budgets_inr"] = [p.budget_inr for p in profiles]
@@ -572,7 +590,9 @@ def run_simulation(
         def generate(messages: Messages) -> DebateRound:
             output = DebateRound.model_validate(call_model(chat_model, messages))
             offer = output.better_offer
-            if offer.kind == "price" and Decimal(offer.price_inr or "0") == Decimal(input_idea.price_inr):
+            if (offer.price_inr if is_us else offer.price_usd) is not None:
+                raise InvalidPanelOutput()
+            if offer.kind == "price" and Decimal(offer.price or "0") == price:
                 raise InvalidPanelOutput()
             if calibrate and not soft_price:
                 return output.model_copy(update={"turns": [
@@ -581,10 +601,13 @@ def run_simulation(
                 ]})
             return output
 
+        system: tuple[str, ...] = ("DEBATE_US_V1",) if is_us else ("DEBATE_V1",)
+        if soft_price:
+            system += (affordability, "DEBATE_FORMAT_US_V1" if is_us else "DEBATE_FORMAT_V2")
+        elif calibrate:
+            system += ("AFFORDABILITY_US_CEILING_V1" if is_us else "AFFORDABILITY_V1",)
         validated = invoke(
-            f"debate_round_{round_number}",
-            generate, ("DEBATE_V1", "AFFORDABILITY_V2", "DEBATE_FORMAT_V2") if soft_price else
-            ("DEBATE_V1", "AFFORDABILITY_V1") if calibrate else ("DEBATE_V1",),
+            f"debate_round_{round_number}", generate, system,
             prompt_json(context), "DEBATE_RETRY_V1", InvalidPanelOutput,
         )
         events = [EventDraft(f"debate:{round_number}:{turn.persona_id}", "debate_turn", {
@@ -606,7 +629,7 @@ def run_simulation(
     @timed_step("graph.report", level=logging.INFO)
     def report(state: SimulationState) -> dict[str, SimulationResult]:
         progress("report", 95)
-        rounds = state["debate_rounds"]
+        rounds = local_rounds(state["debate_rounds"], state["idea"].price_inr, idea.price_usd)
         customers = state["customers"]
         buyers = {turn.persona_id for turn in rounds[-1].turns if turn.decision == "BUY"}
         flags: list[BiasFlag] | None = None
@@ -624,8 +647,8 @@ def run_simulation(
             flags = invoke(
                 "bias_recheck", review,
                 ("BIAS_RECHECK_V1",), prompt_json({
-                    "original_offer": [clean_text(idea.name)[:100], clean_text(idea.description)[:200], idea.price_inr],
-                    **({"price_context": price_context} if soft_price else {}),
+                    "original_offer": [clean_text(idea.name)[:100], clean_text(idea.description)[:200], idea.price],
+                    **({"price_context": price_context} if soft_price or is_us else {}),
                     "buyers": [
                         [i, budget, clean_text(customer.reason)[:120], turn.text[:120],
                          customer.citation.quote if customer.citation else None]
@@ -664,17 +687,18 @@ def run_simulation(
                 "launch_outlook", outlook_chat, "LAUNCH_OUTLOOK_V1", prompt_json({
                     "brief": outlook_brief if outlook_brief is not None else {
                         key: clean_text(value) if isinstance(value, str) else value
-                        for key, value in idea.model_dump().items()
+                        for key, value in idea.model_dump(exclude={"price_inr" if is_us else "price_usd"}).items()
                     },
                     "market": market,
-                    "original_price": market_price or idea.price_inr,
+                    "original_price": idea.price,
+                    "currency": currency,
                     "before": panel.before.buy_percent,
                     "after": panel.after.buy_percent,
                     "objections": [item.label for item in panel.objections[:3]],
                 }),
             )
         if panel is not None and quality_chat is not None:
-            payload = quality_payload(result.customers, rounds, panel)
+            payload = quality_payload(result.customers, rounds, panel, idea)
             panel.quality_check = invoke_optional("quality_judge", quality_chat, "QUALITY_JUDGE_V1", payload)
         elif panel is not None and calibrate and not grounded:
             panel.quality_check = mock_quality_check(result.customers)

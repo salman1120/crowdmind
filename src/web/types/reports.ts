@@ -110,6 +110,6 @@ export interface PanelReport {
   quality_check?: QualityCheck | null;
   bias_flags?: { persona_id: number; blocker: string }[] | null;
   objections: { label: string; count: number; persona_ids?: number[] }[];
-  better_offer: { summary: string; price_inr: string | null };
+  better_offer: { summary: string; price_inr?: string | null; price_usd?: string | null };
   debate: { turns: { persona_id: number; text: string; decision: Decision }[] }[];
 }

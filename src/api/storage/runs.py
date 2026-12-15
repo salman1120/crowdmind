@@ -32,7 +32,7 @@ from src.api.schemas.quota import RunQuota
 from src.api.schemas.runs import RunDetail, RunSummary
 from src.api.schemas.shares import SharedReport, ShareKey
 from src.api.schemas.usage import AIUsage
-from src.api.simulation.offer_replay import compare_offers
+from src.api.simulation.offer_replay import compare_offers, local_result
 from src.api.storage.report_shares import ShareUnavailable, public_report
 from src.api.storage.run_checkpoint import RunLeaseBusy
 
@@ -73,14 +73,13 @@ class CachedSimulation(Exception):
 RUN_DETAIL = """
     SELECT r.id, r.idea_name, r.status, r.created_at, r.simulation_kind,
            r.description, r.target_customer, r.price_inr, r.category_input,
-           job.input ->> 'market' AS market, job.input ->> 'price_usd' AS price_usd,
+           r.price_usd,
            r.current_step, r.progress, r.failure_code, r.failure_message, r.retry_after_seconds,
            r.provider_failure_code, r.provider_capacity_code, r.queue_snapshot,
            r.prompt_hashes, r.ai_usage, r.rerun_of, p.payload, original_report.payload AS original_payload,
            EXISTS (SELECT 1 FROM private.offer_replays AS replay WHERE replay.run_id = r.id
              AND replay.captured_at > clock_timestamp() - interval '24 hours') AS can_test_offer
     FROM private.runs AS r LEFT JOIN private.reports AS p ON p.run_id = r.id
-    LEFT JOIN private.run_jobs AS job ON job.run_id = r.id
     LEFT JOIN private.runs AS original ON original.id = r.rerun_of AND original.user_id = r.user_id
     LEFT JOIN private.reports AS original_report ON original_report.run_id = original.id
 """
@@ -142,10 +141,6 @@ class RunStore:
         product = idea if isinstance(idea, IdeaInput) else None
         if isinstance(idea, LearnerInput):
             inputs = RunInputs(learner=idea)
-        elif product is not None and product.market != "India":
-            inputs = (inputs or RunInputs()).model_copy(update={
-                "market": product.market, "price_usd": product.price_usd,
-            })
         with self.connection(user_id) as conn:
             conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 37))", (str(user_id),))
             if response_fingerprint and (cached := find_cached_run(conn, user_id, response_fingerprint)):
@@ -173,12 +168,14 @@ class RunStore:
                 conn.execute(LOCK_LIVE_QUEUE)
             conn.execute("""
                 INSERT INTO private.runs
-                    (id, user_id, idea_name, description, target_customer, price_inr,
+                    (id, user_id, idea_name, description, target_customer, price_inr, price_usd,
                      category_input, deadline_at, queue_until, has_founder_vectors, rerun_of, simulation_kind, response_cache_key)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, statement_timestamp() + make_interval(secs => %s),
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, statement_timestamp() + make_interval(secs => %s),
                         CASE WHEN %s THEN statement_timestamp() + make_interval(secs => %s) END, %s, %s, %s, %s)
                 """, (run_id, user_id, idea.name, product.description if product else None,
-                      product.target_customer if product else None, product.price_inr if product else None,
+                      product.target_customer if product else None,
+                      product.price_inr if product and product.currency == "INR" else None,
+                      product.price_usd if product and product.currency == "USD" else None,
                       product.category or None if product else None, LIVE_QUEUE_SECONDS if live else 85,
                       live, LIVE_QUEUE_SECONDS, has_founder_vectors, rerun_of,
                       "product" if product else "learners", response_fingerprint))
@@ -563,13 +560,13 @@ class RunStore:
             self.reconcile(conn, user_id)
             rows = conn.execute(
                 """
-                SELECT id, idea_name, status, created_at, simulation_kind
+                SELECT id, idea_name, status, created_at, simulation_kind, price_inr, price_usd
                 FROM private.runs WHERE user_id = %s
                 ORDER BY created_at DESC, id DESC LIMIT %s
                 """,
                 (user_id, limit),
             ).fetchall()
-        return [RunSummary.model_validate(row) for row in rows]
+        return [summary_from_row(row) for row in rows]
 
     def create_share(self, user_id: UUID, key: ShareKey) -> bool:
         """Persist the signed key for an eligible owner report."""
@@ -597,7 +594,7 @@ class RunStore:
         try:
             with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=5) as conn:
                 row = conn.execute("""
-                    SELECT report.payload, run.has_founder_vectors FROM private.report_shares AS share
+                    SELECT report.payload, run.has_founder_vectors, run.price_inr, run.price_usd FROM private.report_shares AS share
                     JOIN private.runs AS run ON run.id = share.run_id AND run.status = 'succeeded' AND run.simulation_kind = 'product'
                     JOIN private.reports AS report ON report.run_id = run.id
                     WHERE share.run_id = %s AND share.nonce = %s AND share.expires_at = to_timestamp(%s)
@@ -608,7 +605,7 @@ class RunStore:
             raise ShareUnavailable() from exc
         if row is None:
             return None
-        return public_report(SimulationResult.model_validate(row["payload"]), founder_run=row["has_founder_vectors"])
+        return public_report(result_from_row(row), founder_run=row["has_founder_vectors"])
 
     def get_offer_evidence(self, user_id: UUID, run_id: UUID) -> SavedOfferEvidence | None:
         """Load saved evidence for a recent owner run eligible for offer replay."""
@@ -630,6 +627,21 @@ class RunStore:
         return detail_from_row(row) if row is not None else None
 
 
+def summary_from_row(row: dict[str, Any]) -> RunSummary:
+    price = row.get("price_usd")
+    symbol = "$"
+    if price is None:
+        price = row.get("price_inr")
+        symbol = "₹"
+    return RunSummary.model_validate({**row, "display_price": f"{symbol}{price:.2f}" if price is not None else None})
+
+
+def result_from_row(row: dict[str, Any]) -> SimulationResult:
+    inr, usd = row.get("price_inr"), row.get("price_usd")
+    return local_result(SimulationResult.model_validate(row["payload"]),
+                        str(inr) if inr is not None else None, str(usd) if usd is not None else None)
+
+
 def detail_from_row(row: dict[str, Any]) -> RunDetail:
     """Validate stored row fields and build the owner-visible run detail."""
     idea = None
@@ -637,18 +649,19 @@ def detail_from_row(row: dict[str, Any]) -> RunDetail:
     comparison = None
     if row["simulation_kind"] == "product":
         # Historical rows were validated by the admission rules in force at the time.
+        usd = row.get("price_usd")
         idea = IdeaInput.model_construct(
             name=row["idea_name"], description=row["description"], target_customer=row["target_customer"],
-            price_inr=str(row["price_inr"]), category=row["category_input"],
-            market=row.get("market") or "India", price_usd=row.get("price_usd"),
+            price_inr=str(row["price_inr"]) if usd is None else None, category=row["category_input"],
+            market="India" if usd is None else "United States", price_usd=None if usd is None else str(usd),
         )
         if row["payload"] is not None:
-            result = SimulationResult.model_validate(row["payload"])
+            result = result_from_row(row)
             if row["original_payload"] is not None:
                 comparison = compare_offers(SimulationResult.model_validate(row["original_payload"]), result)
     elif row["payload"] is not None:
         result = LearnerResult.model_validate(row["payload"])
-    return RunDetail(**RunSummary.model_validate(row).model_dump(),
+    return RunDetail(**summary_from_row(row).model_dump(),
                      idea=idea, prompt_hashes=row["prompt_hashes"], ai_usage=row["ai_usage"],
                      current_step=row["current_step"], progress=row["progress"],
                      failure_code=row["failure_code"], failure_message=row["failure_message"],
