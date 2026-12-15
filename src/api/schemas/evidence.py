@@ -3,6 +3,10 @@
 from dataclasses import dataclass
 
 
+# Retired source identifiers found in historical evidence and reports.
+LEGACY_CITATION_SOURCES = ("play_store", "dataset")
+
+
 #: Redacted evidence excerpt with citation metadata and parent attribution.
 @dataclass(frozen=True)
 class Comment:

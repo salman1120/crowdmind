@@ -131,12 +131,17 @@ class EvidenceSummary(BaseModel):
     has_stack_exchange: bool = False
     has_bluesky: bool = False
     has_mastodon: bool = False
-    has_play_store: bool = False
-    has_dataset: bool = False
+    # Retain stored flags from earlier reports without adding them to new results.
+    has_play_store: bool | None = Field(default=None, exclude_if=lambda value: value is None)
+    has_dataset: bool | None = Field(default=None, exclude_if=lambda value: value is None)
     has_founder_evidence: bool = False
     video_count: int
     comment_count: int
     city_mentions: int = 0
+
+    def without_legacy_flags(self) -> "EvidenceSummary":
+        """Clear retired source flags when using saved evidence in a new report."""
+        return self.model_copy(update={"has_play_store": None, "has_dataset": None})
 
 
 #: One persona's debate argument, vote, and optional objection.

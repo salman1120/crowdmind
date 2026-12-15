@@ -91,7 +91,8 @@ def test_semantic_batch_ranks_original_vectors_and_runs_fresh_votes(monkeypatch:
     comment = Comment("c1", "Public office lunch evidence", "")
     point_id = research_providers.comment_point_id(batch_id, indexed, comment.ref)
     cache = TestCategoryCache()
-    cache.batches[requested] = CategoryBatch(batch_id, [comment], datetime.now(UTC), "semantic", indexed)
+    retired = Comment("c2", "Feedback from an earlier adapter", "", source="dataset")
+    cache.batches[requested] = CategoryBatch(batch_id, [comment, retired], datetime.now(UTC), "semantic", indexed)
     for key in ("CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "QDRANT_API_KEY"):
         monkeypatch.setenv(key, "fixture")
     monkeypatch.setenv("QDRANT_URL", "https://qdrant.example.test")
@@ -103,6 +104,7 @@ def test_semantic_batch_ranks_original_vectors_and_runs_fresh_votes(monkeypatch:
         filters = body["searches"][0]["filter"]
         assert {"key": "category", "match": {"value": indexed}} in filters["must"]
         assert {"key": "source", "match": {"value": "founder"}} in filters["must_not"]
+        assert {"key": "source", "match": {"value": "dataset"}} in filters["must_not"]
         return {"result": [{"points": [{"id": point_id, "score": 0.9}]}]}
 
     monkeypatch.setattr(research, "qdrant", qdrant)

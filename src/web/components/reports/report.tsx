@@ -9,11 +9,13 @@ import { UsageCard } from "./usage-card";
 
 function evidenceLabel(evidence: NonNullable<Simulation["evidence"]>, demo: boolean): string {
   if (demo) return `${evidence.comment_count} comments from the demo evidence for “${evidence.search_phrase}”.`;
-  if (evidence.has_hacker_news || evidence.has_app_store || evidence.has_stack_exchange || evidence.has_bluesky || evidence.has_mastodon || evidence.has_founder_evidence || evidence.has_play_store || evidence.has_dataset) {
+  const hasEarlierSource = evidence.has_play_store || evidence.has_dataset;
+  if (hasEarlierSource || evidence.has_hacker_news || evidence.has_app_store || evidence.has_stack_exchange || evidence.has_bluesky || evidence.has_mastodon || evidence.has_founder_evidence) {
     const sources = [evidence.video_count ? "YouTube" : null, evidence.has_hacker_news ? "Hacker News" : null,
-      evidence.has_app_store ? "App Store" : null, evidence.has_play_store ? "Play Store" : null,
-      evidence.has_dataset ? "Offline dataset" : null, evidence.has_stack_exchange ? "Stack Exchange" : null,
-      evidence.has_bluesky ? "Bluesky" : null, evidence.has_mastodon ? "Mastodon" : null, evidence.has_founder_evidence ? "your data" : null].filter(Boolean).join(" + ");
+      evidence.has_app_store ? "App Store" : null,
+      evidence.has_stack_exchange ? "Stack Exchange" : null,
+      evidence.has_bluesky ? "Bluesky" : null, evidence.has_mastodon ? "Mastodon" : null,
+      hasEarlierSource ? "earlier sources" : null, evidence.has_founder_evidence ? "your data" : null].filter(Boolean).join(" + ");
     const scope = evidence.city
       ? ` · ${evidence.city_mentions} of ${evidence.comment_count} comments mention ${evidence.city}`
       : "";
