@@ -9,6 +9,10 @@ import { UsageCard } from "./usage-card";
 
 function evidenceLabel(evidence: NonNullable<Simulation["evidence"]>, demo: boolean): string {
   if (demo) return `${evidence.comment_count} comments from the demo evidence for “${evidence.search_phrase}”.`;
+  const cityScope = evidence.city
+    ? ` · ${evidence.city_mentions} of ${evidence.comment_count} comments mention ${evidence.city}` +
+      (evidence.city_mentions === 0 ? ". Use these excerpts as category feedback." : "")
+    : "";
   const hasEarlierSource = evidence.has_play_store || evidence.has_dataset;
   if (hasEarlierSource || evidence.has_hacker_news || evidence.has_app_store || evidence.has_stack_exchange || evidence.has_bluesky || evidence.has_mastodon || evidence.has_founder_evidence) {
     const sources = [evidence.video_count ? "YouTube" : null, evidence.has_hacker_news ? "Hacker News" : null,
@@ -16,14 +20,12 @@ function evidenceLabel(evidence: NonNullable<Simulation["evidence"]>, demo: bool
       evidence.has_stack_exchange ? "Stack Exchange" : null,
       evidence.has_bluesky ? "Bluesky" : null, evidence.has_mastodon ? "Mastodon" : null,
       hasEarlierSource ? "earlier sources" : null, evidence.has_founder_evidence ? "your data" : null].filter(Boolean).join(" + ");
-    const scope = evidence.city
-      ? ` · ${evidence.city_mentions} of ${evidence.comment_count} comments mention ${evidence.city}`
-      : "";
-    return `${evidence.comment_count} comments from ${sources} · “${evidence.search_phrase}”${scope}`;
+    return `${evidence.comment_count} comments from ${sources} · “${evidence.search_phrase}”${cityScope}`;
   }
   const base = `${evidence.comment_count} comments from ${evidence.video_count} YouTube videos · “${evidence.search_phrase}”`;
-  if (!evidence.city) return `${base} · India-wide search`;
-  return `${base} · ${evidence.city_search_used ? `Search focused on ${evidence.city}` : "India-wide search after a thin local match"} · ${evidence.city_mentions} of ${evidence.comment_count} comments mention ${evidence.city}`;
+  if (!evidence.city) return base;
+  const searchScope = evidence.city_search_used ? `Search focused on ${evidence.city}` : "India-wide search after a thin local match";
+  return `${base} · ${searchScope}${cityScope}`;
 }
 
 function VoteBadge({ decision }: { decision: Decision }) {

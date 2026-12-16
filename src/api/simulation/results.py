@@ -1,9 +1,11 @@
 """Aggregate panel votes and build a simulation report."""
 
 from collections import defaultdict
+from decimal import Decimal
 from math import sqrt
 
 from src.api.schemas.product import (
+    BetterOffer,
     BiasFlag,
     ConfidenceRange,
     Customer,
@@ -17,6 +19,25 @@ from src.api.schemas.product import (
     SimulationResult,
     VoteTally,
 )
+
+
+def summarize_price_offer(offer: BetterOffer, customers: list[Customer]) -> BetterOffer:
+    """Describe a price-only recommendation using the panel's recorded budgets."""
+    if offer.kind != "price" or offer.price is None:
+        return offer
+
+    budgets = [
+        customer.profile.budget_usd if offer.price_usd is not None else customer.profile.budget_inr
+        for customer in customers if customer.profile is not None
+    ]
+    known_budgets = [budget for budget in budgets if budget is not None]
+    if not known_budgets:
+        return offer.model_copy(update={"summary": "Test the revised price with customers"})
+
+    amount = Decimal(offer.price)
+    fits = sum(amount <= budget for budget in known_budgets)
+    scope = "simulated budgets" if len(known_budgets) == len(customers) else "recorded simulated budgets"
+    return offer.model_copy(update={"summary": f"The revised price fits {fits} of {len(known_budgets)} {scope}"})
 
 
 def segment_votes(customers: list[Customer], final_votes: list[Decision]) -> Segmentation | None:

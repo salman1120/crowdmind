@@ -190,7 +190,7 @@
         ],
         "better_offer": {
           "kind": "price",
-          "summary": "Lower the subscription to ₹1,199 to accommodate the budgets of personas 2, 4, and 5 while maintaining profitability.",
+          "summary": "The revised price fits 4 of 5 simulated budgets",
           "price_inr": "1199.00"
         },
         "debate": [
@@ -804,7 +804,7 @@
           ],
           "better_offer": {
             "kind": "price",
-            "summary": "Reduce subscription price to ₹1,100 to fit all panel budgets.",
+            "summary": "The revised price fits 5 of 5 simulated budgets",
             "price_inr": "1100.00"
           },
           "debate": [
@@ -1441,7 +1441,7 @@
         ],
         "better_offer": {
           "kind": "price",
-          "summary": "Reduce price to ₹299 to fit the lowest budget while keeping the same plan.",
+          "summary": "The revised price fits 5 of 5 simulated budgets",
           "price_inr": "299.00"
         },
         "debate": [
@@ -2060,7 +2060,7 @@
         ],
         "better_offer": {
           "kind": "price",
-          "summary": "Reduce price to ₹4,999",
+          "summary": "The revised price fits 0 of 5 simulated budgets",
           "price_inr": "4999.00"
         },
         "debate": [
@@ -2833,6 +2833,625 @@
       "openai/gpt-oss-20b"
     ],
     "recording_id": "eb8e206c-8b8a-4d18-bb2f-bd749ed73b39",
+    "revised": null
+  },
+  "fitness-us": {
+    "idea": {
+      "name": "Morning Move US",
+      "description": "Short guided fitness sessions with progress tracking on iOS.",
+      "target_customer": "Busy professionals in the United States who exercise at home",
+      "market": "United States",
+      "price_usd": "149.99",
+      "category": "fitness app subscription"
+    },
+    "result": {
+      "customers": [
+        {
+          "name": "Evelyn Carter",
+          "decision": "BUY",
+          "reason": "Evelyn’s monthly spare money ($1,700) comfortably exceeds the $149.99 price, allowing a one‑time purchase.",
+          "evidence_ref": "hacker_news-8",
+          "citation": {
+            "quote": "a fitness app with a $99/month subscription fee.",
+            "video_url": "https://news.ycombinator.com/item?id=39179398",
+            "source": "hacker_news",
+            "rating": null,
+            "author": null,
+            "license_name": null,
+            "date": null,
+            "is_fixture": false
+          },
+          "profile": {
+            "age": 79,
+            "age_band": "75–79",
+            "income_min_inr": 20000,
+            "income_max_inr": 25000,
+            "city_tier": "Tier-3 town",
+            "work_status": "Self-employed",
+            "occupation": "Service or sales worker",
+            "budget_inr": 2300,
+            "income_min_usd": 13775,
+            "income_max_usd": 26341,
+            "budget_usd": 1700
+          }
+        },
+        {
+          "name": "Marcus Lee",
+          "decision": "BUY",
+          "reason": "The app’s high rating and effectiveness justify the cost for a busy professional who values convenience.",
+          "evidence_ref": "app_store-3",
+          "citation": {
+            "quote": "Very useful app — Good and very effective exercise 🫶",
+            "video_url": "https://apps.apple.com/in/app/id1313192037",
+            "source": "app_store",
+            "rating": 5,
+            "author": null,
+            "license_name": null,
+            "date": "2026-11-10",
+            "is_fixture": false
+          },
+          "profile": {
+            "age": 27,
+            "age_band": "25–29",
+            "income_min_inr": 25000,
+            "income_max_inr": 30000,
+            "city_tier": "Tier-1 city",
+            "work_status": "Salaried",
+            "occupation": "Skilled agriculture worker",
+            "budget_inr": 2600,
+            "income_min_usd": 5183,
+            "income_max_usd": 8416,
+            "budget_usd": 654
+          }
+        },
+        {
+          "name": "Sofia Martinez",
+          "decision": "BUY",
+          "reason": "Sofia’s spare money ($194) covers the $149.99 price, so she can afford it.",
+          "evidence_ref": "app_store-2",
+          "citation": {
+            "quote": "Good experience — Overall good experience using this app since last 6 years ......the subscription should be more affordable",
+            "video_url": "https://apps.apple.com/in/app/id1313192037",
+            "source": "app_store",
+            "rating": 5,
+            "author": null,
+            "license_name": null,
+            "date": "2026-11-26",
+            "is_fixture": false
+          },
+          "profile": {
+            "age": 27,
+            "age_band": "25–29",
+            "income_min_inr": 25000,
+            "income_max_inr": 30000,
+            "city_tier": "Tier-2 city",
+            "work_status": "Salaried",
+            "occupation": "Service or sales worker",
+            "budget_inr": 1300,
+            "income_min_usd": 0,
+            "income_max_usd": 2750,
+            "budget_usd": 194
+          }
+        },
+        {
+          "name": "Jamal Thompson",
+          "decision": "BUY",
+          "reason": "Jamal’s spare money ($754) is more than enough for the $149.99 one‑time fee.",
+          "evidence_ref": "youtube-8",
+          "citation": {
+            "quote": "How to make fit pass",
+            "video_url": "https://www.youtube.com/watch?v=s4jHephw15s",
+            "source": "youtube",
+            "rating": null,
+            "author": null,
+            "license_name": null,
+            "date": null,
+            "is_fixture": false
+          },
+          "profile": {
+            "age": 46,
+            "age_band": "45–49",
+            "income_min_inr": 10000,
+            "income_max_inr": 15000,
+            "city_tier": "Tier-3 town",
+            "work_status": "Casual worker",
+            "occupation": "Elementary occupation",
+            "budget_inr": 1800,
+            "income_min_usd": 5183,
+            "income_max_usd": 8416,
+            "budget_usd": 754
+          }
+        },
+        {
+          "name": "Aisha Patel",
+          "decision": "BUY",
+          "reason": "Aisha’s spare money ($1,171) easily covers the $149.99 cost, enabling a purchase.",
+          "evidence_ref": "hacker_news-9",
+          "citation": {
+            "quote": "One of my friend maintains a fitness app that uses in-app subscription when subscribing through the app or subscription through the website with a credit card. The apple subscription generate a lot more support requests because a lot of",
+            "video_url": "https://news.ycombinator.com/item?id=35277901",
+            "source": "hacker_news",
+            "rating": null,
+            "author": null,
+            "license_name": null,
+            "date": null,
+            "is_fixture": false
+          },
+          "profile": {
+            "age": 23,
+            "age_band": "20–24",
+            "income_min_inr": 30000,
+            "income_max_inr": 35000,
+            "city_tier": "Tier-1 city",
+            "work_status": "Self-employed",
+            "occupation": "Manager",
+            "budget_inr": 4600,
+            "income_min_usd": 13775,
+            "income_max_usd": 26341,
+            "budget_usd": 1171
+          }
+        }
+      ],
+      "buyPercent": 100,
+      "launch_outlook": {
+        "percent": 30,
+        "reason": "The high price point ($149.99) creates strong cost concerns among busy professionals, limiting adoption despite the niche appeal; uncertainty around willingness to pay outweighs the modest market interest."
+      },
+      "confidence_range": {
+        "low_percent": 56.55,
+        "high_percent": 100.0
+      },
+      "evidence": {
+        "search_phrase": "fitness app subscription",
+        "city": null,
+        "city_search_used": false,
+        "has_hacker_news": true,
+        "has_app_store": true,
+        "has_stack_exchange": false,
+        "has_bluesky": false,
+        "has_mastodon": false,
+        "has_founder_evidence": false,
+        "video_count": 2,
+        "comment_count": 11,
+        "city_mentions": 0
+      },
+      "report": {
+        "before": {
+          "buy_count": 5,
+          "buy_percent": 100
+        },
+        "after": {
+          "buy_count": 5,
+          "buy_percent": 100
+        },
+        "initial_votes": [
+          "BUY",
+          "BUY",
+          "BUY",
+          "BUY",
+          "BUY"
+        ],
+        "objections": [
+          {
+            "label": "Cost Concern",
+            "count": 5,
+            "persona_ids": [
+              1,
+              2,
+              3,
+              4,
+              5
+            ]
+          }
+        ],
+        "better_offer": {
+          "kind": "price",
+          "summary": "The revised price fits 5 of 5 simulated budgets",
+          "price_usd": "119.99"
+        },
+        "debate": [
+          {
+            "turns": [
+              {
+                "persona_id": 1,
+                "text": "I see the price fits my spare money, but a lower price would help friends.",
+                "decision": "BUY",
+                "objection": null
+              },
+              {
+                "persona_id": 2,
+                "text": "Convenience is key; a modest discount could boost adoption.",
+                "decision": "BUY",
+                "objection": null
+              },
+              {
+                "persona_id": 3,
+                "text": "My budget covers it, yet a cheaper tier would attract more users.",
+                "decision": "BUY",
+                "objection": null
+              },
+              {
+                "persona_id": 4,
+                "text": "I can afford it, but a price drop would make it a gift option.",
+                "decision": "BUY",
+                "objection": null
+              },
+              {
+                "persona_id": 5,
+                "text": "Spare money is sufficient; a lower price could increase family use.",
+                "decision": "BUY",
+                "objection": null
+              }
+            ],
+            "better_offer": {
+              "kind": "price",
+              "summary": "Reduce price to $129.99 to encourage broader adoption and gifting.",
+              "price_usd": "129.99"
+            }
+          },
+          {
+            "turns": [
+              {
+                "persona_id": 1,
+                "text": "A $129.99 price would let me share the app with friends more easily.",
+                "decision": "BUY",
+                "objection": "price"
+              },
+              {
+                "persona_id": 2,
+                "text": "Lower cost would make corporate wellness bundles more attractive.",
+                "decision": "BUY",
+                "objection": "price"
+              },
+              {
+                "persona_id": 3,
+                "text": "At $129.99 I could buy a family plan for my siblings.",
+                "decision": "BUY",
+                "objection": "price"
+              },
+              {
+                "persona_id": 4,
+                "text": "A $129.99 price turns it into a feasible gift for relatives.",
+                "decision": "BUY",
+                "objection": "price"
+              },
+              {
+                "persona_id": 5,
+                "text": "Reduced price would let my whole household benefit.",
+                "decision": "BUY",
+                "objection": "price"
+              }
+            ],
+            "better_offer": {
+              "kind": "price",
+              "summary": "Reduce price to $119.99 to maximize family and gifting adoption.",
+              "price_usd": "119.99"
+            }
+          }
+        ],
+        "stop_reason": "stable_votes",
+        "bias_flags": [],
+        "segmentation": {
+          "city_tier": [
+            {
+              "label": "Tier-3 town",
+              "total": 2,
+              "before": {
+                "buy_count": 2,
+                "buy_percent": 100
+              },
+              "after": {
+                "buy_count": 2,
+                "buy_percent": 100
+              }
+            },
+            {
+              "label": "Tier-1 city",
+              "total": 2,
+              "before": {
+                "buy_count": 2,
+                "buy_percent": 100
+              },
+              "after": {
+                "buy_count": 2,
+                "buy_percent": 100
+              }
+            },
+            {
+              "label": "Tier-2 city",
+              "total": 1,
+              "before": {
+                "buy_count": 1,
+                "buy_percent": 100
+              },
+              "after": {
+                "buy_count": 1,
+                "buy_percent": 100
+              }
+            }
+          ],
+          "income_band": [
+            {
+              "label": "$13,775–$26,341/month",
+              "total": 2,
+              "before": {
+                "buy_count": 2,
+                "buy_percent": 100
+              },
+              "after": {
+                "buy_count": 2,
+                "buy_percent": 100
+              }
+            },
+            {
+              "label": "$5,183–$8,416/month",
+              "total": 2,
+              "before": {
+                "buy_count": 2,
+                "buy_percent": 100
+              },
+              "after": {
+                "buy_count": 2,
+                "buy_percent": 100
+              }
+            },
+            {
+              "label": "$0–$2,750/month",
+              "total": 1,
+              "before": {
+                "buy_count": 1,
+                "buy_percent": 100
+              },
+              "after": {
+                "buy_count": 1,
+                "buy_percent": 100
+              }
+            }
+          ],
+          "age_band": [
+            {
+              "label": "75–79",
+              "total": 1,
+              "before": {
+                "buy_count": 1,
+                "buy_percent": 100
+              },
+              "after": {
+                "buy_count": 1,
+                "buy_percent": 100
+              }
+            },
+            {
+              "label": "25–29",
+              "total": 2,
+              "before": {
+                "buy_count": 2,
+                "buy_percent": 100
+              },
+              "after": {
+                "buy_count": 2,
+                "buy_percent": 100
+              }
+            },
+            {
+              "label": "45–49",
+              "total": 1,
+              "before": {
+                "buy_count": 1,
+                "buy_percent": 100
+              },
+              "after": {
+                "buy_count": 1,
+                "buy_percent": 100
+              }
+            },
+            {
+              "label": "20–24",
+              "total": 1,
+              "before": {
+                "buy_count": 1,
+                "buy_percent": 100
+              },
+              "after": {
+                "buy_count": 1,
+                "buy_percent": 100
+              }
+            }
+          ]
+        },
+        "quality_check": {
+          "reason_support": {
+            "score": 5,
+            "note": "All persona excerpts directly cite spare money covering the $149.99 price, fully supporting the reason."
+          },
+          "objection_alignment": {
+            "score": 5,
+            "note": "Each objection entry focuses on cost, matching every persona's price concern."
+          },
+          "offer_fit": {
+            "score": 5,
+            "note": "The $119.99 offer fits all five simulated budgets as claimed."
+          },
+          "unsupported_persona_ids": []
+        }
+      }
+    },
+    "error": null,
+    "events": [
+      {
+        "seq": 1,
+        "kind": "progress",
+        "step": "research",
+        "progress": 0
+      },
+      {
+        "seq": 2,
+        "kind": "progress",
+        "step": "personas",
+        "progress": 33
+      },
+      {
+        "seq": 3,
+        "kind": "progress",
+        "step": "initial_votes",
+        "progress": 66
+      },
+      {
+        "seq": 4,
+        "kind": "reaction",
+        "persona_id": 1,
+        "name": "Evelyn Carter",
+        "decision": "BUY",
+        "text": "Evelyn’s monthly spare money ($1,700) comfortably exceeds the $149.99 price, allowing a one‑time purchase."
+      },
+      {
+        "seq": 5,
+        "kind": "reaction",
+        "persona_id": 2,
+        "name": "Marcus Lee",
+        "decision": "BUY",
+        "text": "The app’s high rating and effectiveness justify the cost for a busy professional who values convenience."
+      },
+      {
+        "seq": 6,
+        "kind": "reaction",
+        "persona_id": 3,
+        "name": "Sofia Martinez",
+        "decision": "BUY",
+        "text": "Sofia’s spare money ($194) covers the $149.99 price, so she can afford it."
+      },
+      {
+        "seq": 7,
+        "kind": "reaction",
+        "persona_id": 4,
+        "name": "Jamal Thompson",
+        "decision": "BUY",
+        "text": "Jamal’s spare money ($754) is more than enough for the $149.99 one‑time fee."
+      },
+      {
+        "seq": 8,
+        "kind": "reaction",
+        "persona_id": 5,
+        "name": "Aisha Patel",
+        "decision": "BUY",
+        "text": "Aisha’s spare money ($1,171) easily covers the $149.99 cost, enabling a purchase."
+      },
+      {
+        "seq": 9,
+        "kind": "progress",
+        "step": "debate",
+        "progress": 78
+      },
+      {
+        "seq": 10,
+        "kind": "debate_turn",
+        "round": 1,
+        "persona_id": 1,
+        "decision": "BUY",
+        "name": "Evelyn Carter",
+        "text": "I see the price fits my spare money, but a lower price would help friends."
+      },
+      {
+        "seq": 11,
+        "kind": "debate_turn",
+        "round": 1,
+        "persona_id": 2,
+        "decision": "BUY",
+        "name": "Marcus Lee",
+        "text": "Convenience is key; a modest discount could boost adoption."
+      },
+      {
+        "seq": 12,
+        "kind": "debate_turn",
+        "round": 1,
+        "persona_id": 3,
+        "decision": "BUY",
+        "name": "Sofia Martinez",
+        "text": "My budget covers it, yet a cheaper tier would attract more users."
+      },
+      {
+        "seq": 13,
+        "kind": "debate_turn",
+        "round": 1,
+        "persona_id": 4,
+        "decision": "BUY",
+        "name": "Jamal Thompson",
+        "text": "I can afford it, but a price drop would make it a gift option."
+      },
+      {
+        "seq": 14,
+        "kind": "debate_turn",
+        "round": 1,
+        "persona_id": 5,
+        "decision": "BUY",
+        "name": "Aisha Patel",
+        "text": "Spare money is sufficient; a lower price could increase family use."
+      },
+      {
+        "seq": 15,
+        "kind": "progress",
+        "step": "debate",
+        "progress": 83
+      },
+      {
+        "seq": 16,
+        "kind": "debate_turn",
+        "round": 2,
+        "persona_id": 1,
+        "decision": "BUY",
+        "name": "Evelyn Carter",
+        "text": "A $129.99 price would let me share the app with friends more easily."
+      },
+      {
+        "seq": 17,
+        "kind": "debate_turn",
+        "round": 2,
+        "persona_id": 2,
+        "decision": "BUY",
+        "name": "Marcus Lee",
+        "text": "Lower cost would make corporate wellness bundles more attractive."
+      },
+      {
+        "seq": 18,
+        "kind": "debate_turn",
+        "round": 2,
+        "persona_id": 3,
+        "decision": "BUY",
+        "name": "Sofia Martinez",
+        "text": "At $129.99 I could buy a family plan for my siblings."
+      },
+      {
+        "seq": 19,
+        "kind": "debate_turn",
+        "round": 2,
+        "persona_id": 4,
+        "decision": "BUY",
+        "name": "Jamal Thompson",
+        "text": "A $129.99 price turns it into a feasible gift for relatives."
+      },
+      {
+        "seq": 20,
+        "kind": "debate_turn",
+        "round": 2,
+        "persona_id": 5,
+        "decision": "BUY",
+        "name": "Aisha Patel",
+        "text": "Reduced price would let my whole household benefit."
+      },
+      {
+        "seq": 21,
+        "kind": "progress",
+        "step": "report",
+        "progress": 95
+      }
+    ],
+    "comparison": null,
+    "recorded_at": "2026-12-16",
+    "models": [
+      "openai/gpt-oss-120b",
+      "openai/gpt-oss-20b"
+    ],
+    "recording_id": "30082aaa-0436-446b-a169-ec901c3bc124",
     "revised": null
   }
 }

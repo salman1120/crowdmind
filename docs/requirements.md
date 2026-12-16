@@ -59,9 +59,9 @@ As a founder, I want to describe my offer and price so the panel evaluates the i
 
 ### FR-02 · Run a public demo
 
-The Vercel app serves a [static replay at `/demo`](https://crowdmind-ruby.vercel.app/demo). The public reports were frozen from live runs on 14 December 2026. Recording dates and model names are kept with the fixtures and in the deployment record. The signed-out workspace shows one demo link above email sign-in.
+The Vercel app serves a [static replay at `/demo`](https://crowdmind-ruby.vercel.app/demo). Public scenarios come from recorded live runs. Recording dates and model names are kept with the fixtures and in the deployment record. The signed-out workspace shows one demo link above email sign-in.
 
-- Visitors select one of five scenarios and see its read-only inputs. The choices include the ₹1,799/month Pune tiffin subscription, a premium fitness app with weak demand, the same fitness idea with sample founder CSV feedback, the existing emergency-fund lesson, and a recorded timeout.
+- Visitors select a scenario and see its read-only inputs. The choices include the ₹1,799/month Pune tiffin subscription, the $149.99 U.S. fitness subscription, a premium fitness app with weak demand, a fitness run with sample founder CSV feedback, an emergency-fund lesson, and a recorded timeout.
 - Product persona cards display their assigned excerpts. Public links open the provider page, and sample founder feedback appears as **Your data**. The timeout and learner views use their ordinary live report formats.
 - The recording process checks the selected source against its persona assignment and confirms that the excerpt appears in the upstream page or API. The [deployment evidence](../codex/07-deployment.md#static-public-demo) records the chosen runs and verification commands.
 - The browser replays progress using shortened timers and illustrative queue positions. It opens recent runs from page memory, downloads bundled reports, and copies public recording links. It requires no account, API keys or backend requests. The production browser check covers 1440 px and 390 px.
@@ -95,6 +95,7 @@ As a founder, I want to see how the debate changed purchase intent and leave wit
 - **Given** an admitted live run, **when** the API accepts the submission, **then** it returns a run ID while the simulation runs in the background and the UI polls that ID to show progress for category and grounding, persona creation, initial votes, debate, and report assembly with final votes.
 - **Given** two valid debate rounds, **when** the second round ends, **then** the panel proceeds to the report if every vote stayed the same or runs exactly one more round if any vote changed.
 - **Given** a completed run, **when** I open the report, **then** it shows buy percentages before and after debate, the confidence range, ranked objections with counts, the debate itself, each persona's source quote and linked video, and one concrete revised offer such as a price in the launch market’s currency or a plan.
+- **Given** a live price-only recommendation, **when** the report describes its affordability, **then** the server compares the revised price with available simulated budgets in that currency. Testing it changes the price while keeping the original description. If a city-focused search returns no comments mentioning the city, the report identifies the excerpts as category feedback.
 - **Given** a five-person panel, **when** the report is calculated, **then** each buy percentage comes from the corresponding recorded votes and each objection count reflects distinct personas raising that objection. Show counts alongside percentages. The report explains the confidence range in plain language and displays the simulation disclaimer. The range method is defined in stage 3.
 
 ### FR-06 · Recover from live failures

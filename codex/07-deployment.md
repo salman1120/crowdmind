@@ -134,7 +134,7 @@ Rows are in observed completion order. Queue bounds use the last queued and firs
 
 ## Static public demo
 
-Vercel serves the prerendered [`/demo` route](https://crowdmind-ruby.vercel.app/demo). The recordings were made on **14 December 2026 IST** using the live research agent, Cloudflare embeddings and reranking, hybrid retrieval, and the configured Groq models. The public replay runs in the browser with `connect-src 'none'`. The queue positions and playback intervals are illustrative.
+Vercel serves the prerendered [`/demo` route](https://crowdmind-ruby.vercel.app/demo). The submitted recordings were made on **14 December 2026 IST** using the live research agent, Cloudflare embeddings and reranking, hybrid retrieval, and the configured Groq models. The public replay runs in the browser with `connect-src 'none'`. The queue positions and playback intervals are illustrative.
 
 | Selected live recording | Result | Persona excerpts | Sources | Dropped in citation verification |
 | --- | --- | ---: | --- | ---: |
@@ -150,3 +150,9 @@ Lunchbox Club was recorded three times. The chosen attempt had five verified exc
 The recorder checks each persona's evidence reference and exact citation against the graph's saved source assignment. The verifier fetches the original public URL, checks that any redirect stays on the same item, and retrieves source text from the provider API. It compares excerpts after the live pipeline's redaction and normalization. App Store links open the exact app listing and the verifier uses its public review feed to match the text. The listing URL is Apple's public destination supplied by this adapter. CSV evidence is checked against the assigned local row.
 
 Run `python -m scripts.verify_demo_citations` before judging to recheck every selected source. CI runs the offline URL and excerpt checks. The [recording script](../scripts/record_demo.py) supports `--mode live --case <name>` with credentials read from `src/api/.env`. To generate a bundle, pass one `--select case=path` per case. Mock mode writes test fixtures outside the public data directory. Run `npm --prefix tests/web/automation run test:demo` against a production web build for the 1440 px and 390 px browser checks.
+
+### Post-submission verification · 16 December 2026
+
+- A local FastAPI run with the normal live graph, fresh research, Cloudflare reranking, and Groq completed `30082aaa` for the $149.99 U.S. fitness subscription. Its five persona excerpts matched YouTube, Hacker News, and App Store source data. The report proposed $119.99. Both owner export formats contained the USD offer. The checked-in recording and downloads expose this result in the local release candidate.
+- The Pune tiffin rerun completed both offers, but none of its 10 acquired comments mentioned Pune. The candidate replay keeps the original recording and identifies its 12 excerpts as category feedback. The candidate report text and regenerated downloads use the recorded budgets to show that ₹1,199 fits four of five simulated buyers. The original raw recommendation is preserved in the submitted archive and debate data.
+- All six candidate recordings passed the upstream citation verifier on 16 December. The production replay passed at 1440 px and 390 px in Chromium 159, Edge 159, Firefox 159, and WebKit 27.2 without contacting an API. The development-only keyless smoke produced identical reports across all four browsers. Native Safari WebDriver timed out opening a session. The fresh hosted email OTP smoke and verification of the updated public deployment remain open. See the [release runbook](../docs/deployment.md#health-checks-and-smoke-tests).

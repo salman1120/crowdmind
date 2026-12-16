@@ -14,11 +14,13 @@ def revised_idea(idea: IdeaInput, original: SimulationResult) -> IdeaInput:
     """Build new idea input from the submitted idea and the report's recommended offer."""
     assert original.report is not None
     offer = original.report.better_offer
-    terms = clean_text(offer.summary)
-    if not terms or contains_instruction_override(terms):
-        raise ValueError("The suggested offer cannot be tested.")
-    # Put the change first so it survives the debate prompt's context limit.
-    description = f"Test offer: {terms}. Product context: {idea.description}"[:500]
+    description = idea.description
+    if offer.kind == "plan":
+        terms = clean_text(offer.summary)
+        if not terms or contains_instruction_override(terms):
+            raise ValueError("The suggested offer cannot be tested.")
+        # Put plan changes first so they survive the debate prompt's context limit.
+        description = f"Test offer: {terms}. Product context: {idea.description}"[:500]
     return idea.model_copy(update={
         "description": description, "price_inr": None, "price_usd": None,
         idea.price_field: (offer.price_usd if idea.currency == "USD" else offer.price_inr) or idea.price,
