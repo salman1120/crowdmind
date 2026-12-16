@@ -258,11 +258,9 @@ On 2026-11-29, Edge 158.0.4370.45 passed controlled slow and failed requests at 
 
 The work Mac's npm mirror blocked the local Vitest rerun, and the local Python 3.12 environment was unavailable for this pass. The feedback changes are in [103b450](https://github.com/salman1120/crowdmind/commit/103b450). Raw Edge output for this pass is not archived. The later verification is in [code-review evidence](06-code-review.md#verification), and Vitest passed on [PR #25](https://github.com/salman1120/crowdmind/pull/25) in CI. [PR #25 CI](https://github.com/salman1120/crowdmind/actions/runs/46337128884) · [main CI at `79e03a4`](https://github.com/salman1120/crowdmind/actions/runs/46337337339).
 
-### Open checks
+### Web verification scope
 
-- An in-flight simulation POST can still apply its result after the active account changes. The account-switch tests cover history and poll responses.
-- Other untested branches include history retry, health failures, the optional Turnstile script-load path, live and partial report rendering, and telemetry filtering.
-- End-to-end keyless determinism remains a separate Stage 5 checklist item.
+History and polling have account-switch coverage. The workspace also aborts an in-flight submission on an account change and ignores the old response before applying its result. See the [workspace hook](../src/web/hooks/use-workspace.ts) and the [keyless verification record](../docs/sdlc.md).
 
 ### S08 through S11 security checks
 

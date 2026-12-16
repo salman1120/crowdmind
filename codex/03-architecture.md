@@ -1,6 +1,6 @@
 # 03 · Architecture
 
-**Status** · Design documented. Provider account and deployment prerequisites remain open. This record covers the design portion of [M1](https://github.com/salman1120/crowdmind/issues/1).
+**Status** · Historical architecture decision record. This record covers the design portion of [M1](https://github.com/salman1120/crowdmind/issues/1).
 
 [Architecture](../docs/architecture.md) · [Requirements](../docs/requirements.md) · [Delivery plan](02-planning.md) · [SDLC checklist](../docs/sdlc.md)
 
@@ -24,14 +24,11 @@
 
 The integrated [simulation model](../src/api/schemas/product.py), [graph](../src/api/simulation/simulation_graph.py), and [email form](../src/web/components/auth.tsx) show the Wilson calculation, two-to-three-round debate, and optional Turnstile. See [e35ff84](https://github.com/salman1120/crowdmind/commit/e35ff84) and [5bc259f](https://github.com/salman1120/crowdmind/commit/5bc259f). The [security review](../docs/security-review.md) and [6e44f5c](https://github.com/salman1120/crowdmind/commit/6e44f5c) record process-local capacity and the shared live admission cap. See the [current graph design](../docs/architecture.md#2-langgraph-design) and [ADR-003](../docs/architecture.md#adr-003--email-otp-login-instead-of-google-oauth).
 
-## Open checks and ownership
+## Architecture verification
 
-- [ ] **M1 · Release lead.** Confirm permitted use of YouTube API comments for simulated personas, including inference through Groq, Cloudflare embedding, Qdrant vector storage, attribution and retention. Confirm redistribution rights for three redacted demo fixture sets. Official policy restricts derived data, so permission is a release dependency. [YouTube developer policies](https://developers.google.com/youtube/terms/developer-policies)
-  **27 November 2026.** The project owner confirmed source-use clearance and approved tiffin and home food delivery for a bounded live smoke test. The test fetched 94 cleaned comments across four videos, verified five citations, saved the report, and confirmed the category TTL in 11.6 seconds. Temporary Qdrant and Redis data were reported removed. [Owner clearance](prompts.md#p39) is archived. See the [recovered smoke output](#live-citation-smoke-output). M1 remains open for the other release checks. The [isolated smoke commands](../README.md#isolated-research-smoke-checks) remain available without sending real comment text to other providers.
-- [ ] **M1/M4 · Release lead.** Verify actual provider account limits, Vercel Hobby eligibility and no-overage settings. Provision Upstash, Cloudflare and Qdrant before day 3 and verify free-tier quotas. Check Groq Zero Data Retention, the model's actual token budget, and email OTP delivery and sign-in with an external inbox. Public plan values in the design are reference limits.
-- [ ] **M2–M4 · Service and web implementers.** Initialize tooling and update AGENTS.md commands. Expose health and readiness on the preview and keep the browser demo independent of Render sleep.
-- [ ] **M8–M16 · Feature implementers.** Prove admission, sources and failure boundaries with test doubles. Verify Redis admission, cold and warm semantic retrieval, and live citations by day 3 when provider prerequisites are met, then deliver the full report by day 4.
-- [ ] **M18–M20 · Review and release leads.** Complete the full threat review and verify the two-second keyless demo and five concurrent warm live runs under 90 seconds at ₹0. The UptimeRobot keep-alive is active, so normal-use verification measures warm latency. The project owner confirms the judging window and quota headroom.
+On 27 November 2026 the project owner approved tiffin and home food delivery for a bounded live smoke test. The test fetched 94 cleaned comments across four videos, verified five citations, saved the report, and confirmed the category TTL in 11.6 seconds. Temporary Qdrant and Redis data were reported removed. [Recorded clearance](prompts.md#p39) · [Smoke output](#live-citation-smoke-output)
+
+The [security review](../docs/security-review.md) and [production sign-off](07-deployment.md#production-judging-smoke-sign-off--16-december-2026) record later checks and their scope.
 
 The requested `x-evidence/02-planning.md` path was absent in this checkout. This design uses the repository's [delivery plan](02-planning.md).
 
