@@ -176,7 +176,8 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [x] Exercise privacy-safe diagnostics for background crashes, progress stream failures, and browser error payloads locally. Hosted alert delivery remains open.
 - [x] Validate deterministic persona excerpt assignment and rule-level logging locally. [Probe follow-up](../codex/07-deployment.md#hosted-capacity-probe)
 - [ ] Smoke-test the authenticated flow in hosted mock mode. Deployment URLs and known limits are recorded. [Deployment evidence](../codex/07-deployment.md#release-evidence) · [Limits](../README.md#limits)
-- [ ] Complete judging sign-off. Confirm the judging window and uptime handoff, run the hosted fresh-user smoke including History deletion, and record the preflight and sign-off. The hosted static replay is covered by FR-02. [Release runbook](deployment.md#health-checks-and-smoke-tests)
+- [x] Sign off the production judging smoke on `028cfc5`. Verified the public replay and downloads, fresh-session email OTP, a complete live report, reopening in History, and persistent deletion of the synthetic run. [Sign-off evidence](../codex/07-deployment.md#production-judging-smoke-sign-off--16-december-2026)
+- [ ] Confirm the judging window and uptime handoff. [Release runbook](deployment.md#health-checks-and-smoke-tests)
 - [ ] Record post-release feedback and follow-up work.
 
 ## Stage 7 · Deployment
@@ -190,4 +191,4 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [x] Release a green main commit and record the hosted health check. Both CI jobs passed on `79e03a4`, and its Render deployment returned HTTP 200 on `/health`. [Release evidence](../codex/07-deployment.md#release-evidence)
 - [x] Refresh the README and contributor commands against the current application, and verify the keyless demo screenshots and hosted landing URL.
 
-**Current status** · Both CI jobs passed at the public `submit-final` tag, `d8620a5`. The local candidate adds the verified U.S. replay and prompt-level evidence. Follow-ups include native Safari, provider prerequisites, hosted security and alert checks, Render path filters, and the fresh-user hosted sign-off after deployment.
+**Current status** · Production judging smoke and both main CI jobs passed on `028cfc5`. The public `submit-final` tag points to `d8620a5`. Follow-ups include the judging window and uptime handoff, hosted mock, native Safari, provider prerequisites, hosted security and alert checks, and Render path filters.
