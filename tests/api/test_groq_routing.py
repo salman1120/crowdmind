@@ -12,9 +12,9 @@ from src.api.providers import groq_routing
 from src.api.providers import model_providers
 from src.api.providers.groq_budget import GroqBudget, reset_ms
 from src.api.providers.groq_routing import FAST_MODEL, REASONING_MODEL, GroqRouting
-from src.api.providers.model_providers import GeminiProvider
+from src.api.providers.model_providers import GeminiProvider, GroqProvider
 from src.api.observability.model_usage import RunModelUsage, current_usage
-from src.api.schemas.product import SearchPhrase
+from src.api.schemas.product import DebateRound, SearchPhrase, USDebateRound
 
 
 def make_model(name, dispatched):
@@ -38,6 +38,36 @@ def make_model(name, dispatched):
 def use_fake_tokenizer(monkeypatch):
     monkeypatch.setattr(groq_routing.tiktoken, "get_encoding",
                         lambda _name: SimpleNamespace(encode_ordinary=lambda _text: [1] * 400))
+
+
+@pytest.mark.parametrize("model_name", [FAST_MODEL, REASONING_MODEL])
+@pytest.mark.parametrize("schema,price_field", [(DebateRound, "price_inr"), (USDebateRound, "price_usd")])
+def test_groq_requests_strict_product_debate_schema(model_name, schema, price_field):
+    response = {
+        "turns": [
+            {"persona_id": i, "text": "I would try it.", "decision": "BUY", "objection": None}
+            for i in range(1, 6)
+        ],
+        "better_offer": {"kind": "plan", "summary": "Include a one-week trial.", price_field: None},
+    }
+
+    def create(**kwargs):
+        json_schema = kwargs["response_format"]["json_schema"]
+        assert json_schema["strict"] is True
+        output_schema = json_schema["schema"]
+        turn = output_schema["properties"]["turns"]["items"]
+        offer = output_schema["properties"]["better_offer"]
+        for obj in (output_schema, turn, offer):
+            assert obj["additionalProperties"] is False
+            assert set(obj["required"]) == set(obj["properties"])
+        assert turn["properties"]["persona_id"]["type"] == "integer"
+        assert price_field in offer["properties"]
+        return {"choices": [{"message": {"role": "assistant", "content": json.dumps(response)},
+                             "finish_reason": "stop"}]}
+
+    model = ChatGroq(api_key="fake", model=model_name, max_retries=0, client=SimpleNamespace(create=create))
+    result = GroqProvider(model).structured(schema).invoke([HumanMessage(content="Synthetic debate")])
+    assert [turn.persona_id for turn in result.turns] == [1, 2, 3, 4, 5]
 
 
 def test_routes_by_phase_caps_completion_and_spends_one_held_retry(use_fake_tokenizer, caplog):

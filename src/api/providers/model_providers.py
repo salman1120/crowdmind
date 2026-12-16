@@ -24,6 +24,7 @@ from src.api.core.rate_limit import RateLimitUnavailable
 from src.api.observability.model_usage import current_usage, transport_retry
 from src.api.observability.telemetry import event, model_call_context
 from src.api.providers.groq_budget import ModelCapacityError, ModelRequestTooLarge
+from src.api.schemas.product import DebateRound, USDebateRound
 from src.api.schemas.provider_status import ProviderFailureCode
 
 Model = TypeVar("Model", bound=BaseModel)
@@ -113,7 +114,8 @@ class GroqProvider:
     def structured(self, schema: type[Model]) -> Runnable[Messages, Model]:
         """Return a runnable that validates provider output against the supplied schema."""
         if self.model.model_name in {"openai/gpt-oss-20b", "openai/gpt-oss-120b"}:
-            structured = self.model.with_structured_output(schema, method="json_schema")
+            strict = True if schema in (DebateRound, USDebateRound) else None
+            structured = self.model.with_structured_output(schema, method="json_schema", strict=strict)
         else:
             structured = self.model.with_structured_output(schema)
         return cast(Runnable[Messages, Model], structured)
