@@ -134,6 +134,10 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 ## Stage 6 · Release and maintenance
 
+- [x] Diagnose the 16 Dec live debate failure. Reproduced the strict integer validation error and the exhausted retry with synthetic Groq responses. [Incident evidence](../codex/07-deployment.md#live-debate-validation-failure)
+- [x] Enable Groq strict structured output for both product debate schemas and verify each against live Groq with a synthetic request. [Incident evidence](../codex/07-deployment.md#live-debate-validation-failure)
+- [ ] Verify a complete authenticated live product simulation after the debate fix is deployed.
+
 - [x] Audit `submit-final` at `d8620a5` against the judging rubric. Both [tagged-commit CI jobs](https://github.com/salman1120/crowdmind/actions/runs/49590395863) passed. Verified the hosted public report and timeout replays and Render health. Locally, 50 web tests and 241 API tests passed, with 47 API cases skipped without the disposable services. The [production sign-off](../codex/07-deployment.md#production-judging-smoke-sign-off--16-december-2026) records subsequent checks.
 
 - [x] Recover per-prompt usage for the available Codex sessions, reconcile every public prompt ID, and preserve missing historical Cloud and deployment metadata as explicit gaps. Verify the public recordings upstream and prepare the six-scenario replay for release. [Prompt ledger](../codex/model-usage.md#prompt-coverage-and-limits) · [Candidate verification](../codex/07-deployment.md#post-submission-verification--16-december-2026)
