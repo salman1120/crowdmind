@@ -31,7 +31,7 @@ from src.api.simulation.debate import mock_debate_round
 from src.api.simulation.simulation_graph import run_simulation
 from src.api.storage.migrate import migrate
 from src.api.storage.response_cache import response_key
-from src.api.storage.runs import get_store
+from src.api.storage.runs import get_store, result_from_row
 from tests.api.test_auth_runs import auth_client  # noqa: F401
 from tests.api.test_simulate import wait_for_run
 
@@ -174,6 +174,16 @@ def test_model_steps_use_the_local_price(market, field, currency) -> None:
     assert calls["judge"][0]["better_offer"][-1] == "44.99"
     assert calls["outlook"][0]["original_price"] == calls["outlook"][0]["brief"][field] == "49.99"
     assert report.launch_outlook and report.report and report.report.quality_check
+    budgets = [getattr(customer.profile, "budget_usd" if currency == "USD" else "budget_inr")
+               for customer in report.customers]
+    fits = sum(budget >= Decimal("44.99") for budget in budgets)
+    expected_summary = f"The revised price fits {fits} of 5 simulated budgets"
+    assert report.report.better_offer.summary == calls["judge"][0]["better_offer"][1] == expected_summary
+
+    saved = report.model_dump()
+    saved["report"]["better_offer"]["summary"] = "Every panelist can afford this offer and it protects profit."
+    restored = result_from_row({"payload": saved, field: "49.99"})
+    assert restored.report and restored.report.better_offer.summary == expected_summary
 
 
 def test_cache_keys_distinguish_local_currencies_and_normalize_price() -> None:

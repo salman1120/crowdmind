@@ -93,7 +93,7 @@ from src.api.simulation.persona_evidence import (
     validate_reason_evidence,
 )
 from src.api.simulation.prompts import prompt_hashes, prompt_json, prompt_text
-from src.api.simulation.results import build_result
+from src.api.simulation.results import build_result, summarize_price_offer
 from src.api.storage.run_checkpoint import CheckpointSaver
 
 logger = logging.getLogger(__name__)
@@ -660,6 +660,8 @@ def run_simulation(
             ).flags
         result = build_result(customers, rounds, state.get("summary"), bias_flags=flags)
         panel = result.report
+        if panel is not None and grounded:
+            panel.better_offer = summarize_price_offer(panel.better_offer, customers)
         embed = objection_embed if objection_embed is not None else (
             lambda labels: [fake_embedding(label) for label in labels]
         ) if calibrate and not grounded else None

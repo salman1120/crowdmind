@@ -37,6 +37,7 @@ from src.api.research.founder_evidence import delete_founder_vectors  # noqa: E4
 from src.api.research.research_providers import LiveResearch  # noqa: E402
 from src.api.simulation import execution  # noqa: E402
 from src.api.simulation.persona_evidence import bind_citation  # noqa: E402
+from src.api.simulation.results import summarize_price_offer  # noqa: E402
 from scripts.verify_demo_citations import CitationVerifier, verify_run  # noqa: E402
 
 TIFFIN = dict(name="Lunchbox Club", description="A weekday lunch subscription for office teams",
@@ -44,6 +45,10 @@ TIFFIN = dict(name="Lunchbox Club", description="A weekday lunch subscription fo
 FITNESS = dict(name="Morning Move", description="Short guided fitness sessions with progress tracking",
                target_customer="Busy professionals who exercise at home", price_inr="2499.00",
                category="fitness app subscription")
+US_FITNESS = dict(name="Morning Move US", description="Short guided fitness sessions with progress tracking on iOS.",
+                  target_customer="Busy professionals in the United States who exercise at home",
+                  market="United States", price_usd="149.99", category="fitness app subscription")
+LIVE_CASES = ("tiffin", "fitness-low-intent", "fitness-us", "fitness-failure", "fitness-csv", "learner")
 LESSON = "An emergency fund is money saved for unexpected expenses. Keep it in an account you can access quickly. Start by setting aside a small amount each month."
 CSV = {"filename": "fitness-feedback.csv", "content": "Feedback,Date\nShort sessions fit my mornings,2026-12-01\nI want progress tracking without extra videos,2026-12-01\nI would pay for clear coaching,2026-12-02\nTravel makes a pause option important,2026-12-03\nI compare subscriptions with my gym membership,2026-12-04",
        "text_column": 0, "date_column": 1}
@@ -135,6 +140,10 @@ def write_bundle(output: dict, data: Path, references: dict) -> None:
         for export_key, export_title, variant in variants:
             payload = variant["result"]
             result = LearnerResult.model_validate(payload) if "mode" in payload else SimulationResult.model_validate(payload)
+            if "recorded_at" in variant and isinstance(result, SimulationResult) and result.report is not None:
+                offer = summarize_price_offer(result.report.better_offer, result.customers)
+                result.report.better_offer = offer
+                payload["report"]["better_offer"]["summary"] = offer.summary
             exports[export_key] = {
                 **{field: variant[field] for field in ("recorded_at", "models") if field in variant},
                 "pdf": b64encode(report_pdf(export_title, result, demo_sources=public_references)).decode("ascii"),
@@ -246,6 +255,7 @@ def live_recording(case: str, *, revised_offer: bool) -> dict:
     path, body, fields = {
         "tiffin": ("/simulate", lunch, {"idea": lunch}),
         "fitness-low-intent": ("/simulate", fitness, {"idea": fitness}),
+        "fitness-us": ("/simulate", US_FITNESS, {"idea": US_FITNESS}),
         "fitness-failure": ("/simulate", fitness, {"idea": fitness}),
         "fitness-csv": ("/simulate/with-evidence", {"idea": fitness, "evidence": CSV}, {"idea": fitness, "file": CSV}),
         "learner": ("/simulate/learners", lesson, {"lesson": lesson}),
@@ -298,7 +308,7 @@ def main() -> None:
     """Record one live case at a time or produce a bundle from explicitly selected recordings."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("mock", "live"), default="mock")
-    parser.add_argument("--case", choices=("tiffin", "fitness-low-intent", "fitness-failure", "fitness-csv", "learner"))
+    parser.add_argument("--case", choices=LIVE_CASES)
     parser.add_argument("--env", type=Path, default=Path("src/api/.env"))
     parser.add_argument("--output", type=Path)
     parser.add_argument("--sources", help="Optional comma-separated selection of existing live source adapters.")
@@ -328,8 +338,8 @@ def main() -> None:
         if args.select:
             runs = {case: json.loads(Path(path).read_text())
                     for case, path in (item.split("=", 1) for item in args.select)}
-            if set(runs) != {"tiffin", "fitness-low-intent", "fitness-failure", "fitness-csv", "learner"}:
-                parser.error("Select a verified capture for each of the five cases.")
+            if set(runs) != set(LIVE_CASES):
+                parser.error("Select a verified capture for every live case.")
             for case, run in runs.items():
                 reject_credentials(run, settings)
                 check_recording(case, run, verifier)

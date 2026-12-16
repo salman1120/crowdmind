@@ -33,6 +33,7 @@ from src.api.schemas.runs import RunDetail, RunSummary
 from src.api.schemas.shares import SharedReport, ShareKey
 from src.api.schemas.usage import AIUsage
 from src.api.simulation.offer_replay import compare_offers, local_result
+from src.api.simulation.results import summarize_price_offer
 from src.api.storage.report_shares import ShareUnavailable, public_report
 from src.api.storage.run_checkpoint import RunLeaseBusy
 
@@ -638,8 +639,14 @@ def summary_from_row(row: dict[str, Any]) -> RunSummary:
 
 def result_from_row(row: dict[str, Any]) -> SimulationResult:
     inr, usd = row.get("price_inr"), row.get("price_usd")
-    return local_result(SimulationResult.model_validate(row["payload"]),
-                        str(inr) if inr is not None else None, str(usd) if usd is not None else None)
+    result = local_result(
+        SimulationResult.model_validate(row["payload"]),
+        str(inr) if inr is not None else None, str(usd) if usd is not None else None,
+    )
+    report = result.report
+    if report is not None and any(customer.citation and not customer.citation.is_fixture for customer in result.customers):
+        report.better_offer = summarize_price_offer(report.better_offer, result.customers)
+    return result
 
 
 def detail_from_row(row: dict[str, Any]) -> RunDetail:

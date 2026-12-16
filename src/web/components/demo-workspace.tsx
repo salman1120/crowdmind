@@ -15,6 +15,7 @@ const examples = {
   tiffin: { title: "Office lunch delivery", label: "Product panel", detail: "See a live panel evaluate a weekday tiffin subscription.", icon: Utensils },
   "fitness-csv": { title: "Fitness app with CSV", label: "Sample evidence", detail: "Replay a run with five CSV responses.", icon: Dumbbell },
   "fitness-low-intent": { title: "Premium fitness app", label: "Low intent", detail: "Test a higher-priced subscription.", icon: Dumbbell },
+  "fitness-us": { title: "US fitness subscription", label: "United States", detail: "See a cited panel report and revised offer in USD.", icon: Dumbbell },
   "fitness-failure": { title: "Fitness run timeout", label: "Failure", detail: "Replay a live run that reached its execution deadline.", icon: Dumbbell },
   learner: { title: "Emergency fund tutorial", label: "Learner panel", detail: learnerGoal, icon: GraduationCap },
 } as const;
@@ -149,18 +150,19 @@ export function DemoWorkspace() {
   const reportKey = revised ? example + "-revised" : example;
   const terminal = frame === end && run.result ? { ...run.result, offer_comparison: run.comparison } : null;
   const revisedPrice = revised && original.result && !("mode" in original.result)
-    ? original.result.report?.better_offer.price_inr : undefined;
+    ? original.result.report?.better_offer : undefined;
+  const isUs = original.idea?.market === "United States";
 
   return <>
     <a className="skip-link" href="#workspace">Skip to workspace</a>
     <header className="topbar"><div className="topbar-inner">
       <div className="brand"><span className="brand-mark"><Activity size={22} /></span>Crowd Mind</div>
-      <a href="/" className="button secondary">Sign in</a>
+      <a href="/" className="button secondary">Run your own idea</a>
     </div></header>
     <main id="workspace" className="demo-workspace" tabIndex={-1}>
       <header className="demo-intro">
         <h1>Choose a demo scenario</h1>
-        <p>Pick one of these five examples. The inputs are fixed, and each run replays in seconds.</p>
+        <p>Choose a recorded run to see the panel and its report in seconds.</p>
       </header>
       <fieldset className="demo-picker" disabled={loading}>
         <legend className="sr-only">Recorded scenarios</legend>
@@ -197,8 +199,9 @@ export function DemoWorkspace() {
                     <div><dt>Description</dt><RecordedText text={original.idea.description} /></div>
                     <div><dt>Target customer</dt><dd>{original.idea.target_customer}</dd></div>
                     <div><dt>Launch market</dt><dd>{original.idea.market ?? "India"}</dd></div>
-                    {original.idea.market === "United States" && <div><dt>Original price (USD)</dt><dd>{original.idea.price_usd}</dd></div>}
-                    <div><dt>{original.idea.market === "United States" ? "Price (INR equivalent)" : "Price (INR)"}</dt><dd>₹ {revisedPrice ?? original.idea.price_inr}</dd></div>
+                    <div><dt>{isUs ? "Price (USD)" : "Price (INR)"}</dt><dd>
+                      {isUs ? `$${revisedPrice?.price_usd ?? original.idea.price_usd}` : `₹ ${revisedPrice?.price_inr ?? original.idea.price_inr}`}
+                    </dd></div>
                     <div><dt>Category</dt><dd>{original.idea.category}</dd></div>
                   </>}
                   {original.lesson && <>

@@ -8,7 +8,7 @@ Founders can spend weeks building something customers won’t buy. Surveys take 
 
 A five-person simulated panel reacts, debates, and produces purchase intent before and after the debate, a confidence range, ranked objections, and one revised offer. Live runs ground personas in excerpts from YouTube, the Apple App Store, Hacker News, Stack Exchange, Bluesky, and Mastodon. Public excerpts link to their sources. Private founder CSV excerpts appear as **Your data**. The confidence range describes uncertainty within the simulated panel. Use the report to decide what to test next with real customers.
 
-**[See a demo without signing in](https://crowdmind-ruby.vercel.app/demo)** · Replay real live runs frozen on 14 December 2026. Open each persona’s verified source in the Customer panel, compare the tiffin offers, or try fitness, CSV evidence, the learner panel, and the timeout. Download PDF or CSV reports and reopen results until reload. [Recording and citation checks](codex/07-deployment.md#static-public-demo) · [Local keyless mock](#local-keyless-mock)
+**[See a demo without signing in](https://crowdmind-ruby.vercel.app/demo)** · Replay recorded panel runs and open each persona’s source. Compare the INR tiffin offers or open the USD fitness report. Try sample CSV evidence, the learner panel, or the timeout. Download PDF or CSV reports and reopen results until reload. [Recording and citation checks](codex/07-deployment.md#static-public-demo) · [Local keyless mock](#local-keyless-mock)
 
 ## Run locally
 

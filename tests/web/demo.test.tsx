@@ -51,7 +51,7 @@ test("replays each fixed example without network or persistent storage writes", 
   expect(screen.queryByText(/Recorded from a real live run on/)).toBeNull();
   expect(screen.getByText(recordings.tiffin.idea.name).tagName).toBe("DD");
   expect(screen.queryByRole("textbox")).toBeNull();
-  expect(screen.getAllByRole("radio")).toHaveLength(5);
+  expect(screen.getAllByRole("radio")).toHaveLength(Object.keys(recordings).length);
   const formNotice = screen.getByRole("note", { name: "Simulation accuracy" });
   expect(formNotice.nextElementSibling).toBe(screen.getByRole("button", { name: "Run simulation" }));
   const pick = (label: RegExp) => fireEvent.click(screen.getByRole("radio", { name: label }));
@@ -91,6 +91,13 @@ test("replays each fixed example without network or persistent storage writes", 
   await finish();
   expect(screen.getByRole("region", { name: "Purchase intent" }).querySelector(".big-percent")?.textContent).toBe(`${recordings["fitness-low-intent"].result.buyPercent}%`);
 
+  pick(/US fitness subscription/);
+  expect(screen.getByText("Price (USD)")).toBeTruthy();
+  expect(screen.queryByText(/Price \(INR/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Run simulation" }));
+  await finish();
+  expect(screen.getByText(`$${recordings["fitness-us"].result.report.better_offer.price_usd}`)).toBeTruthy();
+
   pick(/Fitness run timeout/);
   fireEvent.click(screen.getByRole("button", { name: "Run simulation" }));
   await finish();
@@ -111,7 +118,7 @@ test("replays each fixed example without network or persistent storage writes", 
   expect(screen.getByRole("heading", { name: "Comprehension" })).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Comprehension" }).closest(".report")?.firstElementChild?.textContent).toBe(formNotice.textContent);
   const history = within(screen.getByRole("region", { name: "Run history" }));
-  const expectedHistory = recordings.tiffin.revised ? 6 : 5;
+  const expectedHistory = Object.keys(recordings).length + Number(Boolean(recordings.tiffin.revised));
   expect(history.getAllByRole("listitem")).toHaveLength(expectedHistory);
   fireEvent.click(history.getByRole("button", { name: "Office lunch delivery, complete" }));
   expect(screen.getByRole("heading", { name: "Purchase intent" })).toBeTruthy();

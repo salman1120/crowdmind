@@ -56,6 +56,7 @@ def test_owner_can_replay_offer_with_the_same_evidence_and_pay_one_slot(auth_cli
     for old, new in zip(original_result["customers"], revised_result["customers"], strict=True):
         assert (old["name"], old["profile"], old["citation"]) == (new["name"], new["profile"], new["citation"])
     assert Decimal(rerun["idea"]["price_inr"]) == Decimal(original_result["report"]["better_offer"]["price_inr"])
+    assert rerun["idea"]["description"] == original["idea"]["description"]
     comparison = rerun["offer_comparison"]
     assert comparison["original_before"] == original_result["report"]["before"]
     assert comparison["original_after"] == original_result["report"]["after"]

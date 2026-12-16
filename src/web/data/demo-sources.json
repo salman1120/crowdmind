@@ -77,5 +77,30 @@
       "openai/gpt-oss-20b"
     ],
     "citations": []
+  },
+  "fitness-us": {
+    "recorded_at": "2026-12-16",
+    "models": [
+      "openai/gpt-oss-120b",
+      "openai/gpt-oss-20b"
+    ],
+    "citations": [
+      {
+        "title": "Hacker News",
+        "url": "https://news.ycombinator.com/item?id=39179398"
+      },
+      {
+        "title": "App Store",
+        "url": "https://apps.apple.com/in/app/id1313192037"
+      },
+      {
+        "title": "Youtube",
+        "url": "https://www.youtube.com/watch?v=s4jHephw15s"
+      },
+      {
+        "title": "Hacker News",
+        "url": "https://news.ycombinator.com/item?id=35277901"
+      }
+    ]
   }
 }

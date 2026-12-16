@@ -97,7 +97,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 ## Stage 5 · Verification
 
 - [x] Verify United States pricing with fresh source data and live inference. Two diagnostic runs used Qdrant hybrid retrieval and retained that ranking after Cloudflare reranking repeatedly timed out. Both bound five citations and completed the launch outlook and quality judge. The second returned a USD offer that appeared in its PDF and CSV.
-- [ ] Repeat the United States live smoke with the standard Cloudflare reranking step. The rerank requests timed out in the standard path and with a longer diagnostic timeout.
+- [x] Repeat the United States live smoke with the standard Cloudflare reranking step. A fresh U.S. fitness run completed with five upstream-verified citations and a $119.99 offer verified in PDF and CSV. [Candidate verification](../codex/07-deployment.md#post-submission-verification--16-december-2026)
 
 - [x] Run the three-minute loopback k6 test with 20 VUs and verify the live-mode Groq authentication failure and slot release. [Measured load and failure results](../codex/05-testing.md#local-mock-load-and-provider-authentication-failure)
 - [x] Freeze 30 new blinded launch briefs and their source-backed outcomes before inference.
@@ -137,6 +137,12 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [x] Verify that identical inputs yield identical results without API keys in default and explicit mock mode.
 
 ## Stage 6 · Release and maintenance
+
+- [x] Audit `submit-final` at `d8620a5` against the judging rubric. Both [tagged-commit CI jobs](https://github.com/salman1120/crowdmind/actions/runs/49590395863) passed. Verified the hosted public report and timeout replays and Render health. Locally, 50 web tests and 241 API tests passed, with 47 API cases skipped without the disposable services. The fresh-user hosted sign-off and prompt-level ledger gaps remain open.
+
+- [x] Recover per-prompt usage for the available Codex sessions, reconcile every public prompt ID, and preserve missing historical Cloud and deployment metadata as explicit gaps. Verify the public recordings upstream and prepare the six-scenario replay for release. [Prompt ledger](../codex/model-usage.md#prompt-coverage-and-limits) · [Candidate verification](../codex/07-deployment.md#post-submission-verification--16-december-2026)
+
+- [x] Verify the release candidate's public replay and deterministic keyless mock in Chromium, Edge, Firefox, and WebKit. Recheck price-only replay, owner history, and exports in the disposable service suite. The native Safari rerun timed out while opening a WebDriver session.
 
 - [x] Reconcile the final documentation and screenshot review turns in the [model usage ledger](../codex/model-usage.md). Record verified token usage and explain gaps in historical records.
 
@@ -184,4 +190,4 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [x] Release a green main commit and record the hosted health check. Both CI jobs passed on `79e03a4`, and its Render deployment returned HTTP 200 on `/health`. [Release evidence](../codex/07-deployment.md#release-evidence)
 - [x] Refresh the README and contributor commands against the current application, and verify the keyless demo screenshots and hosted landing URL.
 
-**Current status** · The local keyless mock, hosted static replay, and hosted live flow have recorded verification. CI passed on `d20b506`. Follow-ups include native Safari control layout, provider prerequisites, hosted security and alert checks, Render path filters, the authenticated hosted mock smoke test, and judging sign-off.
+**Current status** · Both CI jobs passed at the public `submit-final` tag, `d8620a5`. The local candidate adds the verified U.S. replay and prompt-level evidence. Follow-ups include native Safari, provider prerequisites, hosted security and alert checks, Render path filters, and the fresh-user hosted sign-off after deployment.
