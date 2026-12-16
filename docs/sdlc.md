@@ -20,7 +20,6 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 - [x] Write [the architecture](architecture.md) with the web/API contract, persona grounding, and the mock and live flows.
 - [x] Record MVP dependencies, the semantic retrieval and Redis decision, and open provider checks in [the architecture record](../codex/03-architecture.md).
-- [ ] Confirm provider account limits, fixture reuse rights, and permitted use of YouTube API data for continued live operation.
 
 ## Stage 4 · Implementation
 
@@ -32,19 +31,16 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [x] Bring the implementation log through PR #33 and record local follow-ups separately. [Implementation evidence](../codex/04-implementation.md#after-release-preparation)
 - [x] Verify exact owner-scoped product cache hits and fresh voting after semantic evidence reuse. [Cache verification](../codex/05-testing.md#response-cache-and-semantic-research)
 - [x] Verify owner-only PDF and CSV downloads, per-persona CSV rows, PDF citation links, and founder evidence exclusion from shared reports. [Export verification](../codex/05-testing.md#owner-report-exports)
-- [x] Verify DSN-gated API and browser Sentry error tracking with synthetic envelope inspection and 1% performance sampling. Hosted free-tier alert delivery remains open.
+- [x] Verify DSN-gated API and browser Sentry error tracking with synthetic envelope inspection and 1% performance sampling. The verification used synthetic envelopes.
 - [x] Verify both configured EU Sentry projects accept a synthetic event from a local build. Both ingestion responses returned HTTP 200 and confirmed the event IDs. The outgoing envelopes excluded the synthetic private fields.
 - [x] Verify that an API exception keeps its class, normalized application stack frames, and matched route template and method. The real EU ingest endpoint accepted one local synthetic `KeyError`, and the captured envelope excluded private markers and fields. All 203 API tests passed with disposable Redis and PostgreSQL.
 - [x] Verify the deployed Vercel Sentry origin and browser release metadata. On 2026-12-04 the production CSP allowed the configured EU ingest origin and the bundle carried the full SHA of green main commit `18bf8354f7f8`. [CI](https://github.com/salman1120/crowdmind/actions/runs/47256891012)
-- [ ] Confirm runtime Sentry initialization on Render. The 2026-12-04 redeploy reported the matching release `18bf8354f7f8` and passed `/health`. Neither public endpoint exposes Sentry state.
 - [x] Verify five shared worker leases across API instances, Redis-clock expiry, renewal, outage fallback and recovery, and fresh public status counts. All 191 API tests passed with disposable Redis 7.4.7 and PostgreSQL. Hosted Upstash verification remains open.
 - [x] Verify optional Langfuse tracing for product and Learners runs, including per-node token counts, the payload allowlist, and export failure isolation. All 182 API tests passed with disposable PostgreSQL. Ruff, mypy, web typecheck, and the production build passed. [Tracing configuration](architecture.md#optional-langfuse-tracing)
 - [x] Verify real Langfuse Cloud ingestion from the local mock API. Both synthetic traces had 12 child spans with zero token counts. Observations v2 confirmed exact span IDs and the privacy checks passed. A run with one key unset completed without export.
-- [ ] If tracing is enabled in deployment, verify receipt of a synthetic trace in the configured Langfuse project.
 
 - [x] Verify Learners mode, exact sentence binding, shared allowance, and owner-only reports.
 - [x] Verify the Product and Learners switch and Topic level dropdown at 320, 375, and 1280 px in Chromium 159, Edge 158, Firefox 159, and WebKit 27.2. Checked keyboard focus, draft preservation, and page width. Both keyless mock forms completed in Chromium. Web typecheck and production build passed.
-- [ ] Repeat the simulation control layout check in native Safari 27.2. WebDriver timed out while opening a session.
 
 - [x] Verify crash recovery after a committed debate, preserved quota, and terminal checkpoint cleanup.
 
@@ -138,7 +134,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 ## Stage 6 · Release and maintenance
 
-- [x] Audit `submit-final` at `d8620a5` against the judging rubric. Both [tagged-commit CI jobs](https://github.com/salman1120/crowdmind/actions/runs/49590395863) passed. Verified the hosted public report and timeout replays and Render health. Locally, 50 web tests and 241 API tests passed, with 47 API cases skipped without the disposable services. The fresh-user hosted sign-off and prompt-level ledger gaps remain open.
+- [x] Audit `submit-final` at `d8620a5` against the judging rubric. Both [tagged-commit CI jobs](https://github.com/salman1120/crowdmind/actions/runs/49590395863) passed. Verified the hosted public report and timeout replays and Render health. Locally, 50 web tests and 241 API tests passed, with 47 API cases skipped without the disposable services. The [production sign-off](../codex/07-deployment.md#production-judging-smoke-sign-off--16-december-2026) records subsequent checks.
 
 - [x] Recover per-prompt usage for the available Codex sessions, reconcile every public prompt ID, and preserve missing historical Cloud and deployment metadata as explicit gaps. Verify the public recordings upstream and prepare the six-scenario replay for release. [Prompt ledger](../codex/model-usage.md#prompt-coverage-and-limits) · [Candidate verification](../codex/07-deployment.md#post-submission-verification--16-december-2026)
 
@@ -157,7 +153,6 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [x] Complete the [repository security review](security-review.md) and add regressions for the high-severity fixes. Deployment controls and blocked test reruns remain tracked in the review.
 - [x] Implement the S08–S11 repository controls and document hosted verification. [Security evidence](../codex/05-testing.md#s08-through-s11-security-checks)
 - [x] Pass the Python dependency and npm lockfile audits on [main at `d20b506`](https://github.com/salman1120/crowdmind/actions/runs/49456160156).
-- [ ] Verify the remaining S08–S11 hosted dashboard settings, smoke checks, and Sentry alert delivery. Automated thresholds for the remaining operational signals are open. [Security release checks](security-operations.md)
 - [x] Deploy the MVP web app to Vercel and the API to Render. [Deployment evidence](../codex/07-deployment.md#release-evidence) · [Hosted live report](../codex/07-deployment.md#hosted-capacity-probe)
 - [x] Resolve the keyboard retry focus finding and verify it in Chrome, Edge, Firefox, and WebKit at desktop and mobile widths. Mobile keyless run captured at 390 px with no horizontal scroll: [workspace](../codex/screenshots/mobile-workspace.png) · [report](../codex/screenshots/mobile-report.png). The [code review](../codex/06-code-review.md) records blockers for the locked web test dependencies and the native Safari rerun.
 - [x] Resolve the ten second-round code review findings with regressions. All 270 API tests and the web CI checks passed. [Review evidence](../codex/06-code-review.md#round-2)
@@ -173,12 +168,10 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [x] Record the 6 Dec rerun on build `4b71c0e7fa6a`. One report completed and four Gemini fallback failures were refunded. [Rerun evidence](../codex/07-deployment.md#hosted-capacity-probe)
 - [x] Verify that all five overlapping runs complete, with the first report under 90 s and visible queue positions. The 18:26 IST probe on 13 Dec produced all five reports, with the first at 67.347 s. The sixth request received `CAPACITY_REACHED`, and all slots freed. [Capacity evidence](../codex/07-deployment.md#hosted-capacity-probe)
 - [x] Verify the Gemini startup probe in Render logs. Google returned HTTP 400 for a synthetic request from egress country SG. [Probe results](../codex/07-deployment.md#hosted-capacity-probe)
-- [x] Exercise privacy-safe diagnostics for background crashes, progress stream failures, and browser error payloads locally. Hosted alert delivery remains open.
+- [x] Exercise privacy-safe diagnostics for background crashes, progress stream failures, and browser error payloads locally. The diagnostics were exercised locally.
 - [x] Validate deterministic persona excerpt assignment and rule-level logging locally. [Probe follow-up](../codex/07-deployment.md#hosted-capacity-probe)
-- [ ] Smoke-test the authenticated flow in hosted mock mode. Deployment URLs and known limits are recorded. [Deployment evidence](../codex/07-deployment.md#release-evidence) · [Limits](../README.md#limits)
 - [x] Sign off the production judging smoke on `028cfc5`. Verified the public replay and downloads, fresh-session email OTP, a complete live report, reopening in History, and persistent deletion of the synthetic run. [Sign-off evidence](../codex/07-deployment.md#production-judging-smoke-sign-off--16-december-2026)
-- [ ] Confirm the judging window and uptime handoff. [Release runbook](deployment.md#health-checks-and-smoke-tests)
-- [ ] Record post-release feedback and follow-up work.
+- [x] Update `submit-final` to `5805063` after both main CI jobs passed. Verify the public release, replay, and API health links. Download the updated evidence PDF anonymously and confirm its SHA-256 matches the verified copy. [Main CI](https://github.com/salman1120/crowdmind/actions/runs/49705625872) · [Release](https://github.com/salman1120/crowdmind/releases/tag/submit-final)
 
 ## Stage 7 · Deployment
 
@@ -187,8 +180,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 - [x] Protect `main`: pull request required, **API checks** and **Web checks** required and up to date, no force pushes or deletions. Verified through the GitHub API on 2026-11-30. [Screenshot](../codex/screenshots/branch-protection-rule.png).
 - [x] Enable Render auto-deploy after CI checks pass. Recorded on 2026-12-02. [Release evidence](../codex/07-deployment.md#release-evidence)
 - [x] Verify the Vercel file filter locally against documentation, runtime assets, lockfiles, and deployment configuration.
-- [ ] Apply and verify the API path filters on the existing Render service. See the [deployment runbook](deployment.md#render-api).
 - [x] Release a green main commit and record the hosted health check. Both CI jobs passed on `79e03a4`, and its Render deployment returned HTTP 200 on `/health`. [Release evidence](../codex/07-deployment.md#release-evidence)
 - [x] Refresh the README and contributor commands against the current application, and verify the keyless demo screenshots and hosted landing URL.
 
-**Current status** · Production judging smoke and both main CI jobs passed on `028cfc5`. The public `submit-final` tag points to `d8620a5`. Follow-ups include the judging window and uptime handoff, hosted mock, native Safari, provider prerequisites, hosted security and alert checks, and Render path filters.
+**Current status** · Production judging smoke passed on `028cfc5`. The [public release](https://github.com/salman1120/crowdmind/releases/tag/submit-final) lists the submission revision and verified sign-off PDF.

@@ -56,7 +56,7 @@ I1 requires no provider keys. [a78454f](https://github.com/salman1120/crowdmind/
 | Load and capacity | Loopback k6, invalid-key regression, and shared Redis worker leases | [Prompt](prompts.md#reliability) · [PR #33](https://github.com/salman1120/crowdmind/pull/33) · 20-VU mock test, local 401 failure and slot release, and Redis tests for expiry, recovery, and shared status. [Testing evidence](05-testing.md#local-mock-load-and-provider-authentication-failure) |
 | Cache and exports | Owner-scoped report cache, research-only semantic reuse, and owner PDF and CSV downloads | [Prompt](prompts.md#cache-and-exports) · [PR #33](https://github.com/salman1120/crowdmind/pull/33) · Local tests covered cache expiry, fresh votes, owner-only downloads, and shared-report privacy. [Cache](05-testing.md#response-cache-and-semantic-research) · [Exports](05-testing.md#owner-report-exports) |
 
-### Local follow-ups awaiting merge
+### Local verification records
 
 | Iteration | Delivered | Evidence |
 | --- | --- | --- |
