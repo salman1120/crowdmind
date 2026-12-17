@@ -10,7 +10,7 @@ def test_page_opens_log_only_allowlisted_routes(caplog):
         assert client.get("/health").status_code == 200
         assert client.get("/page-open/home").status_code == 405
         assert client.post("/page-open/private-value").status_code == 422
-        for page in ("home?private=query", "demo", "demo"):
+        for page in ("home?private=query", "demo", "demo", "status", "privacy", "share", "other"):
             response = client.post(f"/page-open/{page}")
             assert response.status_code == 204 and response.headers["cache-control"] == "no-store"
 
@@ -18,6 +18,10 @@ def test_page_opens_log_only_allowlisted_routes(caplog):
         "[CM] event=page_open path=/",
         "[CM] event=page_open path=/demo",
         "[CM] event=page_open path=/demo",
+        "[CM] event=page_open path=/status",
+        "[CM] event=page_open path=/privacy",
+        "[CM] event=page_open path=/share",
+        "[CM] event=page_open path=other",
     ]
     assert "private-value" not in caplog.text and "private=query" not in caplog.text
 

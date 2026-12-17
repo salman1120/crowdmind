@@ -20,9 +20,10 @@ def health() -> dict[str, Literal["ok"]]:
 
 
 @router.post("/page-open/{page}", status_code=204)
-def record_page_open(page: Literal["home", "demo"]) -> Response:
+def record_page_open(page: Literal["home", "demo", "status", "privacy", "share", "other"]) -> Response:
     """Record one document navigation forwarded by the web proxy."""
-    logger.info("[CM] event=page_open path=%s", "/" if page == "home" else "/demo")
+    path = {"home": "/", "other": "other"}.get(page, f"/{page}")
+    logger.info("[CM] event=page_open path=%s", path)
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 

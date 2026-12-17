@@ -92,7 +92,7 @@ Track the current stage, acceptance criteria, completed checks, blockers, and ne
 
 ## Stage 5 · Verification
 
-- [x] Verify page-open logs in a production build with Chromium. Two home loads and two demo loads produced four API log entries. Replay and Status produced none. The public demo still blocks browser network calls. [Log filter](deployment.md#health-checks-and-smoke-tests)
+- [x] Verify page-open logs in a production build with Chromium. Eight document loads across Home, Demo, Status, Privacy, and an unknown URL produced eight API log entries. Replay added none. The public demo still blocks browser network calls. [Log filter](deployment.md#health-checks-and-smoke-tests)
 
 - [x] Verify United States pricing with fresh source data and live inference. Two diagnostic runs used Qdrant hybrid retrieval and retained that ranking after Cloudflare reranking repeatedly timed out. Both bound five citations and completed the launch outlook and quality judge. The second returned a USD offer that appeared in its PDF and CSV.
 - [x] Repeat the United States live smoke with the standard Cloudflare reranking step. A fresh U.S. fitness run completed with five upstream-verified citations and a $119.99 offer verified in PDF and CSV. [Candidate verification](../codex/07-deployment.md#post-submission-verification--16-december-2026)

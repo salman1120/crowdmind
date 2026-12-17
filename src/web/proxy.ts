@@ -2,11 +2,16 @@
 import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
 import { sentryDsn } from "./lib/sentry-config";
 
+const pageNames = new Map([
+  ["/", "home"], ["/demo", "demo"], ["/status", "status"],
+  ["/privacy", "privacy"], ["/share", "share"],
+]);
+
 function origin(value: string | undefined) {
   return value ? new URL(value).origin : undefined;
 }
 
-async function recordPageOpen(api: string, page: "home" | "demo") {
+async function recordPageOpen(api: string, page: string) {
   try {
     await fetch(new URL(`/page-open/${page}`, api), {
       method: "POST",
@@ -25,10 +30,10 @@ export function proxy(request: NextRequest, event: Pick<NextFetchEvent, "waitUnt
   const { pathname } = request.nextUrl;
   const { headers: incoming } = request;
   const api = process.env.NEXT_PUBLIC_API_URL;
-  if (api && (pathname === "/" || pathname === "/demo") && request.method === "GET"
+  if (api && request.method === "GET"
     && incoming.get("sec-fetch-mode") === "navigate" && incoming.get("sec-fetch-dest") === "document"
     && !["rsc", "next-router-prefetch", "purpose", "sec-purpose"].some((name) => incoming.has(name))) {
-    event.waitUntil(recordPageOpen(api, pathname === "/" ? "home" : "demo"));
+    event.waitUntil(recordPageOpen(api, pageNames.get(pathname) ?? "other"));
   }
   const demo = pathname === "/demo" || pathname === "/demo/";
   const nonce = btoa(crypto.randomUUID());

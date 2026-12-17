@@ -25,22 +25,28 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("forwards full home and demo loads, including reloads, without request metadata", () => {
+test("forwards full loads and reloads site-wide with only an allowlisted page label", () => {
   const headers = { ...documentHeaders, cookie: "private-cookie", referer: "https://example/private" };
   expect(request("/?private=query", headers).waitUntil).toHaveBeenCalledTimes(1);
   const demo = request("/demo?report=fitness-us", headers);
   expect(demo.waitUntil).toHaveBeenCalledTimes(1);
   expect(demo.response.headers.get("Content-Security-Policy")).toContain("connect-src 'none'");
   expect(request("/demo?report=fitness-us", headers).waitUntil).toHaveBeenCalledTimes(1);
+  for (const path of ["/status", "/privacy", "/share?token=private", "/unlisted/private"]) {
+    expect(request(path, headers).waitUntil).toHaveBeenCalledTimes(1);
+  }
   expect(fetchVisit.mock.calls.map(([url, init]) => [url.href, init.method, init.headers, init.body])).toEqual([
     ["https://api.example/page-open/home", "POST", undefined, undefined],
     ["https://api.example/page-open/demo", "POST", undefined, undefined],
     ["https://api.example/page-open/demo", "POST", undefined, undefined],
+    ["https://api.example/page-open/status", "POST", undefined, undefined],
+    ["https://api.example/page-open/privacy", "POST", undefined, undefined],
+    ["https://api.example/page-open/share", "POST", undefined, undefined],
+    ["https://api.example/page-open/other", "POST", undefined, undefined],
   ]);
 });
 
-test("ignores other routes, speculative loads, RSC requests and non-document traffic", () => {
-  request("/status", documentHeaders);
+test("ignores speculative loads, RSC requests and non-document traffic", () => {
   request("/", documentHeaders, "HEAD");
   request("/demo", {});
   request("/", { ...documentHeaders, "sec-fetch-dest": "iframe" });
