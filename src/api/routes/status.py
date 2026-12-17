@@ -7,6 +7,7 @@ from fastapi.concurrency import run_in_threadpool
 
 from src.api.core.platform_status import StatusCache
 from src.api.core.run_capacity import RunCapacity
+from src.api.observability.telemetry import logger
 from src.api.schemas.status import PublicStatus
 
 router = APIRouter()
@@ -16,6 +17,13 @@ router = APIRouter()
 @router.get("/health")
 def health() -> dict[str, Literal["ok"]]:
     return {"status": "ok"}
+
+
+@router.post("/page-open/{page}", status_code=204)
+def record_page_open(page: Literal["home", "demo"]) -> Response:
+    """Record one document navigation forwarded by the web proxy."""
+    logger.info("[CM] event=page_open path=%s", "/" if page == "home" else "/demo")
+    return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
 #: Return current shared capacity and cached public service counters.

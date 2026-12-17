@@ -45,7 +45,7 @@ async def log_request(
             route = request.scope.get("route")
             step = f"api.{route.name}" if route is not None else "api.request"
             level = logging.WARNING if response.status_code >= 400 else (
-                logging.DEBUG if step in {"api.health", "api.get_run"} else logging.INFO
+                logging.DEBUG if step in {"api.health", "api.get_run", "api.record_page_open"} else logging.INFO
             )
             event(level, step, response.status_code, started=started)
             if span is not None:
