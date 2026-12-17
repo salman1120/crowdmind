@@ -5,6 +5,27 @@ from src.api.main import app
 from tests.api.test_auth_runs import auth_client, postgres_user  # noqa: F401
 
 
+def test_page_opens_log_only_allowlisted_routes(caplog):
+    with TestClient(app) as client:
+        assert client.get("/health").status_code == 200
+        assert client.get("/page-open/home").status_code == 405
+        assert client.post("/page-open/private-value").status_code == 422
+        for page in ("home?private=query", "demo", "demo", "status", "privacy", "share", "other"):
+            response = client.post(f"/page-open/{page}")
+            assert response.status_code == 204 and response.headers["cache-control"] == "no-store"
+
+    assert [log.message for log in caplog.records if log.message.startswith("[CM] event=page_open")] == [
+        "[CM] event=page_open path=/",
+        "[CM] event=page_open path=/demo",
+        "[CM] event=page_open path=/demo",
+        "[CM] event=page_open path=/status",
+        "[CM] event=page_open path=/privacy",
+        "[CM] event=page_open path=/share",
+        "[CM] event=page_open path=other",
+    ]
+    assert "private-value" not in caplog.text and "private=query" not in caplog.text
+
+
 def test_public_status_is_a_cached_allowlisted_snapshot(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "secret-gemini-token")
     monkeypatch.setattr("src.api.core.lifecycle.check_gemini_startup", lambda: None)

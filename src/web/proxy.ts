@@ -1,21 +1,46 @@
 /** Apply the app security headers and request nonce. */
-import { NextResponse, type NextRequest } from "next/server";
+import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
 import { sentryDsn } from "./lib/sentry-config";
+
+const pageNames = new Map([
+  ["/", "home"], ["/demo", "demo"], ["/status", "status"],
+  ["/privacy", "privacy"], ["/share", "share"],
+]);
 
 function origin(value: string | undefined) {
   return value ? new URL(value).origin : undefined;
 }
 
-/** Forward the request with the per-response nonce and set the security headers. */
-export function proxy(request: NextRequest) {
+async function recordPageOpen(api: string, page: string) {
+  try {
+    await fetch(new URL(`/page-open/${page}`, api), {
+      method: "POST",
+      cache: "no-store",
+      signal: AbortSignal.timeout(50_000),
+    });
+  } catch {
+    // A cold or unavailable API should never interrupt page delivery.
+  }
+}
+
+/** Forward the request with security headers and record full browser navigations. */
+export function proxy(request: NextRequest, event: Pick<NextFetchEvent, "waitUntil">) {
   if (process.env.NODE_ENV === "development") return NextResponse.next();
 
-  const demo = request.nextUrl.pathname === "/demo" || request.nextUrl.pathname === "/demo/";
+  const { pathname } = request.nextUrl;
+  const { headers: incoming } = request;
+  const api = process.env.NEXT_PUBLIC_API_URL;
+  if (api && request.method === "GET"
+    && incoming.get("sec-fetch-mode") === "navigate" && incoming.get("sec-fetch-dest") === "document"
+    && !["rsc", "next-router-prefetch", "purpose", "sec-purpose"].some((name) => incoming.has(name))) {
+    event.waitUntil(recordPageOpen(api, pageNames.get(pathname) ?? "other"));
+  }
+  const demo = pathname === "/demo" || pathname === "/demo/";
   const nonce = btoa(crypto.randomUUID());
   const turnstile = !demo && process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim()
     ? " https://challenges.cloudflare.com" : "";
   const connections = demo ? "" : [
-    origin(process.env.NEXT_PUBLIC_API_URL), origin(process.env.NEXT_PUBLIC_SUPABASE_URL),
+    origin(api), origin(process.env.NEXT_PUBLIC_SUPABASE_URL),
     sentryDsn(process.env.NEXT_PUBLIC_SENTRY_DSN)?.origin,
   ].filter(Boolean).join(" ");
   const policy = [

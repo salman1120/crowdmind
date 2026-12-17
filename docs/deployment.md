@@ -79,6 +79,7 @@ Recovery runs after the database migrations. Keep one Render API process and use
 
 ## Health checks and smoke tests
 
+- In Render logs, filter for `event=page_open` to see full browser loads and reloads across the site. The Vercel proxy forwards a fixed label for each public page and uses `other` for unlisted URLs. It omits query strings and cookies. Prefetches, in-app actions, and health checks produce no page-open event. Browser automation can produce this best-effort request signal.
 - Run `curl --fail-with-body --max-time 90 <render-url>/health` and verify HTTP 200 with `{"status":"ok"}`. The endpoint is a liveness check. Verify database, auth, and provider access through a signed-in run.
 - Open the Vercel URL in a fresh session, complete email OTP, submit a mock run, and verify progress, a labeled fixture report, history, and owner-only access. Confirm the service indicator and monitor the browser for CORS errors.
 - Before enabling live, verify source-use clearance and provider caps, then smoke-test the citations, debate, quota behavior, and cold and warm paths using approved inputs. Capture first response and terminal latency separately.
